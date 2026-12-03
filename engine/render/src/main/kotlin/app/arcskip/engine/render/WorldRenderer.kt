@@ -38,7 +38,7 @@ class WorldRenderer(private val sprites: Sprites) {
     private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(46, 140, 160, 255); style = Paint.Style.STROKE }
     private val panel = Paint().apply {
         style = Paint.Style.FILL
-        shader = LinearGradient(0f, 0f, 0f, Logical.H.toFloat(), Color.argb(70, 30, 40, 110), Color.argb(10, 10, 12, 40), Shader.TileMode.CLAMP)
+        shader = LinearGradient(0f, 0f, 0f, Logical.H.toFloat(), intArrayOf(Color.argb(0, 30, 40, 110), Color.argb(34, 30, 40, 110), Color.argb(8, 10, 12, 40)), floatArrayOf(0f, 0.3f, 1f), Shader.TileMode.CLAMP)
     }
     private val matrix = Matrix()
     private val m9 = FloatArray(9)
@@ -102,7 +102,7 @@ class WorldRenderer(private val sprites: Sprites) {
         t.values(m9)
         matrix.setValues(m9)
         c.concat(matrix)
-        drawPanel(c, p.width != w.width || p.height != w.height)
+        drawPanel(c)
         watch(ci, s, a, nowNs)
         drawWells(c, s, a)
         drawPlanets(c, s, a)
@@ -112,13 +112,9 @@ class WorldRenderer(private val sprites: Sprites) {
         c.restore()
     }
 
-    /** A faint wash over the fair window, in logical space. When the screen is bigger than the window, its edge is drawn too. */
-    private fun drawPanel(c: Canvas, boxed: Boolean) {
+    /** A faint wash over the fair window, in logical space, fading in from nothing at the top so the window has no visible edge. */
+    private fun drawPanel(c: Canvas) {
         c.drawRect(0f, 0f, Logical.W.toFloat(), Logical.H.toFloat(), panel)
-        if (boxed) {
-            edge.strokeWidth = 2f / t.scale
-            c.drawRect(0f, 0f, Logical.W.toFloat(), Logical.H.toFloat(), edge)
-        }
     }
 
     private fun lx(fx: Int): Float = fx * INV
@@ -417,7 +413,7 @@ class WorldRenderer(private val sprites: Sprites) {
             vx[i] *= 0.96f
             vy[i] *= 0.96f
             val q = (life[i] / 1f).coerceIn(0f, 1f)
-            sprites.glow(c, kindOf[i], px[i], py[i], 7f + 9f * q, 0.9f * q)
+            sprites.glow(c, kindOf[i], px[i], py[i], 7f + 9f * q, 0.9f * q * t.fade(px[i], py[i]))
         }
     }
 

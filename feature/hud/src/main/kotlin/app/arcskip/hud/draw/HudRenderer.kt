@@ -44,7 +44,7 @@ class HudRenderer(private val data: HudDataSource = PlaceholderHudData) {
             when (slot.kind) {
                 HudKind.PAUSE -> drawPause(c, r, f)
                 HudKind.MODE_TOGGLE -> drawModeToggle(c, r, duel)
-                HudKind.MISSION_CHIP -> drawMissionChip(c, r)
+                HudKind.MISSION_CHIP -> {} // no missions yet: the chip would only show placeholder numbers
                 HudKind.MISSIONS -> drawMissions(c, r)
                 HudKind.MULTIPLIER -> drawMultiplier(c, r, s0)
                 HudKind.RANK -> drawRank(c, r)
@@ -62,12 +62,18 @@ class HudRenderer(private val data: HudDataSource = PlaceholderHudData) {
 
     private fun drawSoloScore(c: Canvas, plan: LayoutPlan, s: SimSnapshot) {
         val w = plan.corridors[0].window
-        val top = maxOf(w.top, plan.safe.top)
         val cx = w.centerX.toFloat()
+        // under the pause button row when there is one at the top of the screen, otherwise at the top of the safe area
+        var top = maxOf(w.top, plan.safe.top).toFloat()
+        val hud = plan.hud
+        for (i in 0 until hud.size) {
+            val r = hud[i].rect
+            if (hud[i].kind == HudKind.PAUSE && r.top <= plan.safe.top + 40f * dp) top = r.bottom.toFloat()
+        }
         txt.setShadowLayer(14f * dp, 0f, 0f, Color.argb(190, 90, 225, 255))
-        text(c, buf.clear().add(s.score), cx, top + 8f * dp + 44f * dp, 46f * dp, WHITE, Paint.Align.CENTER, true)
+        text(c, buf.clear().add(s.score), cx, top + 56f * dp, 46f * dp, WHITE, Paint.Align.CENTER, true)
         txt.clearShadowLayer()
-        val y = top + 8f * dp + 78f * dp
+        val y = top + 90f * dp
         if (s.fever) {
             pill(c, cx, y, buf.clear().add("FEVER  x2"), FEVER)
         } else if (s.streak > 1) {
