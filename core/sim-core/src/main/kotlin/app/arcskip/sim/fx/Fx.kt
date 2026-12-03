@@ -16,6 +16,8 @@ const val Q30_ONE: Int = 1 shl 30
 
 const val BRAD_QUARTER: Int = 1 shl 30
 const val BRAD_HALF: Int = Int.MIN_VALUE // 2^31 wrapped
+/** A third of a turn (2^32 / 3), for three-armed rotors. */
+const val BRAD_THIRD: Int = 1_431_655_765
 
 /** 1/(2*pi) in Q32, rounded: 683,565,276. */
 const val INV_TWO_PI_Q32: Long = 683_565_276L

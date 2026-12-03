@@ -10,6 +10,9 @@ CREATE TABLE IF NOT EXISTS best (
   score  INTEGER NOT NULL,
   streak INTEGER NOT NULL,
   ts     INTEGER NOT NULL,
+  -- 1 when the run used a continue (a video or shards); the board marks those lines. An existing database needs:
+  --   ALTER TABLE best ADD COLUMN assisted INTEGER NOT NULL DEFAULT 0;
+  assisted INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (scope, period, player)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS best_rank ON best (scope, period, score DESC, ts ASC);

@@ -42,7 +42,7 @@ object ReplayVerifier {
         }
         if (r.endTick < 1 || r.endTick > Tuning.RUN_CAP_TICKS) return shape("end.tick out of range")
         if (r.taps.size > Sim.MAX_TAPS) return shape("too many taps")
-        if (r.rev.size > 1) return shape("at most one revive")
+        if (r.rev.size > Tuning.MAX_REVIVES) return shape("too many revives")
         for (i in r.taps.indices) {
             val prev = if (i == 0) -1 else r.taps[i - 1]
             if (r.taps[i] <= prev) return shape("tap gaps must be at least 1")

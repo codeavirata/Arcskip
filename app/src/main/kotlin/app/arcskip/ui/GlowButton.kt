@@ -3,32 +3,26 @@ package app.arcskip.ui
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.view.HapticFeedbackConstants
 import android.view.View
 
-/** The shape every button, tab and tag shares: a parallelogram that leans right by [cut], like a speed line. */
+/** The outline every button, tab and tag shares: the cut-corner plate ([Chamfer]). The name is kept so every caller picks the new look up. */
 object Slant {
-    /** Leaning right: the top edge is shifted right and the bottom edge left. */
-    fun path(p: Path, l: Float, t: Float, r: Float, b: Float, cut: Float) {
-        p.reset()
-        p.moveTo(l + cut, t); p.lineTo(r, t); p.lineTo(r - cut, b); p.lineTo(l, b); p.close()
-    }
+    fun path(p: Path, l: Float, t: Float, r: Float, b: Float, cut: Float) = Chamfer.path(p, l, t, r, b, cut)
 
-    /** Leaning left (the mirror), for a button that points back. */
-    fun pathBack(p: Path, l: Float, t: Float, r: Float, b: Float, cut: Float) {
-        p.reset()
-        p.moveTo(l, t); p.lineTo(r - cut, t); p.lineTo(r, b); p.lineTo(l + cut, b); p.close()
-    }
+    /** The mirror, for a button that points back. */
+    fun pathBack(p: Path, l: Float, t: Float, r: Float, b: Float, cut: Float) = Chamfer.pathBack(p, l, t, r, b, cut)
 }
 
 /**
- * The one button used for actions, in the arcade-black style: a leaning plate with a hard offset shadow. PRIMARY is yellow with a red
- * shadow (the one call to action of a screen), GOLD is cyan (rewards: watch an ad, go and get it), SECONDARY is a dark plate with an
- * edge and GHOST is plain text. An optional [icon] sits left of the label and an optional [sub] line under it. Drawn by hand, so it scales
+ * The one button used for actions, in the A3 style: a cut-corner plate. PRIMARY is the glowing cyan call to action (one per screen), GOLD is
+ * amber (rewards: watch an ad, get shards), SECONDARY is a navy plate with a cyan-violet edge and GHOST is plain text. An optional [icon] sits left of the label and an optional [sub] line under it. Drawn by hand, so it scales
  * with the screen and never shows platform chrome. The label shrinks to fit rather than being cut off.
  */
 class GlowButton(ctx: Context, label: String, private val kind: Kind = Kind.SECONDARY, private val icon: Icon? = null, sub: String? = null) : View(ctx) {
@@ -89,43 +83,60 @@ class GlowButton(ctx: Context, label: String, private val kind: Kind = Kind.SECO
         val w = width.toFloat()
         val h = height.toFloat()
         val a = if (dimmed) 0.45f else 1f
-        val off = (if (kind == Kind.PRIMARY || kind == Kind.GOLD) 5f else if (kind == Kind.SECONDARY) 3f else 0f) * d
-        val press = if (isPressed) off * 0.7f else 0f
+        val glow = if (kind == Kind.PRIMARY || kind == Kind.GOLD) 4f * d else 0f
         val pad = 3f * d
-        val l = pad + press
-        val t = pad + press
-        val r = w - pad - off + press
-        val b = h - pad - off + press
+        val l = pad + glow
+        val t = pad + glow
+        val r = w - pad - glow
+        val b = h - pad - glow
+        val shiftY = if (isPressed) 1.5f * d else 0f
         val cut = minOf(14f * d, (b - t) * 0.3f)
         var ink = Ui.TEXT
         var size = 20f
         when (kind) {
             Kind.PRIMARY, Kind.GOLD -> {
-                val face = if (kind == Kind.PRIMARY) Ui.GOLD else Ui.CYAN
-                val shade = if (kind == Kind.PRIMARY) Ui.RED else Color.rgb(11, 107, 120)
-                Slant.path(shape, l - press + off, t - press + off, r - press + off, b - press + off, cut)
-                fill.color = withAlpha(shade, a)
+                val cyan = kind == Kind.PRIMARY
+                val glowColor = if (cyan) Ui.CYAN else Ui.GOLD
+                // the glow: three fading outlines grown outwards from the plate
+                for (i in 3 downTo 1) {
+                    val g = i * 1.6f * d
+                    Slant.path(shape, l - g, t - g + shiftY, r + g, b + g + shiftY, cut + g)
+                    fill.shader = null
+                    fill.color = withAlpha(glowColor, a * (if (isPressed) 0.05f else 0.09f) * (4 - i))
+                    c.drawPath(shape, fill)
+                }
+                Slant.path(shape, l, t + shiftY, r, b + shiftY, cut)
+                fill.shader = if (cyan) LinearGradient(0f, t, 0f, b, intArrayOf(Ui.CYAN_HI, Ui.CYAN_MID, Ui.CYAN_LO), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+                else LinearGradient(0f, t, 0f, b, Ui.GOLD_HI, Ui.GOLD, Shader.TileMode.CLAMP)
+                fill.alpha = (255 * a).toInt()
                 c.drawPath(shape, fill)
-                Slant.path(shape, l, t, r, b, cut)
-                fill.color = withAlpha(face, a)
-                c.drawPath(shape, fill)
-                ink = Ui.BLACK
-                size = if (kind == Kind.PRIMARY) 32f else 24f
+                fill.shader = null
+                fill.alpha = 255
+                // a thin highlight along the top edge
+                line.shader = null
+                line.color = withAlpha(Color.WHITE, a * 0.55f)
+                line.strokeWidth = 1f * d
+                c.drawLine(l + cut, t + shiftY + 0.5f * d, r, t + shiftY + 0.5f * d, line)
+                ink = if (cyan) Ui.NAVY else Ui.AMBER_INK
+                size = if (cyan) 32f else 24f
             }
             Kind.SECONDARY -> {
-                Slant.path(shape, l - press + off, t - press + off, r - press + off, b - press + off, cut)
-                fill.color = withAlpha(Color.rgb(40, 40, 40), a)
+                Slant.path(shape, l, t + shiftY, r, b + shiftY, cut)
+                fill.shader = LinearGradient(0f, t, 0f, b, if (isPressed) Ui.EDGE else Ui.PANEL_TOP, Ui.PANEL_BOTTOM, Shader.TileMode.CLAMP)
+                fill.alpha = (255 * a).toInt()
                 c.drawPath(shape, fill)
-                Slant.path(shape, l, t, r, b, cut)
-                fill.color = withAlpha(if (isPressed) Color.rgb(40, 40, 40) else Ui.PLATE, a)
-                c.drawPath(shape, fill)
-                line.color = withAlpha(Color.rgb(90, 90, 90), a)
+                fill.shader = null
+                fill.alpha = 255
+                line.shader = LinearGradient(l, t, r, b, intArrayOf(Ui.EDGE_A, Ui.EDGE_B, Ui.EDGE_C), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+                line.alpha = (255 * a).toInt()
                 line.strokeWidth = 1.2f * d
                 c.drawPath(shape, line)
+                line.shader = null
+                line.alpha = 255
                 size = 20f
             }
             Kind.GHOST -> {
-                ink = if (isPressed) Ui.GOLD else Ui.DIM
+                ink = if (isPressed) Ui.CYAN else Ui.DIM
                 size = 14f
                 txt.typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             }
@@ -147,7 +158,7 @@ class GlowButton(ctx: Context, label: String, private val kind: Kind = Kind.SECO
         val cy = (t + b) / 2f
         if (s != null) {
             subTxt.textSize = 10.5f * d
-            subTxt.color = withAlpha(if (kind == Kind.PRIMARY || kind == Kind.GOLD) Color.argb(190, 0, 0, 0) else Ui.DIM, a)
+            subTxt.color = withAlpha(if (kind == Kind.PRIMARY) Color.argb(200, 4, 32, 43) else if (kind == Kind.GOLD) Color.argb(200, 42, 27, 0) else Ui.DIM, a)
             c.drawText(label, left + iconSize + iconGap, cy - 2f * d, txt)
             val sw = subTxt.measureText(s.uppercase())
             c.drawText(s.uppercase(), (l + r) / 2f - sw / 2f, cy + 16f * d, subTxt)

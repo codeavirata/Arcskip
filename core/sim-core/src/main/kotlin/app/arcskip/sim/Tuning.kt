@@ -9,31 +9,78 @@ import app.arcskip.sim.fx.perTickFx
  * Changing anything here (or any table or sim source) requires a new SIM_VERSION.
  */
 object Tuning {
-    const val SIM_VERSION = "s7"
+    const val SIM_VERSION = "s8"
     const val HZ = 120
     const val TICK_NS = 8_333_333L
-    const val RUN_CAP_TICKS = 72_000
+    /** s8: 45 minutes, so the deep sectors (score in the thousands) are reachable by a perfect run. */
+    const val RUN_CAP_TICKS = 324_000
 
     // ---- tiers (section 4.9) -------------------------------------------------------------------------
-    const val TIERS = 10
-    @JvmField val TIER_FROM = intArrayOf(0, 10, 25, 50, 80, 120, 170, 230, 300, 400)
-    @JvmField val SPACING_MIN = intArrayOf(380, 400, 420, 440, 460, 470, 480, 490, 500, 510)
-    @JvmField val SPACING_MAX = intArrayOf(460, 500, 540, 560, 580, 590, 600, 610, 620, 630)
-    @JvmField val DX_CAP = intArrayOf(260, 300, 340, 380, 420, 440, 460, 480, 500, 520)
-    @JvmField val R0_U = intArrayOf(150, 140, 130, 120, 110, 104, 98, 92, 86, 80)
-    @JvmField val RCORE_U = intArrayOf(56, 52, 48, 44, 40, 38, 36, 34, 32, 30)
-    @JvmField val VT_U = intArrayOf(440, 470, 500, 540, 580, 610, 640, 665, 690, 710)
+    // s8: fifty sectors in five worlds of ten. Sectors 1 to 10 keep the s7 tables; sectors 11 to 50 ease toward a limit
+    // (integer maths only: base + (limit - base) * s / (s + 16), s = sectors past the tenth), so the game keeps getting harder
+    // with ever smaller steps and never becomes a wall.
+    const val SECTORS = 50
+    const val TIERS = SECTORS
+    const val WORLDS = 5
+    const val PER_WORLD = 10
+    /** s8: continues per run (each one is a rewarded video); the replay logs every one. */
+    const val MAX_REVIVES = 3
+
+    private fun ext(base: IntArray, limit: Int, t: Int): Int =
+        if (t < 10) base[t] else base[9] + (limit - base[9]) * (t - 9) / (t - 9 + 16)
+
+    private fun table(base: IntArray, limit: Int): IntArray {
+        val a = IntArray(TIERS)
+        for (i in 0 until TIERS) a[i] = ext(base, limit, i)
+        return a
+    }
+
+    private fun starts(): IntArray {
+        val a = IntArray(TIERS)
+        for (i in 0 until TIERS) a[i] = startOf(i)
+        return a
+    }
+
+    private fun startOf(t: Int): Int = if (t < 10) B_FROM[t] else 400 + 30 * (t - 9) + 7 * (t - 9) * (t - 9) / 10
+
+    private val B_SPACING_MIN = intArrayOf(380, 400, 420, 440, 460, 470, 480, 490, 500, 510)
+    private val B_SPACING_MAX = intArrayOf(460, 500, 540, 560, 580, 590, 600, 610, 620, 630)
+    private val B_DX_CAP = intArrayOf(260, 300, 340, 380, 420, 440, 460, 480, 500, 520)
+    private val B_R0 = intArrayOf(150, 140, 130, 120, 110, 104, 98, 92, 86, 80)
+    private val B_RCORE = intArrayOf(56, 52, 48, 44, 40, 38, 36, 34, 32, 30)
+    private val B_VT = intArrayOf(440, 470, 500, 540, 580, 610, 640, 665, 690, 710)
+    private val B_TC = intArrayOf(60, 52, 45, 39, 34, 31, 28, 26, 24, 22)
+    private val B_HAZARD = intArrayOf(0, 40, 50, 50, 60, 65, 70, 75, 80, 85)
+    private val B_REVERSE = intArrayOf(0, 30, 30, 35, 40, 45, 45, 50, 50, 50)
+    private val B_DRIFT = intArrayOf(0, 0, 25, 20, 25, 25, 30, 30, 30, 30)
+    private val B_PULSE = intArrayOf(0, 0, 0, 20, 25, 30, 30, 35, 35, 40)
+    private val B_DOUBLE = intArrayOf(0, 0, 0, 0, 0, 15, 25, 35, 45, 55)
+    private val B_FROM = intArrayOf(0, 10, 25, 50, 80, 120, 170, 230, 300, 400)
+
+    /** Score at which each sector starts. Sector 50 starts at 2,720 points; a run is capped at 45 minutes. */
+    @JvmField val TIER_FROM = starts()
+    @JvmField val SPACING_MIN = table(B_SPACING_MIN, 580)
+    @JvmField val SPACING_MAX = table(B_SPACING_MAX, 720)
+    @JvmField val DX_CAP = table(B_DX_CAP, 600)
+    @JvmField val R0_U = table(B_R0, 60)
+    @JvmField val RCORE_U = table(B_RCORE, 24)
+    @JvmField val VT_U = table(B_VT, 880)
     /** Collapse time in tenths of a second. */
-    @JvmField val TC_DECI = intArrayOf(60, 52, 45, 39, 34, 31, 28, 26, 24, 22)
+    @JvmField val TC_DECI = table(B_TC, 14)
     /** Percent chance of a hazard in the gap in front of a planet, per tier. */
-    @JvmField val HAZARD_PCT = intArrayOf(0, 40, 50, 50, 60, 65, 70, 75, 80, 85)
-    @JvmField val REVERSE_PCT = intArrayOf(0, 30, 30, 35, 40, 45, 45, 50, 50, 50)
-    @JvmField val DRIFT_PCT = intArrayOf(0, 0, 25, 20, 25, 25, 30, 30, 30, 30)
-    @JvmField val PULSE_PCT = intArrayOf(0, 0, 0, 20, 25, 30, 30, 35, 35, 40)
+    @JvmField val HAZARD_PCT = table(B_HAZARD, 98)
+    @JvmField val REVERSE_PCT = table(B_REVERSE, 50)
+    @JvmField val DRIFT_PCT = table(B_DRIFT, 40)
+    @JvmField val PULSE_PCT = table(B_PULSE, 50)
     /** s6: percent chance of a second hazard in the same gap (levels 6 to 10). */
-    @JvmField val DOUBLE_PCT = intArrayOf(0, 0, 0, 0, 0, 15, 25, 35, 45, 55)
+    @JvmField val DOUBLE_PCT = table(B_DOUBLE, 85)
     /** s6: hazards and wells get faster and stronger beyond level 5, by this many percent per level. */
     const val HAZARD_RAMP_PCT = 8
+
+    /** s8 world features: world 3 turns some rotating pairs into three-armed rotors, world 4 sends comets in twin streams, world 5 adds a third hazard to a gap. */
+    fun triadPct(t: Int): Int = if (t < 20) 0 else minOf(60, 20 + 2 * (t - 20))
+    fun cometTwinPct(t: Int): Int = if (t < 30) 0 else minOf(60, 25 + 2 * (t - 30))
+    fun triplePct(t: Int): Int = if (t < 40) 0 else minOf(60, 20 + 3 * (t - 40))
 
     /** Distance between the orbit ring and the planet core at which the ring is considered collapsed. */
     const val DELTA_U = 4
@@ -114,6 +161,8 @@ object Tuning {
     const val SALT_START = 3
     const val SALT_HAZARD2 = 4
     const val SALT_HAZARD3 = 5
+    const val SALT_HAZARD4 = 6
+    const val SALT_HAZARD5 = 7
 
     /** Tier for a planet index (Daily/league) or a running score (free play). */
     fun tierOf(v: Int): Int {
@@ -122,8 +171,8 @@ object Tuning {
         return t
     }
 
-    /** s6: percent scale for hazard speed and well strength at tier [t]; 100 up to level 5. */
-    fun ramp(t: Int): Int = 100 + HAZARD_RAMP_PCT * maxOf(0, t - 4)
+    /** s6: percent scale for hazard speed and well strength at tier [t]; 100 up to level 5; s8: grows more slowly after level 10 and stops at 220. */
+    fun ramp(t: Int): Int = if (t < 10) 100 + HAZARD_RAMP_PCT * maxOf(0, t - 4) else 140 + 4 * minOf(t - 9, 20)
 
     fun r0(t: Int): Int = fx(R0_U[t])
     fun rcore(t: Int): Int = fx(RCORE_U[t])

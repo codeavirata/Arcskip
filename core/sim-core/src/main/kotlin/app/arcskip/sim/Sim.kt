@@ -28,7 +28,7 @@ class Sim {
         const val MODE_DAILY = 1
 
         const val PCAP = 8
-        const val HCAP = 16
+        const val HCAP = 24
         const val MAX_TAPS = 4096
         const val EV_CAP = 128
 
@@ -723,11 +723,11 @@ class Sim {
     }
 
     /**
-     * Revive after a death: back to the last host with a fresh ring and a one-hit shield. At most once per run,
+     * Revive after a death: back to the last host with a fresh ring and a one-hit shield. At most [Tuning.MAX_REVIVES] times per run,
      * never after the run cap. The revive tick is the frozen [tick] and is stored for the replay.
      */
     fun revive(): Boolean {
-        if (state != DEAD || endWhy == WHY_CAP || reviveCount >= 1) return false
+        if (state != DEAD || endWhy == WHY_CAP || reviveCount >= Tuning.MAX_REVIVES) return false
         reviveTicks[reviveLogged++] = tick
         reviveCount++
         state = ORBITING
@@ -935,7 +935,12 @@ class Sim {
         // s6: from level 6 a gap can hold a second hazard, on the other side of the corridor, from its own seeded draw
         val r = rng
         r.reseed(hashN(seed, n, Tuning.SALT_HAZARD2))
-        if (r.chance(Tuning.DOUBLE_PCT[t])) spawnHazardOne(n, t, ax, ay, bx, by, Tuning.SALT_HAZARD3, -side)
+        if (r.chance(Tuning.DOUBLE_PCT[t])) {
+            spawnHazardOne(n, t, ax, ay, bx, by, Tuning.SALT_HAZARD3, -side)
+            // s8, world 5: a storm can put a third hazard in the gap, from its own seeded draw
+            r.reseed(hashN(seed, n, Tuning.SALT_HAZARD4))
+            if (r.chance(Tuning.triplePct(t))) spawnHazardOne(n, t, ax, ay, bx, by, Tuning.SALT_HAZARD5, side)
+        }
     }
 
     /** Places one hazard in the gap before planet [n]. Returns the side of the corridor it was placed on (-1 or 1), or 0 when nothing was placed. */
@@ -988,6 +993,27 @@ class Sim {
                 val cx = iclamp(midX + lateral, arm + radius + fx(60), fx(CORRIDOR_W_U) - arm - radius - fx(60))
                 fillHazard(i, H_PAIR, n - 1, cx, hy)
                 hR[i] = radius; hAmp[i] = arm; hOmega[i] = omega; hPh0[i] = ph0
+                // s8, world 3: some rotors have three arms. The extra draw comes last, so earlier draws are unchanged.
+                val triad = r.chance(Tuning.triadPct(t))
+                if (triad) {
+                    val k = run {
+                        hKind[i] = H_PAIR; hKind[j] = H_PAIR
+                        val f = freeHazard()
+                        hKind[i] = H_NONE; hKind[j] = H_NONE
+                        f
+                    }
+                    if (k >= 0) {
+                        fillHazard(i, H_PAIR, n - 1, cx, hy)
+                        hR[i] = radius; hAmp[i] = arm; hOmega[i] = omega; hPh0[i] = ph0
+                        fillHazard(j, H_PAIR, n - 1, cx, hy)
+                        hR[j] = radius; hAmp[j] = arm; hOmega[j] = omega; hPh0[j] = ph0 + BRAD_THIRD
+                        fillHazard(k, H_PAIR, n - 1, cx, hy)
+                        hR[k] = radius; hAmp[k] = arm; hOmega[k] = omega; hPh0[k] = ph0 + 2 * BRAD_THIRD
+                        return side
+                    }
+                }
+                fillHazard(i, H_PAIR, n - 1, cx, hy)
+                hR[i] = radius; hAmp[i] = arm; hOmega[i] = omega; hPh0[i] = ph0
                 fillHazard(j, H_PAIR, n - 1, cx, hy)
                 hR[j] = radius; hAmp[j] = arm; hOmega[j] = omega; hPh0[j] = ph0 + BRAD_HALF
             }
@@ -1006,6 +1032,18 @@ class Sim {
                 hSpeed[i] = fx(sp) / Tuning.HZ
                 hDir[i] = dir
                 hPh0[i] = fx(r.below(span))
+                // s8, world 4: a second comet crosses the other way a little further along (drawn last, earlier draws unchanged)
+                if (r.chance(Tuning.cometTwinPct(t))) {
+                    val j = freeHazard()
+                    if (j >= 0) {
+                        val away = if (frac < 50) 1 else -1
+                        fillHazard(j, H_COMET, n - 1, 0, hy + away * fx(r.range(90, 130)))
+                        hR[j] = fx(Tuning.COMET_R_U)
+                        hSpeed[j] = hSpeed[i]
+                        hDir[j] = -dir
+                        hPh0[j] = fx(r.below(span))
+                    }
+                }
             }
         }
         return side

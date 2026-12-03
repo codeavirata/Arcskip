@@ -105,6 +105,7 @@ class Canvas {
     fun drawRoundRect(l: Float, t: Float, r: Float, b: Float, rx: Float, ry: Float, p: Paint) {}
     fun drawLine(x0: Float, y0: Float, x1: Float, y1: Float, p: Paint) {}
     fun drawCircle(cx: Float, cy: Float, radius: Float, p: Paint) {}
+    fun drawPoints(pts: FloatArray, offset: Int, count: Int, p: Paint) {}
     fun drawArc(oval: RectF, start: Float, sweep: Float, useCenter: Boolean, p: Paint) {}
     fun drawPath(path: Path, p: Paint) {}
     fun drawText(text: String, x: Float, y: Float, p: Paint) {}

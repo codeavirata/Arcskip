@@ -8,7 +8,7 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.view.View
 
-enum class Icon { PLAY, GEAR, HELP, TROPHY, BAG, HOME, RESTART, BACK, CLOSE, DUEL, SHARE, HEART, AD, CHECK, EDIT, STAR, CALENDAR, TARGET, GEM }
+enum class Icon { PLAY, GEAR, HELP, TROPHY, BAG, HOME, RESTART, BACK, CLOSE, DUEL, SHARE, HEART, AD, CHECK, EDIT, STAR, CALENDAR, TARGET, GEM, LOCK }
 
 /**
  * Icons drawn by hand on a 24 x 24 grid with paths, so they are sharp at any size, take the tint of the screen and cost no assets.
@@ -132,6 +132,13 @@ class IconView(ctx: Context, icon: Icon, tint: Int = Ui.TEXT) : View(ctx) {
                     p.style = Paint.Style.FILL
                     path.moveTo(10f, 9f); path.lineTo(15f, 12f); path.lineTo(10f, 15f); path.close()
                     c.drawPath(path, p)
+                }
+                Icon.LOCK -> {
+                    rect.set(5f, 10.5f, 19f, 20.5f)
+                    c.drawRoundRect(rect, 2f, 2f, p)
+                    path.moveTo(8f, 10.5f); path.lineTo(8f, 8f); path.cubicTo(8f, 2.5f, 16f, 2.5f, 16f, 8f); path.lineTo(16f, 10.5f)
+                    c.drawPath(path, p)
+                    c.drawLine(12f, 14f, 12f, 17f, p)
                 }
                 Icon.CHECK -> {
                     path.moveTo(5f, 12.5f); path.lineTo(10f, 17.5f); path.lineTo(19f, 7f)

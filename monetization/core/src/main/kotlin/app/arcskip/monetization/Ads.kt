@@ -181,6 +181,19 @@ class AdCoordinator(
         }
     }
 
+    /** The offered continue was paid for with Star Shards instead of a video: counted like any other revive. False when no offer is open. */
+    fun takeReviveWithShards(): Boolean {
+        if (!reviveOffered) return false
+        state = AdGate.onReviveTaken(state)
+        persist()
+        reviveOffered = false
+        reviveFlowActive = false
+        return true
+    }
+
+    /** Continues this run may still use, by the policy (0 when none). */
+    val revivesLeft: Int get() = (cfg.maxRevives - state.revivesThisRun).coerceAtLeast(0)
+
     /** The run is really over (revive declined, or the revived run ended). [ticks] is the whole run, revive included. */
     fun onRunFinalized(kind: RunKind, ticks: Int) {
         state = AdGate.onRunCompleted(state, kind, AdGate.playMsFromTicks(ticks))

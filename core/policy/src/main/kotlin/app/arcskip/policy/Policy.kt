@@ -33,7 +33,7 @@ data class AdGateState(
     /** Cumulative gameplay time, not session time. */
     val playMsSinceInterstitial: Long = 0,
     val lastInterstitialUtc: Long? = null,
-    /** 0 or 1. */
+    /** 0 up to [PolicyConfig.maxRevives]. */
     val revivesThisRun: Int = 0,
 )
 
@@ -52,6 +52,8 @@ data class PolicyConfig(
     val maxAdAttemptsPerDay: Int = 5,
     val skinTrialRuns: Int = 3,
     val shardBoostFactor: Int = 2,
+    /** Continues a single run may use (video or, for the last one, Star Shards). Tunable; never above 3. */
+    val maxRevives: Int = 3,
 ) {
     fun sanitized(): PolicyConfig = PolicyConfig(
         reviveMinScore = maxOf(15, reviveMinScore),
@@ -61,6 +63,7 @@ data class PolicyConfig(
         maxAdAttemptsPerDay = maxAdAttemptsPerDay.coerceIn(0, 10),
         skinTrialRuns = skinTrialRuns.coerceIn(1, 3),
         shardBoostFactor = shardBoostFactor.coerceIn(1, 2),
+        maxRevives = maxRevives.coerceIn(1, 3),
     )
 }
 
@@ -72,11 +75,11 @@ class ReviveDecision(val offer: Boolean, val reason: ReviveReason) {
     override fun toString() = "ReviveDecision($offer, $reason)"
 }
 
-/** At most one per run; offered if score >= 15 or within 20% of the personal best; never after the run cap. */
+/** At most [PolicyConfig.maxRevives] per run; offered if score >= 15 or within 20% of the personal best; never after the run cap. */
 object ReviveOfferPolicy {
     fun decide(cfg: PolicyConfig, kind: RunKind, end: RunEnd, score: Int, personalBest: Int, revivesThisRun: Int): ReviveDecision {
         if (kind == RunKind.DUEL) return ReviveDecision(false, ReviveReason.DUEL)
-        if (revivesThisRun >= 1) return ReviveDecision(false, ReviveReason.ALREADY_REVIVED)
+        if (revivesThisRun >= cfg.maxRevives) return ReviveDecision(false, ReviveReason.ALREADY_REVIVED)
         if (end == RunEnd.CAP) return ReviveDecision(false, ReviveReason.RUN_CAP)
         if (score >= cfg.reviveMinScore) return ReviveDecision(true, ReviveReason.OFFER_SCORE)
         // within N% of the personal best: score >= best * (100 - N) / 100, in integers

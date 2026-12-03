@@ -123,11 +123,30 @@ object MonetizationTests {
             h.check(res is RewardResult.Granted, "granted")
             h.eq(r.coord.gate.revivesThisRun, 1, "revive counted")
             h.check(!r.coord.reviveFlowOpen, "flow closed")
-            h.check(!r.coord.onRunDied(RunKind.FREE, RunEnd.COLL, 90, 0).show, "never a second revive in one run")
+            h.eq(r.coord.revivesLeft, 2, "two continues left after one")
+            for (n in 2..3) {
+                h.check(r.coord.onRunDied(RunKind.FREE, RunEnd.COLL, 90, 0).show, "continue $n is offered")
+                h.check(result { cb -> r.coord.requestRevive(cb) } is RewardResult.Granted, "continue $n granted")
+            }
+            h.eq(r.coord.gate.revivesThisRun, 3, "three continues counted")
+            h.eq(r.coord.revivesLeft, 0, "none left")
+            h.check(!r.coord.onRunDied(RunKind.FREE, RunEnd.COLL, 90, 0).show, "never a fourth continue in one run")
             r.coord.onRunStarted()
             h.eq(r.coord.gate.revivesThisRun, 0, "next run starts clean")
             h.check(result { cb -> r.coord.requestRevive(cb) } is RewardResult.Unavailable, "no offer outstanding, no ad request")
-            h.eq(r.provider.rewardedShows, 1, "one show in total")
+            h.eq(r.provider.rewardedShows, 3, "three shows in total")
+        }
+
+        h.test("revive: a continue paid with Star Shards counts like a video one and needs an open offer") {
+            val r = Rig()
+            r.coord.onRunStarted()
+            h.check(!r.coord.takeReviveWithShards(), "no offer open, nothing to pay for")
+            r.provider.rewardedReady = true
+            r.coord.onRunDied(RunKind.FREE, RunEnd.COLL, 40, 0)
+            h.check(r.coord.takeReviveWithShards(), "paid")
+            h.eq(r.coord.gate.revivesThisRun, 1, "counted")
+            h.check(!r.coord.reviveFlowOpen, "flow closed")
+            h.check(!r.coord.takeReviveWithShards(), "a second payment for the same offer is refused")
         }
 
         h.test("revive: a closed-without-reward ad does not revive; declining closes the flow; a CAP end is never offered") {

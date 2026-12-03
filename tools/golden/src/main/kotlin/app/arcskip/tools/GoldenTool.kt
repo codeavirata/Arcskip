@@ -26,6 +26,7 @@ object GoldenTool {
         val startScore: Int,
         val bot: Autopilot,
         val reviveOnce: Boolean = false,
+        val revives: Int = if (reviveOnce) 1 else 0,
         val noTaps: Boolean = false,
     )
 
@@ -42,6 +43,11 @@ object GoldenTool {
         Spec("daily-long-run", Sim.MODE_DAILY, 10, 0, 0, Autopilot(tolerancePct = 40)),
         Spec("daily-tier6-doubles", Sim.MODE_DAILY, 11, 170, 0, Autopilot(preferSkip = true, tolerancePct = 60)),
         Spec("daily-tier10-endless", Sim.MODE_DAILY, 12, 420, 0, Autopilot(tolerancePct = 60)),
+        Spec("daily-three-revives", Sim.MODE_DAILY, 13, 30, 0, Autopilot(tolerancePct = 25), revives = 3),
+        Spec("daily-sector21-triads", Sim.MODE_DAILY, 14, Tuning.TIER_FROM[20], 0, Autopilot(preferSkip = true, tolerancePct = 60)),
+        Spec("daily-sector31-twin-comets", Sim.MODE_DAILY, 15, Tuning.TIER_FROM[30], 0, Autopilot(tolerancePct = 60)),
+        Spec("daily-sector41-storm", Sim.MODE_DAILY, 16, Tuning.TIER_FROM[40], 0, Autopilot(preferSkip = true, tolerancePct = 60)),
+        Spec("daily-sector50-endless", Sim.MODE_DAILY, 17, Tuning.TIER_FROM[49], 0, Autopilot(tolerancePct = 60)),
     )
 
     fun seedFor(material: Int): Long = hashN(0x41726353L, material, 99)
@@ -57,7 +63,7 @@ object GoldenTool {
             val bot = if (s.noTaps) Autopilot(tolerancePct = 0, offsets = IntArray(0)) else s.bot
             val out = BotRunner.run(
                 sim, bot, seedId(s), seed, s.mode, s.startIndex, s.startScore,
-                reviveOnce = s.reviveOnce,
+                reviveOnce = s.reviveOnce, revives = s.revives,
             )
             val json = ReplayCodec.encode(out.replay)
             lines.add("${s.name}|${seed.toULong().toString(16).padStart(16, '0')}|${s.startIndex}|${s.startScore}|$json")

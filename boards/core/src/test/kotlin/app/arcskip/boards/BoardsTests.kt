@@ -431,6 +431,12 @@ object BoardsTests {
             h.eq(dead.submit("{}"), SubmitResult.RETRY, "and a submit is retried later")
             h.check(try { PublicBoardClient("http://example.com"); false } catch (e: IllegalArgumentException) { true }, "cleartext is refused by default")
             h.check(try { BoardFetch.Ok(PublicBoardClient.parse("{\"entries\":3}")); false } catch (e: IllegalArgumentException) { true }, "a malformed board is rejected")
+            val plain = PublicBoardClient.scoreBody("p1", "Nova", 12, 3, 4000, "s8", "Gabc", 5, "")
+            h.check(Json.parseObject(plain).root["rev"] == null, "a clean run sends no continue count")
+            h.eq(Json.parseObject(PublicBoardClient.scoreBody("p1", "Nova", 12, 3, 4000, "s8", "Gabc", 5, "", 2)).root["rev"], 2L, "a run that used continues says how many")
+            h.eq(Json.parseObject(PublicBoardClient.scoreBody("p1", "Nova", 12, 3, 4000, "s8", "Gabc", 5, "", 9)).root["rev"], 3L, "never more than the game allows")
+            val marked = PublicBoardClient.parse("{\"entries\":[{\"rank\":1,\"name\":\"A\",\"score\":9,\"assisted\":true},{\"rank\":2,\"name\":\"B\",\"score\":8}],\"me\":null,\"total\":2}")
+            h.check(marked.rows[0].assisted && !marked.rows[1].assisted, "the assisted mark is read, and absent means clean")
         }
 
     }

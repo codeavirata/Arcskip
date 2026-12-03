@@ -1,7 +1,7 @@
 package app.arcskip.ui
 
 /** One line of a leaderboard. [me] marks the player's own line. */
-class BoardRow(val rank: Int, val name: String, val score: Int, val me: Boolean)
+class BoardRow(val rank: Int, val name: String, val score: Int, val me: Boolean, val assisted: Boolean = false)
 
 /**
  * What the Ranks screen shows. [error] is a short reason when nothing could be loaded; [notConnected] means no server address is set in this build (nothing to retry). [sample] is true for the placeholder rows a test

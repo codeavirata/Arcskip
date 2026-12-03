@@ -11,7 +11,7 @@
 
 const MAX_BODY = 96 * 1024;
 const MAX_SCORE = 100000;
-const RUN_CAP_TICKS = 72000;     // Tuning.RUN_CAP_TICKS
+const RUN_CAP_TICKS = 324000;    // Tuning.RUN_CAP_TICKS
 const MIN_TICKS_PER_POINT = 5;   // a catch is worth at most 6 points (a skip in fever) and takes far longer than 30 ticks
 const SUBMITS_PER_HOUR_PLAYER = 120;
 const SUBMITS_PER_HOUR_IP = 600;
@@ -69,9 +69,10 @@ export function checkSubmission(b, env) {
   if (!isInt(b.score, 1, MAX_SCORE)) return 'bad score';
   if (!isInt(b.streak, 0, b.score)) return 'bad streak';
   if (!isInt(b.ticks, 1, RUN_CAP_TICKS)) return 'bad ticks';
-  if (typeof b.sim !== 'string' || !(env.SIM_VERSIONS || 's7').split(',').map((s) => s.trim()).includes(b.sim)) return 'unsupported sim';
+  if (typeof b.sim !== 'string' || !(env.SIM_VERSIONS || 's8').split(',').map((s) => s.trim()).includes(b.sim)) return 'unsupported sim';
   if (typeof b.seed !== 'string' || !/^[A-Za-z0-9]{1,40}$/.test(b.seed)) return 'bad seed';
   if (!isInt(b.build, 0, 10_000_000)) return 'bad build';
+  if (b.rev !== undefined && !isInt(b.rev, 0, 3)) return 'bad rev';
   if (b.replay !== undefined && (typeof b.replay !== 'string' || b.replay.length > 64 * 1024)) return 'bad replay';
   if (b.ticks < b.score * MIN_TICKS_PER_POINT) return 'implausible';
   return null;
@@ -114,10 +115,10 @@ async function submit(request, env, now) {
   for (const scope of ['day', 'week', 'all']) {
     stmts.push(
       db.prepare(
-        `INSERT INTO best (scope, period, player, name, score, streak, ts) VALUES (?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(scope, period, player) DO UPDATE SET name = excluded.name, score = excluded.score, streak = excluded.streak, ts = excluded.ts
+        `INSERT INTO best (scope, period, player, name, score, streak, ts, assisted) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(scope, period, player) DO UPDATE SET name = excluded.name, score = excluded.score, streak = excluded.streak, ts = excluded.ts, assisted = excluded.assisted
          WHERE excluded.score > best.score`,
-      ).bind(scope, periodFor(scope, now), b.player, name, b.score, b.streak, now),
+      ).bind(scope, periodFor(scope, now), b.player, name, b.score, b.streak, now, b.rev > 0 ? 1 : 0),
     );
   }
   stmts.push(db.prepare('UPDATE best SET name = ? WHERE player = ? AND name <> ?').bind(name, b.player, name));
@@ -145,15 +146,15 @@ async function leaderboard(url, request, env, now) {
   if (await limited(db, 'r:' + ip, READS_PER_MINUTE_IP, 60_000, now)) return reply(429, { error: 'slow down' }, { 'retry-after': '30' });
   const period = periodFor(scope, now);
   const top = await db
-    .prepare('SELECT name, score FROM best WHERE scope = ? AND period = ? ORDER BY score DESC, ts ASC LIMIT ?')
+    .prepare('SELECT name, score, assisted FROM best WHERE scope = ? AND period = ? ORDER BY score DESC, ts ASC LIMIT ?')
     .bind(scope, period, limit)
     .all();
-  const entries = (top.results || []).map((r, i) => ({ rank: i + 1, name: r.name, score: r.score }));
+  const entries = (top.results || []).map((r, i) => ({ rank: i + 1, name: r.name, score: r.score, ...(r.assisted ? { assisted: true } : {}) }));
   const total = (await db.prepare('SELECT COUNT(*) AS c FROM best WHERE scope = ? AND period = ?').bind(scope, period).first())?.c ?? 0;
   let me = null;
   if (/^[A-Za-z0-9-]{16,64}$/.test(player)) {
-    const row = await db.prepare('SELECT name, score, ts FROM best WHERE scope = ? AND period = ? AND player = ?').bind(scope, period, player).first();
-    if (row) me = { rank: await rankOf(db, scope, period, row.score, row.ts), name: row.name, score: row.score };
+    const row = await db.prepare('SELECT name, score, ts, assisted FROM best WHERE scope = ? AND period = ? AND player = ?').bind(scope, period, player).first();
+    if (row) me = { rank: await rankOf(db, scope, period, row.score, row.ts), name: row.name, score: row.score, ...(row.assisted ? { assisted: true } : {}) };
   }
   return reply(200, { entries, me, total, scope, period }, { 'cache-control': 'private, max-age=10' });
 }

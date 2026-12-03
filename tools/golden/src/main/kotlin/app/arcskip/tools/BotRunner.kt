@@ -21,13 +21,14 @@ object BotRunner {
         startScore: Int = 0,
         maxTicks: Int = 72_000,
         reviveOnce: Boolean = false,
+        revives: Int = if (reviveOnce) 1 else 0,
         onEvents: ((Sim) -> Unit)? = null,
     ): Outcome {
         sim.reset(seed, mode, startIndex, startScore)
         var latch = false
         while (sim.tick < maxTicks) {
             if (sim.state == Sim.DEAD) {
-                if (reviveOnce && sim.reviveCount == 0 && sim.revive()) continue
+                if (sim.reviveCount < revives && sim.revive()) continue
                 break
             }
             if (!latch) latch = bot.decide(sim)

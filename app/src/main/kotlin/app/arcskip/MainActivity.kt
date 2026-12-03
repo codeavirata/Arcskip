@@ -196,6 +196,16 @@ class MainActivity : Activity() {
             }
         }
 
+        override fun continuesLeft(): Int = services.continuesLeft()
+        override fun continuesUsed(): Int = services.continuesUsed()
+        override fun canPayContinue(): Boolean = services.canPayContinue()
+        override val continueShardCost: Int get() = app.arcskip.policy.Economy.CONTINUE_SHARDS
+        override fun payToContinue(): Boolean {
+            if (!services.payContinue()) return false
+            game.revive()
+            return true
+        }
+
         override fun leaveGameOver(retry: Boolean) {
             val wasHeld = game.reviveHeld
             if (wasHeld) game.declineRevive()
@@ -212,6 +222,7 @@ class MainActivity : Activity() {
             set(v) { services.musicOn = v }
 
         override val runIsDaily: Boolean get() = game.runIsDaily
+        override val runIsPractice: Boolean get() = game.runIsDaily && services.dailyPracticeNow
         override fun dailyView() = services.dailyView()
         override fun playDaily(practice: Boolean): Boolean {
             val pick = services.beginDaily(practice) ?: return false

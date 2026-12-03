@@ -209,6 +209,22 @@ class Services(private val app: Application) {
         ads.requestRevive { r -> done(r is RewardResult.Granted) }
     }
 
+    /** Continues the run on screen may still use, counting the one on offer. */
+    fun continuesLeft(): Int = ads.revivesLeft
+
+    /** Continues already taken in the run on screen. */
+    fun continuesUsed(): Int = ads.gate.revivesThisRun
+
+    /** The last continue of a run can be paid in Star Shards instead of a video. True when this offer is that one and the player can afford it. */
+    fun canPayContinue(): Boolean = ads.revivesLeft == 1 && Economy.canPayContinue(profile)
+
+    /** Pays for the offered continue with shards (main thread). False when it is not payable now. */
+    fun payContinue(): Boolean {
+        if (!canPayContinue() || !ads.takeReviveWithShards()) return false
+        update { Economy.payContinue(it) }
+        return true
+    }
+
     fun gameOverExit(retry: Boolean) {
         ads.onGameOverExit(runKindNow, if (retry) GameOverExit.RETRY else GameOverExit.MENU)
     }
@@ -279,8 +295,8 @@ class Services(private val app: Application) {
                     val m = b.me
                     if (scope == BoardScope.ALL) { cachedRank = m?.rank ?: 0; main.post { refreshHud() } }
                     BoardPage(
-                        b.rows.map { BoardRow(it.rank, it.name, it.score, m != null && it.rank == m.rank && it.name == m.name) },
-                        m?.let { BoardRow(it.rank, it.name, it.score, true) },
+                        b.rows.map { BoardRow(it.rank, it.name, it.score, m != null && it.rank == m.rank && it.name == m.name, it.assisted) },
+                        m?.let { BoardRow(it.rank, it.name, it.score, true, it.assisted) },
                         b.total,
                     )
                 }
@@ -313,7 +329,7 @@ class Services(private val app: Application) {
         val pending = prefs.getInt("board_pending_score", 0)
         if (run.score <= sent || run.score <= pending) return
         val replay = if (run.replayJson.length <= 40_000) run.replayJson else ""
-        val body = PublicBoardClient.scoreBody(store.playerId, store.playerName, run.score, run.streak, run.ticks, run.sim.ifEmpty { "s7" }, run.seedId, BuildConfig.VERSION_CODE, replay)
+        val body = PublicBoardClient.scoreBody(store.playerId, store.playerName, run.score, run.streak, run.ticks, run.sim.ifEmpty { "s8" }, run.seedId, BuildConfig.VERSION_CODE, replay, run.revives)
         prefs.edit().putInt("board_pending_score", run.score).apply()
         store.pendingBoardBody = body
         io.execute { flushBoard() }
@@ -368,6 +384,9 @@ class Services(private val app: Application) {
 
     /** True for a Daily run that does not count (practice): no attempt used, no shards, no mission progress. */
     @Volatile private var dailyPractice = false
+
+    /** True while the Daily run on screen is practice (it counts for nothing: no medals, no streak, no shards). */
+    val dailyPracticeNow: Boolean get() = dailyPractice
 
     /** Day id for missions and the Daily Seed: the UTC date, so every device agrees. */
     private fun dayId(): String = LocalDate.now(ZoneOffset.UTC).toString().replace("-", "")

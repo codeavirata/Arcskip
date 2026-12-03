@@ -88,6 +88,13 @@ class Profile(
 class RunOutcome(val profile: Profile, val shardsEarned: Int, val expiredTrials: List<String>, val newlyDone: List<Int>)
 
 object Economy {
+    /** Star Shards that pay for the LAST continue of a run instead of a video (the first ones are video only, so shards stay a reward and not a wall). */
+    const val CONTINUE_SHARDS = 60
+
+    fun canPayContinue(p: Profile): Boolean = p.shards >= CONTINUE_SHARDS
+
+    fun payContinue(p: Profile): Profile = if (!canPayContinue(p)) p else p.copy(shards = p.shards - CONTINUE_SHARDS)
+
     /** Shards a finished run is worth by itself: one per 10 points. */
     fun runShards(score: Int): Int = if (score <= 0) 0 else score / 10
 

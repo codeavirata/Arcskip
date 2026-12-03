@@ -17,6 +17,8 @@ object PolicyTests {
                 maxAdAttemptsPerDay = 500, skinTrialRuns = 99, shardBoostFactor = 50,
             ).sanitized()
             h.eq(hostile.reviveMinScore, 15, "revive floor")
+            h.eq(PolicyConfig(maxRevives = 99).sanitized().maxRevives, 3, "continue ceiling")
+            h.eq(PolicyConfig(maxRevives = -2).sanitized().maxRevives, 1, "continue floor")
             h.eq(hostile.reviveNearBestPct, 20, "near-best ceiling")
             h.eq(hostile.interstitialMinRuns, 3, "min runs floor")
             h.eq(hostile.interstitialMinPlayMs, 90_000L, "play floor")
@@ -45,8 +47,9 @@ object PolicyTests {
             h.check(!offer(0, 0).offer, "zero score, zero best")
         }
 
-        h.test("revive: at most one per run, never a duel, never after the run cap") {
-            h.eq(ReviveOfferPolicy.decide(cfg, RunKind.FREE, RunEnd.AST, 99, 99, 1).reason, ReviveReason.ALREADY_REVIVED, "second revive")
+        h.test("revive: at most three per run, never a duel, never after the run cap") {
+            h.check(ReviveOfferPolicy.decide(cfg, RunKind.FREE, RunEnd.AST, 99, 99, 2).offer, "a third continue is still offered")
+            h.eq(ReviveOfferPolicy.decide(cfg, RunKind.FREE, RunEnd.AST, 99, 99, 3).reason, ReviveReason.ALREADY_REVIVED, "fourth revive")
             h.eq(ReviveOfferPolicy.decide(cfg, RunKind.DUEL, RunEnd.AST, 99, 99, 0).reason, ReviveReason.DUEL, "duel")
             h.eq(ReviveOfferPolicy.decide(cfg, RunKind.DAILY, RunEnd.CAP, 999, 99, 0).reason, ReviveReason.RUN_CAP, "cap")
             h.check(ReviveOfferPolicy.decide(cfg, RunKind.DAILY, RunEnd.DRIFT, 20, 0, 0).offer, "a daily run can be revived")
@@ -54,8 +57,8 @@ object PolicyTests {
 
         h.test("revive: exhaustive grid agrees with an independently written oracle") {
             var n = 0
-            for (kind in RunKind.values()) for (end in RunEnd.values()) for (rev in 0..2) for (score in 0..60) for (pb in 0..80 step 3) {
-                val expect = kind != RunKind.DUEL && rev == 0 && end != RunEnd.CAP && (score >= 15 || (pb > 0 && score * 5 >= pb * 4))
+            for (kind in RunKind.values()) for (end in RunEnd.values()) for (rev in 0..4) for (score in 0..60) for (pb in 0..80 step 3) {
+                val expect = kind != RunKind.DUEL && rev < 3 && end != RunEnd.CAP && (score >= 15 || (pb > 0 && score * 5 >= pb * 4))
                 val got = ReviveOfferPolicy.decide(cfg, kind, end, score, pb, rev).offer
                 if (got != expect) h.check(false, "grid mismatch kind=$kind end=$end rev=$rev score=$score pb=$pb")
                 n++
@@ -291,6 +294,46 @@ object PolicyTests {
             h.eq(ProfileCodec.decode("garbage").shards, 0L, "garbage is a fresh profile")
             h.eq(ProfileCodec.decode("v=1\nshards=abc\nm=x|1,2|1|2\ndaily=a:b").shards, 0L, "a damaged field falls back")
             h.eq(ProfileCodec.decode(null).owned.size, 0, "null is a fresh profile")
+        }
+
+        h.test("sector book: medals per run, gates for credit, world order, encoding") {
+            // a stand-in for the sim's table: sector k starts at 10 * k * k + 5 * k (sector 1 at 0)
+            val from = IntArray(50) { 10 * it * it + 5 * it }
+            val b = SectorBook(from)
+            h.eq(b.worlds, 5, "five worlds")
+            h.eq(b.sectorOf(0), 0, "zero is sector 1")
+            h.eq(b.sectorOf(from[12]), 12, "a start score is in its sector")
+            h.eq(b.sectorOf(from[12] - 1), 11, "one below is the sector before")
+            val clean = b.medalsFor(from[3] + 1, true)
+            h.eq(clean[0], SectorBook.GOLD, "a cleared sector is gold")
+            h.eq(clean[2], SectorBook.GOLD, "so is the one before the deepest")
+            h.eq(clean[3], SectorBook.SILVER, "the deepest, not cleared, is silver")
+            h.eq(clean[4], SectorBook.NONE, "deeper ones are empty")
+            val assisted = b.medalsFor(from[3] + 1, false)
+            h.check((0..3).all { assisted[it] == SectorBook.BRONZE }, "a run with a continue earns bronze only")
+            h.eq(b.medalsFor(0, true).sum(), 0, "an empty run earns nothing")
+            // world 2 stays closed until silver on sector 10
+            var m = IntArray(50)
+            m = b.apply(m, from[11], true, 0)
+            h.eq(m[9], SectorBook.GOLD, "sector 10 cleared gold")
+            h.check(b.isOpen(1, m, 0), "world 2 opens with silver on sector 10")
+            h.eq(m[10], SectorBook.GOLD, "sector 11 cleared once it is open")
+            // an assisted deep run does not open a world
+            var n = b.apply(IntArray(50), from[14], false, 0)
+            h.eq(n[9], SectorBook.BRONZE, "assisted: bronze on 10")
+            h.check(!b.isOpen(1, n, 0), "bronze does not open world 2")
+            h.eq(n[10], SectorBook.NONE, "and nothing is credited past a closed gate")
+            // world 3 needs the Daily streak even with world 2 played clean
+            val deep = b.apply(IntArray(50), from[22], true, 0)
+            h.check(b.isOpen(1, deep, 0), "world 2 open")
+            h.check(!b.isOpen(2, deep, 0), "world 3 closed without a streak")
+            h.eq(deep[20], SectorBook.NONE, "no credit in world 3 yet")
+            val withStreak = b.apply(IntArray(50), from[22], true, 3)
+            h.check(withStreak[20] == SectorBook.GOLD && withStreak[22] == SectorBook.SILVER, "with a 3 day streak world 3 is credited")
+            h.eq(b.gate(2, deep, 2).first, 2, "streak progress")
+            h.eq(b.decode(b.encode(withStreak)).toList(), withStreak.toList(), "encoding round trips")
+            h.eq(b.decode("garbage-9").size, 50, "damaged text still gives a full table")
+            h.eq(b.best(withStreak), 23, "deepest medal sector, 1 based")
         }
     }
 

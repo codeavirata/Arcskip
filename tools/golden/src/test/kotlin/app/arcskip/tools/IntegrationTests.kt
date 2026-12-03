@@ -50,7 +50,7 @@ object IntegrationTests {
             )
             var runs = 0
             var ticks = 0L
-            for (start in intArrayOf(0, 10, 25, 50, 80, 100, 130, 250, 420)) {
+            for (start in intArrayOf(0, 10, 25, 50, 80, 100, 130, 250, 420, Tuning.TIER_FROM[20], Tuning.TIER_FROM[30], Tuning.TIER_FROM[40], Tuning.TIER_FROM[49])) {
                 for (seed in 1L..60L) {
                     val bot = bots[(seed % bots.size).toInt()]
                     BotRunner.run(sim, bot, "F", seed * 7919 + start, Sim.MODE_DAILY, start, 0, maxTicks = 20_000, reviveOnce = seed % 3 == 0L) { s ->
@@ -127,7 +127,7 @@ object IntegrationTests {
             val back = r.taps.copyOf(); back[2] = back[1] - 5
             h.eq(status(copy(r, taps = back)), shape, "negative gap")
             h.eq(status(copy(r, taps = intArrayOf(r.endTick))), shape, "tap at or after the end")
-            h.eq(status(copy(r, rev = intArrayOf(10, 20))), shape, "two revives")
+            h.eq(status(copy(r, rev = intArrayOf(10, 20, 30, 40))), shape, "four revives")
             h.eq(status(copy(r, rev = intArrayOf(r.endTick + 5))), shape, "revive after the end")
             h.eq(ReplayVerifier.verify(r, SeedResolver { null }, start).status, shape, "unknown seed id")
             h.eq(status(copy(r, taps = IntArray(Sim.MAX_TAPS + 1) { it + 1 })), shape, "more taps than the cap")
@@ -140,6 +140,15 @@ object IntegrationTests {
             h.check(ReplayVerifier.verify(r, res, start).ok, "as recorded")
             h.check(!ReplayVerifier.verify(copy(r, rev = IntArray(0)), res, start).ok, "revive removed")
             h.check(!ReplayVerifier.verify(copy(r, rev = intArrayOf(r.rev[0] + 1)), res, start).ok, "revive moved")
+        }
+
+        h.test("replay: a run with three continues verifies, and a fourth is refused") {
+            val (r, seed, start) = vector("daily-three-revives")
+            h.check(r.rev.size == 3, "vector has three revives")
+            val res = SeedResolver { seed }
+            h.check(ReplayVerifier.verify(r, res, start).ok, "as recorded")
+            h.check(!ReplayVerifier.verify(copy(r, rev = r.rev.copyOf(2)), res, start).ok, "one continue removed")
+            h.eq(ReplayVerifier.verify(copy(r, rev = r.rev + intArrayOf(r.endTick)), res, start).status, ReplayVerifier.Status.REJECTED_SHAPE, "a fourth continue")
         }
 
         h.test("codec: parser rejects garbage, duplicates, wrong types and oversize input") {

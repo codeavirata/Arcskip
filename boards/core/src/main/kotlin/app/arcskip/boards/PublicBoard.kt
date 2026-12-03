@@ -13,13 +13,13 @@ import java.net.URLEncoder
  *   GET  {base}/api/leaderboard?scope=day|week|all&limit=50&player=ID
  *        -> {"entries":[{"rank":1,"name":"Nova","score":120}, ...],"me":{"rank":..,"name":..,"score":..}|null,"total":N}
  *   POST {base}/api/score
- *        {"player","name","score","streak","ticks","sim","seed","build","replay"} -> {"ok":true,"rank":N}   or 4xx {"ok":false,"error":".."}
+ *        {"player","name","score","streak","ticks","sim","seed","build","replay","rev"?} -> {"ok":true,"rank":N}   or 4xx {"ok":false,"error":".."}
  *
  * This board is separate from the Play Games board and from the verified-run upload in [HttpUploadTransport]. The score here is sent with
  * its replay so a stricter server can re-simulate it later; today's Worker applies plausibility checks only.
  */
 
-class PublicRow(val rank: Int, val name: String, val score: Int)
+class PublicRow(val rank: Int, val name: String, val score: Int, val assisted: Boolean = false)
 
 class PublicBoard(val rows: List<PublicRow>, val me: PublicRow?, val total: Int)
 
@@ -117,11 +117,11 @@ class PublicBoardClient(
             val rank = (m["rank"] as? Long)?.toInt() ?: throw IllegalArgumentException("rank")
             val score = (m["score"] as? Long)?.toInt() ?: throw IllegalArgumentException("score")
             val name = (m["name"] as? String)?.take(24) ?: "?"
-            return PublicRow(rank, name, score)
+            return PublicRow(rank, name, score, (m["assisted"] as? Boolean) == true)
         }
 
         /** The request body for a finished run. [replayJson] may be empty to leave it out. */
-        fun scoreBody(playerId: String, name: String, score: Int, streak: Int, ticks: Int, sim: String, seedId: String, build: Int, replayJson: String): String {
+        fun scoreBody(playerId: String, name: String, score: Int, streak: Int, ticks: Int, sim: String, seedId: String, build: Int, replayJson: String, revives: Int = 0): String {
             val sb = StringBuilder(256 + replayJson.length)
             sb.append("{\"player\":").append(Json.quote(playerId))
             sb.append(",\"name\":").append(Json.quote(name))
@@ -131,6 +131,7 @@ class PublicBoardClient(
             sb.append(",\"sim\":").append(Json.quote(sim))
             sb.append(",\"seed\":").append(Json.quote(seedId))
             sb.append(",\"build\":").append(build)
+            if (revives > 0) sb.append(",\"rev\":").append(revives.coerceAtMost(3))
             if (replayJson.isNotEmpty()) sb.append(",\"replay\":").append(Json.quote(replayJson))
             sb.append('}')
             return sb.toString()

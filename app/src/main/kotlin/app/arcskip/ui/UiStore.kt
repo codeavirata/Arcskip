@@ -41,6 +41,30 @@ class UiStore(ctx: Context) {
         get() = p.getBoolean("seen_howto", false)
         set(v) { p.edit().putBoolean("seen_howto", v).apply() }
 
+    /** One digit per sector: 0 none, 1 bronze, 2 silver, 3 gold (see SectorBook). */
+    var sectorMedals: String?
+        get() = p.getString("sector_medals", null)
+        set(v) { if (v == null) p.edit().remove("sector_medals").apply() else p.edit().putString("sector_medals", v).apply() }
+
+    /** Daily Seed streak: consecutive UTC days with a counted Daily run, and the last such day (days since 1970). */
+    var dailyStreakDays: Int
+        get() = p.getInt("daily_streak", 0)
+        set(v) { p.edit().putInt("daily_streak", v).apply() }
+
+    var dailyStreakLast: Long
+        get() = p.getLong("daily_streak_last", -1L)
+        set(v) { p.edit().putLong("daily_streak_last", v).apply() }
+
+    /** The streak as it stands on [today]: it survives until the day after the last counted Daily run, then it is gone. */
+    fun dailyStreakOn(today: Long): Int = if (dailyStreakLast == today || dailyStreakLast == today - 1) dailyStreakDays else 0
+
+    /** A counted Daily run was finished on [today]. */
+    fun noteDailyRun(today: Long) {
+        if (dailyStreakLast == today) return
+        dailyStreakDays = if (dailyStreakLast == today - 1) dailyStreakDays + 1 else 1
+        dailyStreakLast = today
+    }
+
     /** A random id that tells this device's scores apart on the public leaderboard. Made once; it holds no personal data. */
     val playerId: String
         get() {

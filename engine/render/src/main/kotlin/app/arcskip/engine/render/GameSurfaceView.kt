@@ -28,7 +28,7 @@ import app.arcskip.sim.Sim
 import java.security.SecureRandom
 
 /** A finished solo run as plain data, so the code that uploads it never sees the sim. [replayJson] is the canonical replay exactly as it will be hashed and sent. */
-class FinishedRun(val mode: String, val seedId: String, val score: Int, val streak: Int, val ticks: Int, val replayJson: String, val sim: String = "", val endIdx: Int = 0)
+class FinishedRun(val mode: String, val seedId: String, val score: Int, val streak: Int, val ticks: Int, val replayJson: String, val sim: String = "", val endIdx: Int = 0, val revives: Int = 0)
 
 fun interface RunListener { fun onRunFinished(run: FinishedRun) }
 
@@ -287,7 +287,7 @@ class GameSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.Ca
         val r = ReplayData.fromSim(solo.sim, solo.seedId)
         val json = ReplayCodec.encode(r)
         Log.i(TAG, "run ended: score=${solo.sim.score} ticks=${solo.sim.tick} why=${Sim.whyName(solo.sim.endWhy)} bytes=${json.length}")
-        runListener?.onRunFinished(FinishedRun(r.mode, r.seedId, r.endScore, r.endStreak, r.endTick, json, r.sim, solo.sim.hostIdx))
+        runListener?.onRunFinished(FinishedRun(r.mode, r.seedId, r.endScore, r.endStreak, r.endTick, json, r.sim, solo.sim.hostIdx, r.rev.size))
     }
 
     private companion object {

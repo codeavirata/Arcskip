@@ -1,6 +1,6 @@
 # ArcSkip: what each phase planned, and what the app does today
 
-Checked against the code on 2026-12-03 (sim `s7`, after the missing-features pass). **Done** = works in the app a player can open. **Code only** = written and tested, but no screen, key or server uses it yet. **Not built** = does not exist.
+Checked against the code on 2026-12-03 (sim `s8`, after the missing-features pass). **Done** = works in the app a player can open. **Code only** = written and tested, but no screen, key or server uses it yet. **Not built** = does not exist.
 
 ## Phase 1: architecture and design
 
@@ -27,10 +27,10 @@ Checked against the code on 2026-12-03 (sim `s7`, after the missing-features pas
 | Sweet Spot, Near-Miss, comet ride | Done (effects) | `s2`: no longer add points |
 | Asteroids, gravity wells, comets | Done | |
 | Drifting and pulsing planets, difficulty tiers | Done | |
-| World generation | Done | `s3`: planets zig-zag around the centre instead of drifting to one side. `s4`: planets pull the thrown orb (curved, gravity-bent flight paths). `s5`: the orbit's rotation becomes spin that keeps bending the throw, and the orb visibly spins. `s6`: ten levels (was five): harder rings and spacing, a second hazard in a gap from level 6, faster and stronger hazards, a "LEVEL n" banner; level 10 never ends. `s7`: spin 15% weaker (25.5% of the orbit's rotation instead of 30%) |
+| World generation | Done | `s3`: planets zig-zag around the centre instead of drifting to one side. `s4`: planets pull the thrown orb (curved, gravity-bent flight paths). `s5`: the orbit's rotation becomes spin that keeps bending the throw, and the orb visibly spins. `s6`: ten levels (was five): harder rings and spacing, a second hazard in a gap from level 6, faster and stronger hazards, a "LEVEL n" banner; level 10 never ends. `s7`: spin 15% weaker (25.5% of the orbit's rotation instead of 30%). `s8`: fifty sectors in five worlds of ten, three-armed rotors, twin comets, third hazards |
 | Revive (one per run, shield) | Done | Continue button after a rewarded ad |
 | Hit-stop and slow-mo | Done | |
-| 72,000-tick run cap | Done | |
+| 324,000-tick (45 minute) run cap | Done | |
 | Replay recorder, golden vectors, FixedStepRunner, TapLatch | Done | |
 | Personal-best ghost marker | Done | A gold dashed ring and BEST tag on the planet where your best run ended (free play, and per Daily seed) |
 

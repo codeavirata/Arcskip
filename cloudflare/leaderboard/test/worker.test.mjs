@@ -24,9 +24,9 @@ function fakeD1() {
 }
 
 const T = Date.UTC(2026, 11, 3, 10, 0, 0); // Thursday 3 Dec 2026
-const env = () => ({ DB: fakeD1(), SIM_VERSIONS: 's7', BLOCKED_WORDS: 'badword' });
+const env = () => ({ DB: fakeD1(), SIM_VERSIONS: 's8', BLOCKED_WORDS: 'badword' });
 const pid = (n) => 'player-' + String(n).padStart(12, '0');
-const body = (o = {}) => ({ player: pid(1), name: 'Nova', score: 20, streak: 4, ticks: 3000, sim: 's7', seed: 'Gabc123', build: 5, replay: '{"v":1}', ...o });
+const body = (o = {}) => ({ player: pid(1), name: 'Nova', score: 20, streak: 4, ticks: 3000, sim: 's8', seed: 'Gabc123', build: 5, replay: '{"v":1}', ...o });
 const post = (e, o, now = T, ip = '1.1.1.1') =>
   handle(new Request('https://x/api/score', { method: 'POST', body: JSON.stringify(o), headers: { 'cf-connecting-ip': ip } }), e, now);
 const get = (e, q, now = T, ip = '1.1.1.1') => handle(new Request('https://x/api/leaderboard?' + q, { headers: { 'cf-connecting-ip': ip } }), e, now);
@@ -47,15 +47,18 @@ test('names are cleaned and blocked words refused', () => {
 });
 
 test('submission checks: shape, sim version and plausibility', () => {
-  const e = { SIM_VERSIONS: 's7' };
+  const e = { SIM_VERSIONS: 's8' };
   assert.equal(checkSubmission(body(), e), null);
   assert.equal(checkSubmission(body({ score: 0 }), e), 'bad score');
   assert.equal(checkSubmission(body({ streak: 99 }), e), 'bad streak');
   assert.equal(checkSubmission(body({ sim: 's1' }), e), 'unsupported sim');
   assert.equal(checkSubmission(body({ player: 'short' }), e), 'bad player');
-  assert.equal(checkSubmission(body({ ticks: 90000 }), e), 'bad ticks');
+  assert.equal(checkSubmission(body({ ticks: 400000 }), e), 'bad ticks');
   assert.equal(checkSubmission(body({ score: 900, ticks: 3000 }), e), 'implausible');
   assert.equal(checkSubmission(body({ replay: 5 }), e), 'bad replay');
+  assert.equal(checkSubmission(body({ rev: 4 }), e), 'bad rev');
+  assert.equal(checkSubmission(body({ rev: 'x' }), e), 'bad rev');
+  assert.equal(checkSubmission(body({ rev: 3 }), e), null);
   assert.equal(checkSubmission(null, e), 'bad body');
 });
 
@@ -129,4 +132,20 @@ test('rate limits: a player and an address are slowed down, and the window reset
   for (let i = 0; i < 120; i++) await get(f, 'scope=all', T + i, '5.5.5.5');
   assert.equal((await get(f, 'scope=all', T + 200, '5.5.5.5')).status, 429);
   assert.equal((await get(f, 'scope=all', T + 200, '6.6.6.6')).status, 200);
+});
+
+test('a run that used a continue is marked assisted on every board, and a later clean best replaces the mark', async () => {
+  const e = env();
+  assert.equal((await post(e, body({ score: 30, rev: 2 }))).status, 200);
+  assert.equal((await post(e, body({ player: pid(2), name: 'Clean', score: 25 }))).status, 200);
+  let r = await (await get(e, 'scope=all&player=' + pid(1))).json();
+  assert.equal(r.entries[0].name, 'Nova');
+  assert.equal(r.entries[0].assisted, true, 'the continue is marked');
+  assert.equal(r.entries[1].assisted, undefined, 'a clean run carries no mark');
+  assert.equal(r.me.assisted, true, 'and so does the caller line');
+  // a higher score without a continue takes the line and the mark goes with it
+  assert.equal((await post(e, body({ score: 40, ticks: 4000 }), T + 1000)).status, 200);
+  r = await (await get(e, 'scope=all&player=' + pid(1))).json();
+  assert.equal(r.entries[0].score, 40);
+  assert.equal(r.entries[0].assisted, undefined, 'the clean best is unmarked');
 });

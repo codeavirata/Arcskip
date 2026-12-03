@@ -4,8 +4,10 @@ import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Shader
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.view.Gravity
@@ -15,7 +17,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 
-/** A leaning plate with an icon: back, settings, help, and the row under Game Over. [primary] makes it the yellow call to action with the red shadow. */
+/** A cut-corner plate with an icon: back, settings, help, and the row under Game Over. [primary] makes it the glowing cyan call to action. */
 class RoundButton(ctx: Context, private val icon: Icon, private val sizeDp: Float = 48f, private val primary: Boolean = false) : View(ctx) {
     private val d = ctx.resources.displayMetrics.density
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -48,34 +50,40 @@ class RoundButton(ctx: Context, private val icon: Icon, private val sizeDp: Floa
     override fun onDraw(c: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
-        val off = if (primary) 5f * d else 0f
-        val press = if (isPressed) off * 0.7f else 0f
-        val pad = 3f * d
-        val l = pad + press
-        val t = pad + press + (if (primary) 0f else 2f * d)
-        val r = w - pad - off + press
-        val b = h - pad - off + press - (if (primary) 0f else 2f * d)
+        val pad = if (primary) 6f * d else 3f * d
+        val shiftY = if (isPressed) 1.5f * d else 0f
+        val l = pad
+        val t = pad + shiftY
+        val r = w - pad
+        val b = h - pad + shiftY
         val cut = minOf(10f * d, (b - t) * 0.3f)
         if (primary) {
-            Slant.path(shape, pad + off, pad + off, w - pad, h - pad, cut)
-            fill.color = Ui.RED
-            c.drawPath(shape, fill)
+            for (i in 3 downTo 1) {
+                val g = i * 1.6f * d
+                Slant.path(shape, l - g, t - g, r + g, b + g, cut + g)
+                fill.shader = null
+                fill.color = Color.argb((255 * 0.09f * (4 - i)).toInt(), 92, 225, 255)
+                c.drawPath(shape, fill)
+            }
             Slant.path(shape, l, t, r, b, cut)
-            fill.color = Ui.GOLD
+            fill.shader = LinearGradient(0f, t, 0f, b, intArrayOf(Ui.CYAN_HI, Ui.CYAN_MID, Ui.CYAN_LO), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
             c.drawPath(shape, fill)
+            fill.shader = null
         } else {
             Slant.path(shape, l, t, r, b, cut)
-            fill.color = if (isPressed) Color.rgb(40, 40, 40) else Ui.PLATE
+            fill.shader = LinearGradient(0f, t, 0f, b, if (isPressed) Ui.EDGE else Ui.PANEL_TOP, Ui.PANEL_BOTTOM, Shader.TileMode.CLAMP)
             c.drawPath(shape, fill)
-            line.color = Color.rgb(90, 90, 90)
+            fill.shader = null
+            line.shader = LinearGradient(l, t, r, b, intArrayOf(Ui.EDGE_A, Ui.EDGE_B, Ui.EDGE_C), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
             line.strokeWidth = 1.2f * d
             c.drawPath(shape, line)
+            line.shader = null
         }
         val s = minOf(r - l, b - t) * 0.5f
         c.save()
         c.translate((l + r) / 2f - s / 2f, (t + b) / 2f - s / 2f)
         c.scale(s / 24f, s / 24f)
-        IconView.draw(c, icon, if (primary) Ui.BLACK else Ui.TEXT, line, tmpPath, tmpRect)
+        IconView.draw(c, icon, if (primary) Ui.NAVY else Ui.TEXT, line, tmpPath, tmpRect)
         c.restore()
     }
 }
@@ -122,11 +130,13 @@ class Tile(ctx: Context, private val icon: Icon, private val caption: String, pr
         val a = if (dimmed) 0.5f else 1f
         val pad = 2f * d
         Slant.path(shape, pad, pad, w - pad, h - pad, minOf(12f * d, h * 0.25f))
-        fill.color = if (isPressed) Color.rgb(40, 40, 40) else Color.rgb(20, 20, 20)
+        fill.shader = LinearGradient(0f, 0f, 0f, h, if (isPressed) Ui.EDGE else Ui.PANEL_TOP, Ui.PANEL_BOTTOM, Shader.TileMode.CLAMP)
         c.drawPath(shape, fill)
-        line.color = Color.rgb(58, 58, 58)
-        line.strokeWidth = 1f * d
+        fill.shader = null
+        line.shader = LinearGradient(0f, 0f, w, h, intArrayOf(Ui.EDGE_A, Ui.EDGE_B, Ui.EDGE_C), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+        line.strokeWidth = 1.1f * d
         c.drawPath(shape, line)
+        line.shader = null
         val isz = 22f * d
         c.save()
         c.translate((w - isz) / 2f, 7f * d)
@@ -140,7 +150,8 @@ class Tile(ctx: Context, private val icon: Icon, private val caption: String, pr
             val bx = w - 20f * d
             val by = 5f * d
             fill.color = Ui.RED
-            c.drawRect(bx, by, bx + 17f * d, by + 17f * d, fill)
+            Chamfer.path(shape, bx, by, bx + 17f * d, by + 17f * d, 4f * d)
+            c.drawPath(shape, fill)
             txt.color = Ui.TEXT
             txt.textSize = 11f * d
             c.drawText(if (badge > 9) "9+" else badge.toString(), bx + 8.5f * d, by + 13f * d, txt)
@@ -148,10 +159,11 @@ class Tile(ctx: Context, private val icon: Icon, private val caption: String, pr
     }
 }
 
-/** A tab strip of leaning tabs: the selected one is yellow. */
+/** A strip of cut-corner tabs: the selected one is cyan. */
 class Segmented(ctx: Context, private val labels: List<String>, private var selected: Int, private val onSelect: (Int) -> Unit) : View(ctx) {
     private val d = ctx.resources.displayMetrics.density
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD_ITALIC)
@@ -188,10 +200,18 @@ class Segmented(ctx: Context, private val labels: List<String>, private var sele
         val seg = (w - gap * (labels.size - 1)) / labels.size
         for (i in labels.indices) {
             val l = i * (seg + gap)
-            Slant.path(shape, l, 0f, l + seg, h, 12f * d)
-            fill.color = if (i == selected) Ui.GOLD else Ui.PLATE
+            Slant.path(shape, l, 0f, l + seg, h, 10f * d)
+            fill.shader = if (i == selected) LinearGradient(0f, 0f, 0f, h, intArrayOf(Ui.CYAN_HI, Ui.CYAN_MID, Ui.CYAN_LO), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+            else LinearGradient(0f, 0f, 0f, h, Ui.PANEL_TOP, Ui.PANEL_BOTTOM, Shader.TileMode.CLAMP)
             c.drawPath(shape, fill)
-            txt.color = if (i == selected) Ui.BLACK else Color.rgb(190, 190, 190)
+            fill.shader = null
+            if (i != selected) {
+                line.shader = LinearGradient(l, 0f, l + seg, h, intArrayOf(Ui.EDGE_A, Ui.EDGE_B, Ui.EDGE_C), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+                line.strokeWidth = 1.1f * d
+                c.drawPath(shape, line)
+                line.shader = null
+            }
+            txt.color = if (i == selected) Ui.NAVY else Ui.DIM
             txt.textSize = 17f * d
             c.drawText(labels[i], l + seg / 2f, h / 2f - (txt.descent() + txt.ascent()) / 2f, txt)
         }
@@ -232,7 +252,7 @@ class Spinner(ctx: Context) : View(ctx) {
         val pad = 6f * d
         r.set(pad, pad, width - pad, height - pad)
         p.strokeWidth = 3f * d
-        p.color = 0x26B4C8FF
+        p.color = 0x265CE1FF
         c.drawArc(r, 0f, 360f, false, p)
         p.color = Ui.CYAN
         c.drawArc(r, angle, 90f, false, p)
@@ -271,9 +291,9 @@ class ToggleRow(ctx: Context, title: String, hint: String, initial: Boolean, pri
             val w = width.toFloat()
             val h = height.toFloat()
             p.style = Paint.Style.FILL
-            p.color = if (on) Ui.GOLD else Color.rgb(60, 60, 60)
+            p.color = if (on) Ui.CYAN else Color.rgb(44, 58, 118)
             c.drawRoundRect(0f, 0f, w, h, h / 2, h / 2, p)
-            p.color = if (on) Ui.BLACK else Color.WHITE
+            p.color = if (on) Ui.NAVY else Ui.TEXT
             val rad = h / 2 - 4f * resources.displayMetrics.density
             val cx = if (on) w - h / 2 else h / 2
             c.drawCircle(cx, h / 2, rad, p)

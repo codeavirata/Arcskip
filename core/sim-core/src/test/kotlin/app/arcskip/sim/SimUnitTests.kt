@@ -643,7 +643,7 @@ object SimUnitTests {
             h.eq(s.state, Sim.FLYING, "no second boarding")
         }
 
-        h.test("revive: back to the last host with a fresh ring and a shield, once, logged at the frozen tick") {
+        h.test("revive: back to the last host with a fresh ring and a shield, up to three times, logged at the frozen tick") {
             val s = newSim()
             var n = 0
             while (s.state != Sim.DEAD && n < 2000) { s.step(false); n++ }
@@ -658,11 +658,15 @@ object SimUnitTests {
             for (i in 0 until 50) s.step(false)
             h.eq(s.state, Sim.ORBITING, "playing again")
             while (s.state != Sim.DEAD) s.step(false)
-            h.check(!s.revive(), "second revive refused")
-            h.eq(s.reviveLogged, 1, "only one logged")
+            h.check(s.revive(), "second revive accepted")
+            while (s.state != Sim.DEAD) s.step(false)
+            h.check(s.revive(), "third revive accepted")
+            while (s.state != Sim.DEAD) s.step(false)
+            h.check(!s.revive(), "fourth revive refused")
+            h.eq(s.reviveLogged, Tuning.MAX_REVIVES, "three logged")
         }
 
-        h.test("cap: the run ends at 72,000 ticks and cannot be revived") {
+        h.test("cap: the run ends at the 45 minute cap and cannot be revived") {
             val s = newSim()
             isolate(s)
             s.tick = Tuning.RUN_CAP_TICKS - 1
@@ -879,11 +883,12 @@ object SimUnitTests {
             for (t in 5 until Tuning.TIERS) h.check(seen[t][Sim.H_WELL] > 0 && seen[t][Sim.H_COMET] > 0 && seen[t][Sim.H_PAIR] > 0, "every kind except singles-only appears in level ${t + 1}")
         }
 
-        h.test("levels: ten tiers, the table only gets harder, and the last level is endless") {
-            h.eq(Tuning.TIERS, 10, "ten levels")
-            h.eq(Tuning.tierOf(399), 8, "score 399 is level 9")
-            h.eq(Tuning.tierOf(400), 9, "score 400 starts level 10")
-            h.eq(Tuning.tierOf(1_000_000), 9, "the last level never ends")
+        h.test("levels: fifty tiers, the table only gets harder, and the last level is endless") {
+            h.eq(Tuning.TIERS, 50, "fifty sectors")
+            h.eq(Tuning.tierOf(399), 8, "score 399 is sector 9")
+            h.eq(Tuning.tierOf(400), 9, "score 400 starts sector 10")
+            h.eq(Tuning.tierOf(Tuning.TIER_FROM[49] - 1), 48, "just below the last start is sector 49")
+            h.eq(Tuning.tierOf(1_000_000), 49, "the last sector never ends")
             for (t in 1 until Tuning.TIERS) {
                 h.check(Tuning.TIER_FROM[t] > Tuning.TIER_FROM[t - 1], "level $t starts later")
                 h.check(Tuning.R0_U[t] <= Tuning.R0_U[t - 1] && Tuning.RCORE_U[t] <= Tuning.RCORE_U[t - 1], "rings never get bigger")
@@ -912,6 +917,7 @@ object SimUnitTests {
             }
             for (t in 0 until 5) h.eq(two[t], 0, "one hazard per gap in level ${t + 1}")
             h.check(two[8] + two[9] > 0, "two hazards in a gap happen in the last levels")
+            h.check(Tuning.ramp(49) <= 220 && Tuning.ramp(49) >= Tuning.ramp(9), "the ramp stops at 220 percent")
         }
 
         h.test("movers: pose is a pure function of the world clock (drift, pulse, pair, single, comet)") {

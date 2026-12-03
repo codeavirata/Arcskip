@@ -382,7 +382,7 @@ object ValidatorTests {
             shapeCases["sim version"] = mod(r, sim = "s1")
             shapeCases["end tick 0"] = mod(r, endTick = 0)
             shapeCases["unsorted taps"] = mod(r, taps = r.taps.reversed().toIntArray())
-            shapeCases["two revives"] = mod(r, rev = intArrayOf(5, 9))
+            shapeCases["too many revives"] = mod(r, rev = intArrayOf(5, 9, 13, 17))
             var n = 0
             for ((name, bad) in shapeCases) {
                 val x = fx.send("p-shape", "shape-%03d".format(n++), bad)

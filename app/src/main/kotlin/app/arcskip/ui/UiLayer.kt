@@ -20,6 +20,7 @@ import android.widget.TextView
 import android.widget.Toast
 import app.arcskip.BuildConfig
 import app.arcskip.engine.render.UiState
+import app.arcskip.policy.SectorBook
 import app.arcskip.sim.Tuning
 
 /**
@@ -57,6 +58,16 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         /** A solo run just ended: true when the Continue (watch an ad, keep playing) button should be offered. [previousBest] is the best before this run. */
         fun reviveAvailable(score: Int, previousBest: Int): Boolean
         fun watchAdToContinue(done: (Boolean) -> Unit)
+        /** Continues this run may still use, counting the one on offer (1 to 3 while an offer is open). */
+        fun continuesLeft(): Int
+        /** Continues already used in this run (0 to 2 while an offer is open); the result card marks a run that used any. */
+        fun continuesUsed(): Int
+        /** True when the offer on screen is the last one of the run and the player has the Star Shards to pay for it. */
+        fun canPayContinue(): Boolean
+        /** Star Shards the last continue costs. */
+        val continueShardCost: Int
+        /** Pays for the offered continue with Star Shards and revives. False when it cannot be paid now. */
+        fun payToContinue(): Boolean
         /** The player leaves the game-over card for a new run ([retry]) or the menu: the place for an interstitial. */
         fun leaveGameOver(retry: Boolean)
         fun share(score: Int)
@@ -68,6 +79,8 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         // Daily Seed
         /** True while the run on screen (or just finished) is a Daily Seed run. */
         val runIsDaily: Boolean
+        /** True while the Daily run on screen is practice, which counts for nothing. */
+        val runIsPractice: Boolean
         fun dailyView(): DailyView
         /** Starts today's Daily Seed ([practice] = no attempt used, no rewards). False when no attempt is left. */
         fun playDaily(practice: Boolean): Boolean
@@ -108,6 +121,9 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
     private var instant = false // the next screen swap skips the fade (flicking through the orbs)
     private var lockerKind = "ORB"
     private var lockerIdx = -1 // the orb on show in the Orbs screen; -1 picks the first one you can unlock, else the one you wear
+    private val book = SectorBook(Tuning.TIER_FROM)
+    private var sectorWorld = -1 // the world on show in the Sectors screen; -1 picks the one you are in
+    private var heldRun: IntArray? = null // a run whose Game Over card offers a continue: score, streak, daily, practice, continues used. Recorded when the offer is settled
     private var token = 0 // bumped on every screen change so a late network answer cannot draw onto the wrong screen
 
     init {
@@ -164,6 +180,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         when (state) {
             PLAYING -> visibility = GONE
             MENU -> {
+                settleHeld()
                 dimBackground(false)
                 val target = openAfterMenu ?: Screen.HOME
                 openAfterMenu = null
@@ -194,7 +211,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         return when (kind) {
             MENU -> if (screen != Screen.HOME) { goto(Screen.HOME); true } else false
             PAUSED -> { host.resume(); true }
-            OVER -> { host.leaveGameOver(false); host.toMenu(); true }
+            OVER -> { settleHeld(); host.leaveGameOver(false); host.toMenu(); true }
             else -> false
         }
     }
@@ -276,20 +293,49 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         it.addView(Ui.label(context, caption, Ui.DIM, Ui.MICRO).also { t -> t.setPadding(0, Ui.dp(context, 2f), 0, 0) })
     }
 
-    private fun shardChip(n: Long): LinearLayout = LinearLayout(context).apply {
+    private fun shardChip(n: Long, plus: Boolean = false): LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(Ui.dp(context, 12f), Ui.dp(context, 6f), Ui.dp(context, 16f), Ui.dp(context, 6f))
-        background = Ui.glass(context, 3f)
+        setPadding(Ui.dp(context, 12f), Ui.dp(context, 5f), Ui.dp(context, if (plus) 6f else 16f), Ui.dp(context, 5f))
+        background = Ui.glass(context, 10f)
         contentDescription = "Star Shards " + n
         addView(IconView(context, Icon.GEM, Ui.GOLD), LinearLayout.LayoutParams(Ui.dp(context, 20f), Ui.dp(context, 20f)))
-        addView(Ui.display(context, Ui.grouped(n.toInt()), 22f, Ui.GOLD).also { it.setPadding(Ui.dp(context, 8f), 0, 0, 0) })
+        addView(Ui.display(context, Ui.grouped(n.toInt()), 20f, Ui.GOLD_HI).also { it.setPadding(Ui.dp(context, 8f), 0, Ui.dp(context, if (plus) 10f else 0f), 0); it.minWidth = Ui.dp(context, 36f) })
+        if (plus) {
+            val add = Ui.display(context, "+", 20f, Ui.AMBER_INK)
+            add.contentDescription = "Earn shards"
+            add.background = ChamferDrawable(context, 6f, Ui.GOLD, Ui.GOLD, accent = Ui.GOLD, strokeDp = 0.5f)
+            add.isClickable = true
+            add.setOnClickListener { goto(Screen.MISSIONS) }
+            addView(add, LinearLayout.LayoutParams(Ui.dp(context, 30f), Ui.dp(context, 30f)))
+        }
     }
 
     private fun sectorName(score: Int): String = String.format("%02d", Tuning.tierOf(score) + 1)
 
-    /** C, B, A or S from how deep the run got: sectors 1-2, 3-4, 5-7, 8 and beyond. */
-    private fun rankLetter(sector: Int): String = when { sector < 2 -> "C"; sector < 4 -> "B"; sector < 7 -> "A"; else -> "S" }
+    private val worldNames = arrayOf("Outer Reach", "Drift Belt", "Rotor Fields", "Twin Storm", "Event Horizon")
+
+    /** What a sector adds, in a few words. The first world keeps its own list; later worlds open with their new hazard and then vary. */
+    private fun sectorNote(i: Int): String {
+        val first = arrayOf("Calm start", "Hazards and reverse spin", "Drifting planets", "Pulsing planets", "Tighter rings, faster orbit", "Double hazards", "More doubles", "Crowded sky", "Razor gaps", "Gate: silver here opens World 2")
+        if (i < first.size) return first[i]
+        if (i == Tuning.TIERS - 1) return "Endless"
+        val w = i / 10
+        val k = i % 10
+        val opener = arrayOf("", "Everything faster and tighter", "Three-armed rotors", "Twin comets", "Triple hazards")
+        val cycle = arrayOf(
+            arrayOf(),
+            arrayOf("Longer jumps", "Tighter rings", "Hazard clusters", "More reverse spin"),
+            arrayOf("Rotors and hazards", "Faster rotors", "Narrow rotor gaps", "Dense rotors"),
+            arrayOf("Comets in pairs", "Crossing comets", "Comets and rotors", "Crowded lanes"),
+            arrayOf("Triple hazards", "Storm lanes", "Narrow storm", "Razor storm"),
+        )
+        return if (k == 0) opener[w] else cycle[w][(k - 1) % 4]
+    }
+
+    private fun medals(): IntArray = book.decode(store.sectorMedals)
+
+    private fun dayNow(): Long = System.currentTimeMillis() / 86_400_000L
 
     // ---- Home ----------------------------------------------------------------------------------------------------------------
 
@@ -297,18 +343,14 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         val c = column()
         // top bar: the Star Shards on the left, help and settings on the right
         val top = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        top.addView(shardChip(host.shards))
+        top.addView(shardChip(host.shards, plus = true))
         top.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
         top.addView(RoundButton(context, Icon.HELP, 44f).also { it.setOnClickListener { goto(Screen.HOWTO) } })
         top.addView(RoundButton(context, Icon.GEAR, 44f).also { it.setOnClickListener { goto(Screen.SETTINGS) } })
         c.addView(full(top))
 
-        c.addView(Wordmark(context), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, if (compact) 54f else 78f)).also { it.topMargin = Ui.dp(context, 6f) })
-        if (!compact) {
-            c.addView(Ui.text(context, "アーク・スキップ", 12f, Ui.TEXT, bold = true, spacing = 0.5f))
-            c.addView(Ui.gap(context, 8f))
-            c.addView(Ui.label(context, "One tap  ·  Infinite orbit", Ui.DIM, Ui.LABEL))
-        }
+        c.addView(Wordmark(context), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, if (compact) 40f else 56f)).also { it.topMargin = Ui.dp(context, 6f) })
+        if (!compact) c.addView(Ui.label(context, "One tap  ·  Infinite orbit", Ui.DIM, Ui.LABEL).also { it.setPadding(0, Ui.dp(context, 4f), 0, 0) })
         // the picture takes whatever height is left, so a short screen only makes it smaller
         val art = HomeArt(context)
         art.minimumHeight = Ui.dp(context, 96f)
@@ -316,21 +358,30 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
 
         // how deep you have been: opens the sector list
         val best = store.best
-        val reach = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, Ui.dp(context, 10f), 0)
-            background = Ui.glass(context, 3f)
+        val cur = Tuning.tierOf(best)
+        val from = Tuning.TIER_FROM
+        val next = if (cur + 1 < from.size) from[cur + 1] else -1
+        val frac = if (best <= 0) 0f else if (next < 0) 1f else (best - from[cur]).toFloat() / (next - from[cur]).coerceAtLeast(1)
+        val reach = column().apply {
+            gravity = Gravity.START
+            setPadding(Ui.dp(context, 14f), Ui.dp(context, if (compact) 8f else 12f), Ui.dp(context, 14f), Ui.dp(context, if (compact) 6f else 10f))
+            background = Ui.glass(context, 12f)
             isClickable = true
             contentDescription = "SECTORS"
             setOnClickListener { goto(Screen.SECTORS) }
         }
-        reach.addView(View(context).apply { setBackgroundColor(Ui.GOLD) }, LinearLayout.LayoutParams(Ui.dp(context, 6f), Ui.dp(context, if (compact) 40f else 48f)))
-        val reachText = column().apply { gravity = Gravity.START }
-        if (!compact) reachText.addView(Ui.label(context, "Deepest reach", Ui.FAINT, Ui.MICRO).also { it.gravity = Gravity.START })
-        reachText.addView(Ui.display(context, if (best > 0) "SECTOR " + sectorName(best) + "  ·  BEST " + Ui.grouped(best) else "SECTOR 01  ·  NO RUNS YET", if (compact) 18f else 22f, Ui.TEXT, 0.04f, Gravity.START))
-        reach.addView(reachText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).also { it.leftMargin = Ui.dp(context, 12f) })
-        reach.addView(IconView(context, Icon.BACK, Ui.DIM).also { it.rotation = 180f }, LinearLayout.LayoutParams(Ui.dp(context, 22f), Ui.dp(context, 22f)))
+        val rl = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM }
+        val left = column().apply { gravity = Gravity.START }
+        if (!compact) left.addView(Ui.label(context, "Deepest reach", Ui.FAINT, Ui.MICRO).also { it.gravity = Gravity.START })
+        left.addView(Ui.display(context, "SECTOR " + (if (best > 0) sectorName(best) else "01"), if (compact) 20f else 26f, Ui.TEXT, 0.06f, Gravity.START))
+        rl.addView(left, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val right = column().apply { gravity = Gravity.END }
+        if (!compact) right.addView(Ui.label(context, "Best", Ui.FAINT, Ui.MICRO).also { it.gravity = Gravity.END })
+        right.addView(Ui.display(context, if (best > 0) Ui.grouped(best) else "-", if (compact) 20f else 26f, Ui.CYAN, 0.02f, Gravity.END))
+        rl.addView(right)
+        reach.addView(rl, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        reach.addView(SectorTrack(context, if (best <= 0) -1 else cur % Tuning.PER_WORLD, frac, if (compact) 20f else 26f), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.topMargin = Ui.dp(context, if (compact) 4f else 8f) })
+        if (!compact) reach.addView(Ui.text(context, if (next >= 0) (if (best > 0) (next - best).toString() + " more to unlock Sector " + String.format("%02d", cur + 2) else "Reach " + next + " points to unlock Sector 02") else "The endless sector. Keep going.", 12f, Ui.DIM, gravity = Gravity.START).also { it.setPadding(0, Ui.dp(context, 6f), 0, 0) })
         c.addView(full(reach, 8f))
 
         c.addView(Ui.gap(context, 10f))
@@ -352,9 +403,9 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         val ready = host.missions().count { it.done && !it.claimed }
         val dock = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         dock.addView(weighted(Tile(context, Icon.TARGET, "MISSIONS", Ui.GOLD, if (compact) 52f else 58f, badge = ready).also { it.setOnClickListener { goto(Screen.MISSIONS) } }, 0f, 3f))
-        dock.addView(weighted(Tile(context, Icon.GEM, "LOCKER", Ui.TEXT, if (compact) 52f else 58f, label = "ORBS").also { it.setOnClickListener { goto(Screen.LOCKER) } }, 3f, 3f))
-        dock.addView(weighted(Tile(context, Icon.TROPHY, "RANKS", Ui.TEXT, if (compact) 52f else 58f).also { it.setOnClickListener { goto(Screen.RANKS) } }, 3f, 3f))
-        dock.addView(weighted(Tile(context, Icon.BAG, "SHOP", Ui.TEXT, if (compact) 52f else 58f).also { it.setOnClickListener { goto(Screen.SHOP) } }, 3f, 0f))
+        dock.addView(weighted(Tile(context, Icon.GEM, "LOCKER", Ui.CYAN, if (compact) 52f else 58f, label = "ORBS").also { it.setOnClickListener { goto(Screen.LOCKER) } }, 3f, 3f))
+        dock.addView(weighted(Tile(context, Icon.TROPHY, "RANKS", Ui.CYAN, if (compact) 52f else 58f).also { it.setOnClickListener { goto(Screen.RANKS) } }, 3f, 3f))
+        dock.addView(weighted(Tile(context, Icon.BAG, "SHOP", Ui.CYAN, if (compact) 52f else 58f).also { it.setOnClickListener { goto(Screen.SHOP) } }, 3f, 0f))
         c.addView(full(dock, 8f))
         if (!compact) {
             c.addView(Ui.gap(context, 10f))
@@ -368,19 +419,61 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
 
     private fun buildSectors(): LinearLayout {
         val c = page("Sectors")
-        val cur = Tuning.tierOf(store.best)
-        val what = arrayOf("Calm start", "Hazards and reverse spin", "Drifting planets", "Pulsing planets", "Tighter rings, faster orbit", "Double hazards", "More doubles", "Crowded sky", "Razor gaps", "Endless")
+        val m = medals()
+        val streak = store.dailyStreakOn(dayNow())
+        val best = store.best
+        val cur = Tuning.tierOf(best)
+        val from = Tuning.TIER_FROM
+        // the world on show: the one you are in, unless you picked another
+        var world = if (sectorWorld in 0 until book.worlds) sectorWorld else cur / Tuning.PER_WORLD
+        world = world.coerceIn(0, book.worlds - 1)
+        sectorWorld = world
+
         val head = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        head.addView(Ui.text(context, "Your score sets your sector. Deeper is harder, never random.", 12.5f, Ui.DIM, gravity = Gravity.START).also { it.setLineSpacing(0f, 1.15f) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        head.addView(Ui.display(context, (cur + 1).toString() + " / " + Tuning.TIER_FROM.size, 24f, Ui.GOLD).also { it.setPadding(Ui.dp(context, 12f), 0, 0, 0) })
+        head.addView(Ui.text(context, "Your score sets your sector. Medals come from runs without a continue.", 12.5f, Ui.DIM, gravity = Gravity.START).also { it.setLineSpacing(0f, 1.15f) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        head.addView(Ui.display(context, (if (best > 0) cur + 1 else 0).toString() + " / " + from.size, 24f, Ui.CYAN).also { it.setPadding(Ui.dp(context, 12f), 0, 0, 0) })
         c.addView(full(head))
-        for (i in Tuning.TIER_FROM.indices) {
+        // medal counts
+        val chips = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        chips.addView(weighted(statChip(context, "Gold", m.count { it >= SectorBook.GOLD }.toString(), Ui.GOLD), 0f, 4f))
+        chips.addView(weighted(statChip(context, "Silver", m.count { it == SectorBook.SILVER }.toString(), Ui.SILVER), 4f, 4f))
+        chips.addView(weighted(statChip(context, "Bronze", m.count { it == SectorBook.BRONZE }.toString(), Ui.BRONZE), 4f, 0f))
+        c.addView(full(chips, 12f))
+        // the worlds
+        val tabs = (1..book.worlds).map { it.toString() }
+        c.addView(full(Segmented(context, tabs, world) { i -> sectorWorld = i; instant = true; goto(Screen.SECTORS) }, 12f))
+        val open = book.isOpen(world, m, streak)
+        val wTop = world * Tuning.PER_WORLD
+        val wCard = column().apply {
+            gravity = Gravity.START
+            val p = Ui.dp(context, 14f)
+            setPadding(p, Ui.dp(context, 10f), p, Ui.dp(context, 10f))
+            background = Ui.glass(context, 12f)
+        }
+        val titleRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        titleRow.addView(Ui.display(context, "WORLD " + (world + 1) + "  ·  " + worldNames[world].uppercase(), 18f, if (open) Ui.TEXT else Ui.DIM, 0.06f, Gravity.START), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        if (!open) titleRow.addView(IconView(context, Icon.LOCK, Ui.DIM), LinearLayout.LayoutParams(Ui.dp(context, 20f), Ui.dp(context, 20f)))
+        wCard.addView(titleRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val inWorld = cur / Tuning.PER_WORLD
+        val node = if (best <= 0 || world > inWorld) -1 else if (world < inWorld) Tuning.PER_WORLD else cur % Tuning.PER_WORLD
+        val nxt = if (cur + 1 < from.size) from[cur + 1] else -1
+        val fr = if (node in 0 until Tuning.PER_WORLD && nxt >= 0) (best - from[cur]).toFloat() / (nxt - from[cur]).coerceAtLeast(1) else 0f
+        wCard.addView(SectorTrack(context, node, fr, 24f), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.topMargin = Ui.dp(context, 6f) })
+        if (!open) {
+            val (have, need) = book.gate(world, m, streak)
+            wCard.addView(Ui.text(context, "To earn medals here: " + book.gateText(world), 12.5f, Ui.TEXT, gravity = Gravity.START).also { it.setPadding(0, Ui.dp(context, 8f), 0, 0); it.setLineSpacing(0f, 1.15f) })
+            wCard.addView(full(progressBar(have, need, Ui.GOLD), 8f))
+            wCard.addView(Ui.text(context, "$have / $need. You can still play these sectors; they just earn no medals until this is done.", 11.5f, Ui.DIM, gravity = Gravity.START).also { it.setPadding(0, Ui.dp(context, 6f), 0, 0); it.setLineSpacing(0f, 1.15f) })
+        }
+        c.addView(full(wCard, 10f))
+        for (k in wTop until minOf(from.size, wTop + Tuning.PER_WORLD)) {
             val state = when {
-                i == cur && store.best > 0 -> SectorRow.BEST
-                i <= cur -> SectorRow.REACHED
+                !open -> SectorRow.LOCKED
+                best > 0 && k == cur -> SectorRow.BEST
+                best > 0 && k < cur -> SectorRow.REACHED
                 else -> SectorRow.AHEAD
             }
-            c.addView(full(SectorRow(context, String.format("%02d", i + 1), what.getOrElse(i) { "" }, Tuning.TIER_FROM[i], state), 6f))
+            c.addView(full(SectorRow(context, String.format("%02d", k + 1), sectorNote(k), from[k], state, m[k]), 6f))
         }
         bannerPad(c)
         return c
@@ -540,7 +633,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(Ui.dp(context, 8f), Ui.dp(context, 7f), Ui.dp(context, 14f), Ui.dp(context, 7f))
-            if (r.me) background = Ui.glass(context, 16f, accent = Color.argb(180, 111, 231, 255), fillTop = Color.argb(60, 111, 231, 255), fillBottom = Color.argb(24, 111, 231, 255))
+            if (r.me) background = Ui.glass(context, 16f, accent = Color.argb(200, 92, 225, 255), fillTop = Color.argb(64, 92, 225, 255), fillBottom = Color.argb(26, 92, 225, 255))
         }
         val medal = when (r.rank) { 1 -> Ui.GOLD; 2 -> Ui.SILVER; 3 -> Ui.BRONZE; else -> 0 }
         val badge = TextView(context).apply {
@@ -552,11 +645,12 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
             includeFontPadding = false
             background = android.graphics.drawable.GradientDrawable().apply {
                 shape = android.graphics.drawable.GradientDrawable.OVAL
-                setColor(if (medal != 0) medal else Color.argb(36, 160, 180, 255))
+                setColor(if (medal != 0) medal else Color.argb(40, 124, 150, 255))
             }
         }
         row.addView(badge, LinearLayout.LayoutParams(Ui.dp(context, 32f), Ui.dp(context, 32f)))
         row.addView(Ui.text(context, if (r.me) r.name + "  (you)" else r.name, Ui.BODY, if (r.me) Ui.CYAN else Ui.TEXT, bold = r.me, gravity = Gravity.START).also { it.setPadding(Ui.dp(context, 12f), 0, 0, 0); it.maxLines = 1; it.ellipsize = android.text.TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        if (r.assisted) row.addView(Ui.text(context, "ASSISTED", Ui.MICRO, Ui.PINK, bold = true, spacing = 0.1f).also { it.setPadding(0, 0, Ui.dp(context, 8f), 0); it.contentDescription = "This run used a continue" })
         row.addView(Ui.text(context, Ui.grouped(r.score), 16f, if (medal != 0) medal else Ui.TEXT, bold = true))
         return row
     }
@@ -710,7 +804,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
     private fun progressBar(value: Int, target: Int, color: Int): View {
         val bar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
-            background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = Ui.dp(context, 4f).toFloat(); setColor(Color.argb(50, 160, 180, 255)) }
+            background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = Ui.dp(context, 4f).toFloat(); setColor(Color.argb(60, 92, 225, 255)) }
         }
         val f = value.coerceIn(0, maxOf(target, 1)).toFloat() / maxOf(target, 1)
         val fill = View(context).apply { background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = Ui.dp(context, 4f).toFloat(); setColor(color) } }
@@ -831,14 +925,32 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
     private fun statLine(label: String, value: String, color: Int): LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        addView(Ui.display(context, label.uppercase(), 18f, Color.rgb(220, 220, 220), 0.04f, Gravity.START), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        addView(Ui.display(context, value, 28f, color, 0.02f, Gravity.END))
+        addView(Ui.display(context, label.uppercase(), 16f, Ui.DIM, 0.06f, Gravity.START), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        addView(Ui.display(context, value, 26f, color, 0.02f, Gravity.END))
+    }
+
+    /** Counts a finished run in the on-device record: runs, best score and streak, the Daily streak and the sector medals. A practice Daily run counts for nothing. */
+    private fun recordRun(score: Int, streak: Int, daily: Boolean, practice: Boolean, continues: Int) {
+        if (streak > store.bestStreak) store.bestStreak = streak
+        store.runs = store.runs + 1
+        if (!daily && score > store.best) store.best = score
+        if (daily && practice) return
+        if (daily) store.noteDailyRun(dayNow())
+        store.sectorMedals = book.encode(book.apply(medals(), score, continues == 0, store.dailyStreakOn(dayNow())))
+    }
+
+    /** The offer on the Game Over card is over without a revive (declined, failed, or the card was left): the held run is recorded as it ended. */
+    private fun settleHeld() {
+        val h = heldRun ?: return
+        heldRun = null
+        recordRun(h[0], h[1], h[2] == 1, h[3] == 1, h[4])
     }
 
     private fun buildOver(score: Int, streak: Int, outcome: Int, score2: Int, duel: Boolean): LinearLayout {
         val c = column()
         val prevBest = store.best
         val offered = !duel && host.reviveAvailable(score, prevBest)
+        val used = if (duel) 0 else host.continuesUsed()
         if (duel) {
             val card = card(20f)
             val (title, color) = when (outcome) {
@@ -855,75 +967,102 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
             c.addView(full(card))
         } else {
             val daily = host.runIsDaily
+            val practice = host.runIsPractice
             val newBest = !daily && score > prevBest
-            if (newBest) store.best = score
-            if (streak > store.bestStreak) store.bestStreak = streak
-            store.runs = store.runs + 1
+            // a run held open for a continue offer is recorded once the offer is settled; any other run is recorded now
+            if (offered) heldRun = intArrayOf(score, streak, if (daily) 1 else 0, if (practice) 1 else 0, used)
+            else { heldRun = null; recordRun(score, streak, daily, practice, used) }
             val sector = Tuning.tierOf(score)
-            // heading: a yellow dash, the title, a hairline
+            // heading: a short dash, the title, a hairline
+            val titleColor = if (daily) Ui.CYAN else Ui.PINK
             val head = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            head.addView(View(context).apply { setBackgroundColor(Ui.GOLD) }, LinearLayout.LayoutParams(Ui.dp(context, 34f), Ui.dp(context, 3f)))
-            head.addView(Ui.display(context, if (daily) "DAILY SEED" else "ORBIT LOST", 22f, Ui.TEXT, 0.3f).also { it.setPadding(Ui.dp(context, 12f), 0, Ui.dp(context, 12f), 0) })
+            head.addView(View(context).apply { setBackgroundColor(titleColor) }, LinearLayout.LayoutParams(Ui.dp(context, 34f), Ui.dp(context, 3f)))
+            head.addView(Ui.display(context, if (daily) "DAILY SEED" else "ORBIT LOST", 22f, titleColor, 0.3f).also { it.setPadding(Ui.dp(context, 12f), 0, Ui.dp(context, 12f), 0) })
             head.addView(View(context).apply { setBackgroundColor(Ui.EDGE) }, LinearLayout.LayoutParams(0, Ui.dp(context, 1f), 1f))
             c.addView(full(head))
-            // the rank plate and the score
-            val top = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            top.addView(RankPlate(context, rankLetter(sector)))
-            val col = column().apply { gravity = Gravity.START }
-            col.addView(Ui.label(context, "Score", Ui.FAINT, Ui.MICRO).also { it.gravity = Gravity.START })
-            val big = Ui.display(context, "0", 96f, if (newBest && score > 0) Ui.GOLD else Ui.TEXT, 0f, Gravity.START or Gravity.CENTER_VERTICAL)
+            // the score card: the sector badge in the corner, the score in the middle, tags under it
+            val scoreCard = FrameLayout(context).apply { background = Ui.glass(context, 24f) }
+            val mid = column().apply { setPadding(Ui.dp(context, 8f), Ui.dp(context, 14f), Ui.dp(context, 8f), Ui.dp(context, 14f)) }
+            mid.addView(Ui.label(context, "Score", Ui.FAINT, Ui.MICRO))
+            val big = Ui.display(context, "0", 96f, if (newBest && score > 0) Ui.GOLD_HI else Ui.TEXT, 0.02f, Gravity.CENTER)
             big.maxLines = 1
             big.setAutoSizeTextTypeUniformWithConfiguration(36, 96, 2, TypedValue.COMPLEX_UNIT_SP)
-            col.addView(big, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, 104f)))
-            if (newBest && score > 0) col.addView(SlantTag(context, "NEW RECORD", Ui.RED, Ui.TEXT, Color.rgb(125, 29, 15), 14f))
-            top.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).also { it.leftMargin = Ui.dp(context, 16f) })
-            c.addView(full(top, 16f))
+            if (!(newBest && score > 0)) big.post { big.paint.shader = android.graphics.LinearGradient(0f, 0f, 0f, big.height.toFloat(), intArrayOf(Color.WHITE, Color.rgb(191, 243, 255), Color.rgb(92, 214, 245)), floatArrayOf(0f, 0.55f, 1f), android.graphics.Shader.TileMode.CLAMP); big.invalidate() }
+            mid.addView(big, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, 108f)))
+            if (newBest && score > 0) mid.addView(SlantTag(context, "NEW BEST", Ui.GOLD, Ui.AMBER_INK, 0, 13f))
+            if (used > 0) mid.addView(SlantTag(context, if (used == 1) "ASSISTED  ·  1 CONTINUE" else "ASSISTED  ·  $used CONTINUES", Ui.PINK, Color.rgb(60, 10, 36), 0, 11f), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.topMargin = Ui.dp(context, 6f) })
+            scoreCard.addView(mid, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            scoreCard.addView(HexBadge(context, "Sector", String.format("%02d", sector + 1), Ui.CYAN), FrameLayout.LayoutParams(Ui.dp(context, 48f), Ui.dp(context, 54f), Gravity.START or Gravity.TOP).also { it.leftMargin = Ui.dp(context, 12f); it.topMargin = Ui.dp(context, 12f) })
+            c.addView(full(scoreCard, 14f))
             animateCount(big, score)
             // the numbers
             val stats = column().apply {
                 val p = Ui.dp(context, 16f)
-                setPadding(p, Ui.dp(context, 12f), p, Ui.dp(context, 12f))
-                background = Ui.glass(context, 3f, accent = Color.argb(200, 255, 208, 0))
+                setPadding(p, Ui.dp(context, 10f), p, Ui.dp(context, 10f))
+                background = Ui.glass(context, 12f)
             }
-            stats.addView(full(statLine("Deepest sector", String.format("%02d", sector + 1), Ui.GOLD)))
-            stats.addView(full(statLine("Best combo", "x" + maxOf(streak, 0), Ui.TEXT), 4f))
-            stats.addView(full(statLine("Best score", Ui.grouped(maxOf(prevBest, score)), Ui.TEXT), 4f))
-            c.addView(full(stats, 16f))
+            stats.addView(full(statLine("Deepest sector", String.format("%02d", sector + 1), Ui.CYAN)))
+            stats.addView(full(statLine("Best combo", "x" + maxOf(streak, 0), Ui.TEXT), 2f))
+            stats.addView(full(statLine("Best score", Ui.grouped(maxOf(prevBest, score)), Ui.TEXT), 2f))
+            if (!(daily && practice) && score > 0) {
+                val medal = book.medalsFor(score, used == 0)[sector]
+                val worldOpen = book.isOpen(book.worldOf(sector), medals(), store.dailyStreakOn(dayNow()))
+                stats.addView(full(statLine("Medal", if (!worldOpen && !offered) "WORLD LOCKED" else Medal.name(medal).uppercase(), if (!worldOpen && !offered) Ui.DIM else Medal.color(medal)), 2f))
+            }
+            c.addView(full(stats, 10f))
             val shards = host.runShards(score)
             val ready = host.missions().count { it.done && !it.claimed }
             if (shards > 0) {
-                val line = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(Ui.dp(context, 14f), Ui.dp(context, 10f), Ui.dp(context, 14f), Ui.dp(context, 10f)); background = Ui.glass(context, 3f) }
-                line.addView(IconView(context, Icon.GEM, Ui.GOLD), LinearLayout.LayoutParams(Ui.dp(context, 28f), Ui.dp(context, 28f)))
-                line.addView(Ui.display(context, "+" + shards + " SHARDS", 28f, Ui.GOLD, 0.02f, Gravity.START).also { it.setPadding(Ui.dp(context, 12f), 0, 0, 0) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                c.addView(full(line, 10f))
+                val line = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(Ui.dp(context, 14f), Ui.dp(context, 8f), Ui.dp(context, 14f), Ui.dp(context, 8f)); background = Ui.glass(context, 10f) }
+                line.addView(IconView(context, Icon.GEM, Ui.GOLD), LinearLayout.LayoutParams(Ui.dp(context, 26f), Ui.dp(context, 26f)))
+                line.addView(Ui.display(context, "+" + shards + " SHARDS", 26f, Ui.GOLD_HI, 0.02f, Gravity.START).also { it.setPadding(Ui.dp(context, 12f), 0, 0, 0) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                c.addView(full(line, 8f))
             }
-            if (ready > 0) c.addView(full(Ui.display(context, if (ready == 1) "A MISSION REWARD IS READY" else "$ready MISSION REWARDS ARE READY", 18f, Ui.GREEN, 0.06f), 10f))
+            if (ready > 0) c.addView(full(Ui.display(context, if (ready == 1) "A MISSION REWARD IS READY" else "$ready MISSION REWARDS ARE READY", 16f, Ui.GREEN, 0.06f), 8f))
         }
-        c.addView(Ui.gap(context, 16f))
+        c.addView(Ui.gap(context, 14f))
         if (offered) {
-            lateinit var cont: GlowButton
-            cont = GlowButton(context, "CONTINUE", GlowButton.Kind.GOLD, Icon.AD, "Watch a short video and keep your run")
+            val left = host.continuesLeft().coerceIn(1, 3)
+            val last = left == 1 && host.canPayContinue()
+            val buttons = ArrayList<GlowButton>()
+            fun offerFailed() {
+                settleHeld()
+                buttons.forEach { it.visibility = View.GONE }
+                Toast.makeText(context, "The video was not finished, so the run ends here.", Toast.LENGTH_SHORT).show()
+            }
+            val cont = GlowButton(context, "CONTINUE", GlowButton.Kind.GOLD, Icon.AD, "Watch a short video  ·  " + left + (if (left == 1) " left" else " left"))
+            buttons.add(cont)
             cont.setOnClickListener {
-                cont.isEnabled = false
+                buttons.forEach { it.isEnabled = false }
                 host.watchAdToContinue { ok ->
                     post {
-                        if (!ok) {
-                            // the one offer is used up: the run ends as it was, so the button goes away
-                            cont.visibility = View.GONE
-                            Toast.makeText(context, "The video was not finished, so the run ends here.", Toast.LENGTH_SHORT).show()
-                        }
+                        if (ok) heldRun = null // the run goes on; its card is built again if it ends again
+                        else offerFailed()
                     }
                 }
             }
             c.addView(full(cont))
+            if (last) {
+                val pay = GlowButton(context, "CONTINUE", GlowButton.Kind.SECONDARY, Icon.GEM, host.continueShardCost.toString() + " shards  ·  last one")
+                buttons.add(pay)
+                pay.setOnClickListener {
+                    buttons.forEach { it.isEnabled = false }
+                    if (host.payToContinue()) heldRun = null
+                    else {
+                        buttons.forEach { it.isEnabled = true }
+                        Toast.makeText(context, "Not enough Star Shards for that.", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                c.addView(full(pay, 6f))
+            }
             c.addView(Ui.gap(context, 6f))
         }
-        c.addView(full(GlowButton(context, if (duel) "REMATCH" else if (host.runIsDaily) "BACK TO DAILY" else "PLAY AGAIN", GlowButton.Kind.PRIMARY, if (host.runIsDaily) Icon.CALENDAR else Icon.RESTART).also { it.setOnClickListener { host.leaveGameOver(true); host.restart() } }))
+        c.addView(full(GlowButton(context, if (duel) "REMATCH" else if (host.runIsDaily) "BACK TO DAILY" else "PLAY AGAIN", GlowButton.Kind.PRIMARY, if (host.runIsDaily) Icon.CALENDAR else Icon.RESTART).also { it.setOnClickListener { settleHeld(); host.leaveGameOver(true); host.restart() } }))
         c.addView(Ui.gap(context, 12f))
         val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        row.addView(RoundButton(context, Icon.HOME, 52f).also { it.setOnClickListener { host.leaveGameOver(false); host.toMenu() } })
+        row.addView(RoundButton(context, Icon.HOME, 52f).also { it.setOnClickListener { settleHeld(); host.leaveGameOver(false); host.toMenu() } })
         if (!duel) {
-            row.addView(RoundButton(context, Icon.TROPHY, 52f).also { it.setOnClickListener { host.leaveGameOver(false); boardScope = BoardScope.ALL; openAfterMenu = Screen.RANKS; host.toMenu() } })
+            row.addView(RoundButton(context, Icon.TROPHY, 52f).also { it.setOnClickListener { settleHeld(); host.leaveGameOver(false); boardScope = BoardScope.ALL; openAfterMenu = Screen.RANKS; host.toMenu() } })
             row.addView(RoundButton(context, Icon.SHARE, 52f).also { it.setOnClickListener { host.share(score) } })
         }
         c.addView(full(row))
