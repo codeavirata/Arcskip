@@ -2,7 +2,7 @@
 
 Native Kotlin. The simulation is plain JVM code shared by the phone and the replay validator. Phase 3 added everything
 that adapts to the window; Phase 4 adds money, boards and the server that re-runs every ranked run — and keeps all of
-it structurally unable to touch the physics. The sim is now `SIM_VERSION s2`: the only gameplay change is the scoring rule below (golden vectors regenerated).
+it structurally unable to touch the physics. The sim is now `SIM_VERSION s3`: s2 changed the scoring rule below, s3 changed planet placement (a zig-zag around the middle of the corridor). A per-phase status table is in `docs/feature-status.md`.
 
 **Building on GitHub:** `.github/workflows/build-apk.yml` (debug and signed release APK) and `.github/workflows/build-google-play.yml` (signed App Bundle, optional upload to Google Play). Secrets and one-time Play setup are in [`docs/ci.md`](docs/ci.md). *Build APK* has run on GitHub (tests, debug APK, and a release APK and App Bundle signed with a throwaway key all pass); *Build for Google Play* has not run, because it needs your keystore and Play secrets.
 
@@ -13,7 +13,7 @@ things that were not verified. Sections up to "What was and was not verified" de
 
 | Path | What it is |
 | --- | --- |
-| `core/sim-core` | The deterministic sim. Depends on nothing. Scoring changed in `s2`: points are awarded only when the orb locks onto a planet (1, or 3 for a skip, doubled in Fever). Near-misses, sweet spots and comets still play their effects but add no points. |
+| `core/sim-core` | The deterministic sim. Depends on nothing. Placement changed in `s3` (planets zig-zag around the centre and always step back toward it when far out). Scoring changed in `s2`: points are awarded only when the orb locks onto a planet (1, or 3 for a skip, doubled in Fever). Near-misses, sweet spots and comets still play their effects but add no points. |
 | `core/replay` | `ReplayData`, canonical JSON, seed ids, `ReplayVerifier` (the server re-run). |
 | `engine/loop` | `FixedStepRunner`, `TapLatch`, `Stepper` / `GameSession` (one runner drives one sim or two), lock-free `InputQueue`. |
 | `adaptive/layout` | **Pure JVM, compiled with an empty classpath.** `LayoutPlanner` (window + insets + folds + hand → `LayoutPlan`), `ViewTransform`, `HingeGuard`, `ResumeGate` (pause and 3 s countdown), `TapRouter`, `KeyMap`. |

@@ -835,7 +835,13 @@ class Sim {
         } else {
             val spacing = r.range(Tuning.SPACING_MIN[t], Tuning.SPACING_MAX[t])
             val cap = Tuning.DX_CAP[t]
-            val dx = fx(r.range(-cap, cap))
+            // s3: a zig-zag around the middle of the corridor. The size of each sideways step is drawn first, then its direction;
+            // a planet that is already well off-centre always steps back toward the middle, so the chain cannot drift to one side.
+            val mag = r.range(cap * 35 / 100, cap)
+            var dir = r.sign()
+            val off = prevX - fx(CORRIDOR_W_U / 2)
+            if (off > fx(120)) dir = -1 else if (off < -fx(120)) dir = 1
+            val dx = fx(mag) * dir
             val margin = if (kind == M_DRIFT) driftAmp else 0
             val lo = r0 + fx(40) + margin
             val hi = fx(CORRIDOR_W_U) - r0 - fx(40) - margin

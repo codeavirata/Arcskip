@@ -9,7 +9,7 @@ import app.arcskip.sim.fx.perTickFx
  * Changing anything here (or any table or sim source) requires a new SIM_VERSION.
  */
 object Tuning {
-    const val SIM_VERSION = "s2"
+    const val SIM_VERSION = "s3"
     const val HZ = 120
     const val TICK_NS = 8_333_333L
     const val RUN_CAP_TICKS = 72_000
