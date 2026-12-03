@@ -57,7 +57,7 @@ sleep 6; shot 03d-ad-rewarded-done
 tapd "CONTINUE" || tapd "CLOSE (NO REWARD)" || true; sleep 1
 tapd "FULL" ; sleep 2; shot 03e-ad-fullscreen
 sleep 4; tapd "CLOSE" || tapd "CONTINUE" || true; sleep 1
-tapd "TEST SHARDS" ; sleep 1
+tapd "+500 TEST SHARDS" ; sleep 1
 back
 tapd "RANKS" ; sleep 4; shot 04-ranks
 back
@@ -92,7 +92,7 @@ adb shell input keyevent KEYCODE_HOME; sleep 2
 adb shell am start -n "$pkg/.MainActivity" > /dev/null 2>&1; sleep 5; shot 16-returned
 
 # a Daily Seed run (uses the free attempt), then practise
-tapd "DAILY" ; sleep 1.5
+tapd "DAILY" || { back; tapd "DAILY"; } ; sleep 1.5
 tapd "PLAY DAILY" ; sleep 6; shot 17-daily-play
 tapf 50 60; sleep 1; tapf 50 60; sleep 1
 adb shell input keyevent KEYCODE_BACK; sleep 1.5; shot 18-daily-paused

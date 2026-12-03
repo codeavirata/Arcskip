@@ -26,8 +26,9 @@ cp "$src"/verdict.txt "$src"/info.txt "$src"/steps.txt "$dest/" 2>/dev/null || t
 [ -f "$src/logcat.txt" ] && grep -E "ArcSkip|Arcskip|AndroidRuntime|System.err|DEBUG|OpenGL|Choreographer|skipped" "$src/logcat.txt" | head -300 > "$dest/logcat-filtered.txt" || true
 git -C "$work" add -A
 git -C "$work" -c user.name="ci" -c user.email="ci@users.noreply.github.com" commit --quiet -m "Screenshots for run ${GITHUB_RUN_ID} (${label})"
-for i in 1 2 3; do
+for i in 1 2 3 4 5 6; do
   git -C "$work" push --quiet origin ci-screenshots && exit 0
   git -C "$work" pull --quiet --rebase origin ci-screenshots || true
+  sleep $((i * 3))
 done
 echo "could not push screenshots"; exit 0
