@@ -1,4 +1,9 @@
 plugins {
+    // Every plugin any module uses is declared here once. Without the two Android lines, each Android module loads its own copy of the
+    // Android Gradle plugin in its own class loader and the Kotlin plugin cannot see it ("Could not generate a decorated class for
+    // type KotlinAndroidTarget ... BaseVariant", found on the first GitHub Actions run).
+    alias(libs.plugins.android.application) apply false
+    alias(libs.plugins.android.library) apply false
     alias(libs.plugins.kotlin.jvm) apply false
     alias(libs.plugins.kotlin.android) apply false
 }
