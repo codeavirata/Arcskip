@@ -13,11 +13,9 @@ import com.android.billingclient.api.AcknowledgePurchaseParams
 import com.android.billingclient.api.BillingClient
 import com.android.billingclient.api.BillingClientStateListener
 import com.android.billingclient.api.BillingFlowParams
-import com.android.billingclient.api.BillingResponseCode
 import com.android.billingclient.api.BillingResult
 import com.android.billingclient.api.PendingPurchasesParams
 import com.android.billingclient.api.ProductDetails
-import com.android.billingclient.api.ProductType
 import com.android.billingclient.api.Purchase
 import com.android.billingclient.api.QueryProductDetailsParams
 import com.android.billingclient.api.QueryPurchasesParams
@@ -44,7 +42,7 @@ class PlayBilling(
             var outcome = BillingCodes.outcome(result.responseCode)
             if (outcome == BillingOutcome.OK && purchases?.any { it.purchaseState == Purchase.PurchaseState.PENDING } == true) outcome = BillingOutcome.PENDING
             cb?.invoke(outcome)
-            if (result.responseCode == BillingResponseCode.OK || result.responseCode == BillingResponseCode.ITEM_ALREADY_OWNED) onPurchasesChanged()
+            if (result.responseCode == BillingClient.BillingResponseCode.OK || result.responseCode == BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED) onPurchasesChanged()
         }
         .enablePendingPurchases(PendingPurchasesParams.newBuilder().enableOneTimeProducts().build())
         .enableAutoServiceReconnection()
@@ -57,7 +55,7 @@ class PlayBilling(
         if (auditProblems.isNotEmpty()) { Log.e(TAG, "Billing codes differ from the library: $auditProblems"); return onDone(false) }
         client.startConnection(object : BillingClientStateListener {
             override fun onBillingSetupFinished(result: BillingResult) {
-                val ok = result.responseCode == BillingResponseCode.OK
+                val ok = result.responseCode == BillingClient.BillingResponseCode.OK
                 if (ok) loadProducts()
                 onDone(ok)
             }
@@ -66,9 +64,9 @@ class PlayBilling(
     }
 
     private fun loadProducts() {
-        val products = Products.ALL.map { QueryProductDetailsParams.Product.newBuilder().setProductId(it).setProductType(ProductType.INAPP).build() }
+        val products = Products.ALL.map { QueryProductDetailsParams.Product.newBuilder().setProductId(it).setProductType(BillingClient.ProductType.INAPP).build() }
         client.queryProductDetailsAsync(QueryProductDetailsParams.newBuilder().setProductList(products).build()) { result, found ->
-            if (result.responseCode != BillingResponseCode.OK) return@queryProductDetailsAsync
+            if (result.responseCode != BillingClient.BillingResponseCode.OK) return@queryProductDetailsAsync
             for (d in found.productDetailsList) {
                 details[d.productId] = d
                 d.oneTimePurchaseOfferDetails?.let { prices[d.productId] = it.formattedPrice }
@@ -81,8 +79,8 @@ class PlayBilling(
 
     override fun queryOwned(onResult: (PlayQuery) -> Unit) {
         if (!client.isReady) return onResult(PlayQuery(false, emptyList()))
-        client.queryPurchasesAsync(QueryPurchasesParams.newBuilder().setProductType(ProductType.INAPP).build()) { result, purchases ->
-            onResult(PlayQuery(result.responseCode == BillingResponseCode.OK, purchases.flatMap { map(it) }))
+        client.queryPurchasesAsync(QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.INAPP).build()) { result, purchases ->
+            onResult(PlayQuery(result.responseCode == BillingClient.BillingResponseCode.OK, purchases.flatMap { map(it) }))
         }
     }
 
@@ -91,7 +89,7 @@ class PlayBilling(
         var left = tokens.size
         for (t in tokens) {
             client.acknowledgePurchase(AcknowledgePurchaseParams.newBuilder().setPurchaseToken(t).build()) { r ->
-                if (r.responseCode != BillingResponseCode.OK) Log.w(TAG, "acknowledge failed ${r.responseCode}; the next refresh retries")
+                if (r.responseCode != BillingClient.BillingResponseCode.OK) Log.w(TAG, "acknowledge failed ${r.responseCode}; the next refresh retries")
                 if (--left == 0) onDone()
             }
         }
@@ -106,7 +104,7 @@ class PlayBilling(
             .setProductDetailsParamsList(listOf(BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(d).build()))
             .build()
         val r = client.launchBillingFlow(activity, params)
-        if (r.responseCode != BillingResponseCode.OK) {
+        if (r.responseCode != BillingClient.BillingResponseCode.OK) {
             flowCallback = null
             onOutcome(BillingCodes.outcome(r.responseCode))
         }
@@ -124,18 +122,18 @@ object BillingCodeAudit {
     fun mismatches(): List<String> {
         val bad = ArrayList<String>()
         fun chk(name: String, ours: Int, theirs: Int) { if (ours != theirs) bad.add("$name: ours $ours, library $theirs") }
-        chk("OK", BillingCodes.OK, BillingResponseCode.OK)
-        chk("USER_CANCELED", BillingCodes.USER_CANCELED, BillingResponseCode.USER_CANCELED)
-        chk("SERVICE_UNAVAILABLE", BillingCodes.SERVICE_UNAVAILABLE, BillingResponseCode.SERVICE_UNAVAILABLE)
-        chk("BILLING_UNAVAILABLE", BillingCodes.BILLING_UNAVAILABLE, BillingResponseCode.BILLING_UNAVAILABLE)
-        chk("ITEM_UNAVAILABLE", BillingCodes.ITEM_UNAVAILABLE, BillingResponseCode.ITEM_UNAVAILABLE)
-        chk("DEVELOPER_ERROR", BillingCodes.DEVELOPER_ERROR, BillingResponseCode.DEVELOPER_ERROR)
-        chk("ERROR", BillingCodes.ERROR, BillingResponseCode.ERROR)
-        chk("ITEM_ALREADY_OWNED", BillingCodes.ITEM_ALREADY_OWNED, BillingResponseCode.ITEM_ALREADY_OWNED)
-        chk("ITEM_NOT_OWNED", BillingCodes.ITEM_NOT_OWNED, BillingResponseCode.ITEM_NOT_OWNED)
-        chk("NETWORK_ERROR", BillingCodes.NETWORK_ERROR, BillingResponseCode.NETWORK_ERROR)
-        chk("SERVICE_DISCONNECTED", BillingCodes.SERVICE_DISCONNECTED, BillingResponseCode.SERVICE_DISCONNECTED)
-        chk("FEATURE_NOT_SUPPORTED", BillingCodes.FEATURE_NOT_SUPPORTED, BillingResponseCode.FEATURE_NOT_SUPPORTED)
+        chk("OK", BillingCodes.OK, BillingClient.BillingResponseCode.OK)
+        chk("USER_CANCELED", BillingCodes.USER_CANCELED, BillingClient.BillingResponseCode.USER_CANCELED)
+        chk("SERVICE_UNAVAILABLE", BillingCodes.SERVICE_UNAVAILABLE, BillingClient.BillingResponseCode.SERVICE_UNAVAILABLE)
+        chk("BILLING_UNAVAILABLE", BillingCodes.BILLING_UNAVAILABLE, BillingClient.BillingResponseCode.BILLING_UNAVAILABLE)
+        chk("ITEM_UNAVAILABLE", BillingCodes.ITEM_UNAVAILABLE, BillingClient.BillingResponseCode.ITEM_UNAVAILABLE)
+        chk("DEVELOPER_ERROR", BillingCodes.DEVELOPER_ERROR, BillingClient.BillingResponseCode.DEVELOPER_ERROR)
+        chk("ERROR", BillingCodes.ERROR, BillingClient.BillingResponseCode.ERROR)
+        chk("ITEM_ALREADY_OWNED", BillingCodes.ITEM_ALREADY_OWNED, BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED)
+        chk("ITEM_NOT_OWNED", BillingCodes.ITEM_NOT_OWNED, BillingClient.BillingResponseCode.ITEM_NOT_OWNED)
+        chk("NETWORK_ERROR", BillingCodes.NETWORK_ERROR, BillingClient.BillingResponseCode.NETWORK_ERROR)
+        chk("SERVICE_DISCONNECTED", BillingCodes.SERVICE_DISCONNECTED, BillingClient.BillingResponseCode.SERVICE_DISCONNECTED)
+        chk("FEATURE_NOT_SUPPORTED", BillingCodes.FEATURE_NOT_SUPPORTED, BillingClient.BillingResponseCode.FEATURE_NOT_SUPPORTED)
         chk("STATE_UNSPECIFIED", BillingCodes.STATE_UNSPECIFIED, Purchase.PurchaseState.UNSPECIFIED_STATE)
         chk("STATE_PURCHASED", BillingCodes.STATE_PURCHASED, Purchase.PurchaseState.PURCHASED)
         chk("STATE_PENDING", BillingCodes.STATE_PENDING, Purchase.PurchaseState.PENDING)

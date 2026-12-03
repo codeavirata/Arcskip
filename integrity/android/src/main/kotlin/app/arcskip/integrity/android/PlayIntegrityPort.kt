@@ -59,8 +59,7 @@ class PlayIntegrityPort(context: Context, private val cloudProjectNumber: Long, 
             StandardIntegrityErrorCode.PLAY_SERVICES_NOT_FOUND, StandardIntegrityErrorCode.PLAY_SERVICES_VERSION_OUTDATED,
             StandardIntegrityErrorCode.PLAY_STORE_NOT_FOUND, StandardIntegrityErrorCode.PLAY_STORE_VERSION_OUTDATED, StandardIntegrityErrorCode.CANNOT_BIND_TO_SERVICE -> IntegrityError.PLAY_SERVICES_UNAVAILABLE
             // A device or install that will never get a token; the run is still uploaded, and the server quarantines it.
-            StandardIntegrityErrorCode.API_NOT_AVAILABLE, StandardIntegrityErrorCode.APP_NOT_INSTALLED, StandardIntegrityErrorCode.APP_UID_MISMATCH,
-            StandardIntegrityErrorCode.PLAY_STORE_ACCOUNT_NOT_FOUND -> IntegrityError.API_NOT_AVAILABLE
+            StandardIntegrityErrorCode.API_NOT_AVAILABLE, StandardIntegrityErrorCode.APP_NOT_INSTALLED, StandardIntegrityErrorCode.APP_UID_MISMATCH -> IntegrityError.API_NOT_AVAILABLE
             else -> IntegrityError.OTHER
         }
     }

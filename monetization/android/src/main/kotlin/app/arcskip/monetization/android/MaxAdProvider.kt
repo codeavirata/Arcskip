@@ -106,7 +106,7 @@ class MaxAdProvider(
         if (!visible) {
             if (b != null) {
                 b.stopAutoRefresh()
-                (b.parent)?.removeView(b)
+                (b.parent as? ViewGroup)?.removeView(b)
             }
             return
         }

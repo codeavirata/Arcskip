@@ -5,12 +5,6 @@ import android.content.Context
 // enableAutoServiceReconnection(), queryProductDetailsAsync listener returns QueryProductDetailsResult (a fetched list and an unfetched list).
 // Recalled, NOT verified in this session: the remaining names below follow the library's long-standing API.
 class BillingResult { val responseCode: Int = 0; val debugMessage: String = "" }
-object BillingResponseCode {
-    const val SERVICE_DISCONNECTED = -1; const val FEATURE_NOT_SUPPORTED = -2; const val OK = 0; const val USER_CANCELED = 1
-    const val SERVICE_UNAVAILABLE = 2; const val BILLING_UNAVAILABLE = 3; const val ITEM_UNAVAILABLE = 4; const val DEVELOPER_ERROR = 5
-    const val ERROR = 6; const val ITEM_ALREADY_OWNED = 7; const val ITEM_NOT_OWNED = 8; const val NETWORK_ERROR = 12
-}
-object ProductType { const val INAPP = "inapp"; const val SUBS = "subs" }
 class PendingPurchasesParams private constructor() {
     class Builder { fun enableOneTimeProducts(): Builder = this; fun build(): PendingPurchasesParams = PendingPurchasesParams() }
     companion object { @JvmStatic fun newBuilder(): Builder = Builder() }
@@ -59,6 +53,12 @@ class BillingFlowParams private constructor() {
     companion object { @JvmStatic fun newBuilder(): Builder = Builder() }
 }
 abstract class BillingClient {
+    object BillingResponseCode {
+        const val SERVICE_DISCONNECTED = -1; const val FEATURE_NOT_SUPPORTED = -2; const val OK = 0; const val USER_CANCELED = 1
+        const val SERVICE_UNAVAILABLE = 2; const val BILLING_UNAVAILABLE = 3; const val ITEM_UNAVAILABLE = 4; const val DEVELOPER_ERROR = 5
+        const val ERROR = 6; const val ITEM_ALREADY_OWNED = 7; const val ITEM_NOT_OWNED = 8; const val NETWORK_ERROR = 12
+    }
+    object ProductType { const val INAPP = "inapp"; const val SUBS = "subs" }
     abstract val isReady: Boolean
     abstract fun startConnection(l: BillingClientStateListener)
     abstract fun endConnection()

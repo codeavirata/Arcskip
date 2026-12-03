@@ -2,12 +2,14 @@ package android.view
 import android.content.Context
 import android.graphics.Canvas
 
+interface ViewParent
+
 open class View(context: Context) {
     val context: Context = context
     val resources: android.content.res.Resources get() = context.resources
     var visibility: Int = 0
     var layoutParams: ViewGroup.LayoutParams? = null
-    val parent: ViewGroup? = null
+    val parent: ViewParent? = null
     val width: Int = 0
     val height: Int = 0
     var isFocusable: Boolean = false

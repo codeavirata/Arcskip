@@ -4,7 +4,6 @@ object StandardIntegrityErrorCode {
     const val API_NOT_AVAILABLE = -1
     const val PLAY_STORE_NOT_FOUND = -2
     const val NETWORK_ERROR = -3
-    const val PLAY_STORE_ACCOUNT_NOT_FOUND = -4
     const val APP_NOT_INSTALLED = -5
     const val PLAY_SERVICES_NOT_FOUND = -6
     const val APP_UID_MISMATCH = -7
