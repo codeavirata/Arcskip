@@ -33,6 +33,14 @@ import app.arcskip.sim.SimSnapshot
  * particle bursts (a lock ripple, a crash). All of that is decoration driven by the snapshot and the wall clock; none of it feeds back.
  */
 class WorldRenderer(private val sprites: Sprites) {
+    /** Told about launches, locks and deaths (from the game thread). Set by the app; null means silent. */
+    @Volatile var cues: GameCues? = null
+
+    /** The planet number of the player's personal best in this kind of run; a gold marker is drawn on it until it is passed. 0 = none. */
+    @Volatile var ghostIdx = 0
+    private val ghostText = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; textSize = 30f; isFakeBoldText = true; style = Paint.Style.FILL }
+    private val ghostDash = android.graphics.DashPathEffect(floatArrayOf(18f, 14f), 0f)
+
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(46, 140, 160, 255); style = Paint.Style.STROKE }
@@ -249,8 +257,21 @@ class WorldRenderer(private val sprites: Sprites) {
                     val ang = (k.toFloat() / PIPS) * TWO_PI + dir * nowS * 0.55f
                     c.drawCircle(x + Math.cos(ang.toDouble()).toFloat() * ringR, y + Math.sin(ang.toDouble()).toFloat() * ringR, 3.4f, fill)
                 }
+                if (idx == ghostIdx && idx > 0) drawGhostMarker(c, x, y, ringR, f)
             }
         }
+    }
+
+    /** Your best run ended here: a dashed gold ring and a small BEST tag. It disappears once you have passed it (the planet is no longer ahead). */
+    private fun drawGhostMarker(c: Canvas, x: Float, y: Float, ringR: Float, f: Float) {
+        val pulse = 0.75f + 0.25f * Math.sin((nowS * 3f).toDouble()).toFloat()
+        stroke.pathEffect = ghostDash
+        stroke.strokeWidth = 4f
+        stroke.color = faded(Color.argb((230 * pulse).toInt(), 255, 214, 90), f)
+        c.drawCircle(x, y, ringR + 16f, stroke)
+        stroke.pathEffect = null
+        ghostText.color = faded(Color.argb((235 * pulse).toInt(), 255, 214, 90), f)
+        c.drawText("BEST", x, y - ringR - 30f, ghostText)
     }
 
     /** The ring you are riding. Cyan while it is wide, then amber, then a pulsing red as it closes on the core. */
@@ -378,10 +399,10 @@ class WorldRenderer(private val sprites: Sprites) {
         for (k in trailN[ci] - 1 downTo 1) {
             val q = k.toFloat() / TRAIL
             val tf = (1f - q)
-            sprites.glow(c, tint, trailX[ci][k], trailY[ci][k], rad * (0.6f + 1.5f * tf), 0.62f * tf * tf * f)
+            sprites.glow(c, if (fever) Sprites.ORANGE else Sprites.TRAIL, trailX[ci][k], trailY[ci][k], rad * (0.6f + 1.5f * tf), 0.62f * tf * tf * f)
         }
 
-        sprites.glow(c, tint, x, y, rad * (if (fever) 6.5f else 4.4f), (if (fever) 0.85f else 0.6f) * f)
+        sprites.glow(c, if (fever) Sprites.ORANGE else Sprites.ORB_GLOW, x, y, rad * (if (fever) 6.5f else 4.4f), (if (fever) 0.85f else 0.6f) * f)
         sprites.sphere(c, Sprites.BODY_ORB, x, y, rad, f)
         stroke.strokeWidth = 2f
         stroke.color = faded(Color.argb(200, 150, 235, 255), f)
@@ -401,6 +422,8 @@ class WorldRenderer(private val sprites: Sprites) {
     // ---- effects: lock ripple, crash burst -------------------------------------------------------------------------------------
 
     /** Notice a new lock or a crash from the snapshot, and start the matching effect. */
+    private var lastScore = -1
+
     private fun watch(ci: Int, s: SimSnapshot, a: Float, nowNs: Long) {
         if (s.tick < lastTick[ci] || (s.tick <= 1 && lastState[ci] == Sim.DEAD)) {
             // a new run: forget the old trail and effects
@@ -413,9 +436,13 @@ class WorldRenderer(private val sprites: Sprites) {
             gN[ci] = 0
             memo[ci].pn = 0
             memo[ci].hn = 0
+            if (ci == 0) cues?.runStarted()
         }
         lastTick[ci] = s.tick
+        if (ci == 0 && s.score != lastScore) { lastScore = s.score; cues?.score(s.score) }
+        if (ci == 0 && lastState[ci] == Sim.ORBITING && s.state == Sim.FLYING) cues?.launched()
         if (lastHost[ci] != -1 && s.hostIdx > lastHost[ci]) {
+            if (ci == 0) cues?.locked(s.hostIdx - lastHost[ci] > 1, s.fever)
             panTo(ci, s, a, nowNs)
             for (i in 0 until s.planetCount) {
                 if (s.pIdx[i] == s.hostIdx) {
@@ -429,6 +456,7 @@ class WorldRenderer(private val sprites: Sprites) {
         }
         lastHost[ci] = s.hostIdx
         if (s.state == Sim.DEAD && lastState[ci] != Sim.DEAD && lastState[ci] != -1) {
+            if (ci == 0) cues?.died()
             burst(ci, lastOrbX[ci], lastOrbY[ci], 34, 360f, Sprites.WHITE)
             burst(ci, lastOrbX[ci], lastOrbY[ci], 18, 220f, Sprites.PINK)
         }

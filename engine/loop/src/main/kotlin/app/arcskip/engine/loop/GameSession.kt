@@ -48,9 +48,12 @@ class SoloSession : GameSession {
 
     override fun fillSnapshots() = sim.fill(snap)
 
+    /** The next [newRun] is a Daily Seed run (the tier ramps with the planet number, not the score). Set by the host before it starts the run. */
+    @JvmField var daily = false
+
     override fun newRun(seedId: String, seed: Long) {
         this.seedId = seedId
-        sim.reset(seed, Sim.MODE_FREE)
+        sim.reset(seed, if (daily) Sim.MODE_DAILY else Sim.MODE_FREE)
         latch.clear()
     }
 

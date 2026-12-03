@@ -75,8 +75,7 @@ settings screen exists.
 | 0 bytes allocated per frame in `GameHost` and per tick in both sims, in steady state | Key code values: 9 are confirmed against NDK and docs listings, the rest follow the platform's alphabet and numpad blocks; `KeyAudit` checks all 17 at startup (it throws in debuggable builds) |
 | The adaptive wall scanner, with a self-test that catches 7 kinds of violation | Frame pacing, battery and the look of the HUD on real screens |
 
-Placeholders and provisional numbers: the mission and rank panels show offline placeholder data (`PlaceholderHudData`);
-every value in `LayoutTuning` is a first guess to be tuned on devices. The docked tablet panels still show that placeholder data. (The menu, settings, shop and ranks screens now exist: see "Screens, ads, shop and the public leaderboard".)
+Provisional numbers: every value in `LayoutTuning` is a first guess to be tuned on devices. The docked tablet panels now read real mission progress and the rank line (`LiveHud` in `Services.kt`). (The menu, settings, shop and ranks screens now exist: see "Screens, ads, shop and the public leaderboard".)
 
 ---
 
@@ -103,7 +102,7 @@ every value in `LayoutTuning` is a first guess to be tuned on devices. The docke
 ## Screens, ads, shop and the public leaderboard
 
 Every screen outside the game is `app/.../ui` (plain Android views over the game surface; no Compose): Home, Ranks, Shop, Settings, How to
-play, Pause, Game Over. They only talk to the app through `UiLayer.Host`, which `MainActivity` implements by calling `GameSurfaceView`
+play, Pause, Game Over, and the progression screens (Daily Seed, Missions, Locker, and the weekly league card on Ranks). They only talk to the app through `UiLayer.Host`, which `MainActivity` implements by calling `GameSurfaceView`
 and `Services`.
 
 | Feature | Where it shows | How it is decided |
@@ -113,6 +112,18 @@ and `Services`.
 | Banner | Home and the other menu screens | `BannerPolicy`; never in play |
 | Remove ads / Founder's pack | Shop | Play Billing; products `remove_forced_ads`, `founders_pack` |
 | Global leaderboard | Ranks (Today / Week / All time) | `GET /api/leaderboard`, `POST /api/score` of `cloudflare/leaderboard` (a Cloudflare Worker + D1) |
+
+| Daily Seed | Daily | `DailyAttemptPolicy`: first run free, extra attempts by rewarded video (max per day), practice any time; same planets for everyone that UTC day |
+| Missions, Star Shards | Missions | `Missions.forDay(utcDay)`; a finished mission is claimed once, optionally doubled by a video (`ShardBoostPolicy`); each run earns 1 shard per 10 points |
+| Skins | Locker | `Catalog` + `Economy`: unlock with shards, equip, 3-run trial by video; Founder's items come with the pack; tints are renderer-only |
+| Weekly league | Ranks (top card) | `GET /v1/league/standing`; "not connected" until `ARCSKIP_BASE_URL` is set |
+| Sound | everywhere | `AudioSynth` (pure maths, no audio files) played by `GameAudio`; layers join at score 10 / 25 / 50; Settings has Sound and Music switches |
+| Best marker | in play | a gold dashed ring and BEST tag on the planet where your best run ended (free play, or per Daily seed) |
+
+**Daily Seed runs stay on the device.** The phone derives the Daily seed itself (`Seeds.dailyForDevelopment`), but the real server derives it
+from a secret and would reject (and strike) such a run, so Daily runs are never uploaded. An online Daily board needs a client for the signed
+seed manifest (`GET /v1/manifest/{seed}`), which is not built yet. The profile (shards, missions, skins, attempts) is plain text from
+`ProfileCodec` in the app's private storage; there is no cloud copy.
 
 **Test mode.** A debug build with no ad network key (`ARCSKIP_MAX_SDK_KEY`) shows clearly labelled TEST ads (`PreviewAds.kt`), simulates
 purchases on the device (no money is charged) and shows sample leaderboard rows when no `ARCSKIP_LEADERBOARD_URL` is set. A release build

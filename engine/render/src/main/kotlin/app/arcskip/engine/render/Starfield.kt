@@ -198,7 +198,7 @@ class Starfield(private val sprites: Sprites) {
             if (pRing[i]) ring(c, gx, gy, rad, pTilt[i], density, glow, false)
             sprites.sphere(c, body, gx, gy, rad, 0.5f)
             // a soft terminator: the far side sinks into shadow
-            sprites.glowEllipse(c, Sprites.BLUE, gx - rad * 0.35f, gy - rad * 0.4f, rad * 0.7f, rad * 0.5f, 0f, 0.05f)
+            sprites.glowEllipse(c, Sprites.PAL, gx - rad * 0.35f, gy - rad * 0.4f, rad * 0.7f, rad * 0.5f, 0f, 0.05f)
             if (pRing[i]) ring(c, gx, gy, rad, pTilt[i], density, glow, true)
         }
     }
@@ -310,7 +310,7 @@ class Starfield(private val sprites: Sprites) {
         val IDLE = floatArrayOf(4f, 9f, 18f) // pixels per second of slow drift when nothing scrolls
         val ALPHA = intArrayOf(80, 130, 210)
         val SIZE = floatArrayOf(0.9f, 1.2f, 1.7f)
-        val FAM_KIND = intArrayOf(Sprites.VIOLET, Sprites.BLUE, Sprites.PINK, Sprites.CYAN)
+        val FAM_KIND = intArrayOf(Sprites.VIOLET, Sprites.PAL, Sprites.PINK, Sprites.CYAN)
         val TINTS = intArrayOf(Color.rgb(200, 215, 255), Color.rgb(255, 240, 215), Color.rgb(175, 200, 255), Color.rgb(255, 215, 235))
         val GLOW_OF_BODY = intArrayOf(Sprites.CYAN, Sprites.VIOLET, Sprites.PINK, Sprites.GOLD, Sprites.BLUE)
     }

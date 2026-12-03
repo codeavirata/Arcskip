@@ -60,6 +60,8 @@ class Path {
     fun reset() {}
     fun transform(m: Matrix) {}
 }
+open class PathEffect
+class DashPathEffect(intervals: FloatArray, phase: Float) : PathEffect()
 class Paint {
     constructor()
     constructor(flags: Int)
@@ -77,6 +79,7 @@ class Paint {
     var textAlign: Align = Align.LEFT
     var isFakeBoldText: Boolean = false
     var shader: Shader? = null
+    var pathEffect: PathEffect? = null
     var xfermode: Xfermode? = null
     var typeface: Typeface? = null
     var letterSpacing: Float = 0f
@@ -102,6 +105,7 @@ class Canvas {
     fun drawCircle(cx: Float, cy: Float, radius: Float, p: Paint) {}
     fun drawArc(oval: RectF, start: Float, sweep: Float, useCenter: Boolean, p: Paint) {}
     fun drawPath(path: Path, p: Paint) {}
+    fun drawText(text: String, x: Float, y: Float, p: Paint) {}
     fun drawText(text: String, start: Int, end: Int, x: Float, y: Float, p: Paint) {}
     fun drawText(text: CharArray, index: Int, count: Int, x: Float, y: Float, p: Paint) {}
 }

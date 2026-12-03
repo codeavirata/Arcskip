@@ -13,23 +13,47 @@ import android.graphics.Shader
  * matrix. So drawing a glow or a planet anywhere, at any size, allocates nothing. Pure decoration: nothing here reads or changes the sim.
  */
 class Sprites {
-    private val glows = Array(GLOW_COLORS.size) { i ->
-        val c = GLOW_COLORS[i]
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = RadialGradient(
-                0f, 0f, 1f,
-                intArrayOf(Color.argb(190, Color.red(c), Color.green(c), Color.blue(c)), Color.argb(70, Color.red(c), Color.green(c), Color.blue(c)), Color.argb(0, Color.red(c), Color.green(c), Color.blue(c))),
-                floatArrayOf(0f, 0.38f, 1f), Shader.TileMode.CLAMP,
-            )
-            xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD) // overlapping glows add up, which is what makes neon look bright
-        }
+    private fun makeGlow(c: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = RadialGradient(
+            0f, 0f, 1f,
+            intArrayOf(Color.argb(190, Color.red(c), Color.green(c), Color.blue(c)), Color.argb(70, Color.red(c), Color.green(c), Color.blue(c)), Color.argb(0, Color.red(c), Color.green(c), Color.blue(c))),
+            floatArrayOf(0f, 0.38f, 1f), Shader.TileMode.CLAMP,
+        )
+        xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD) // overlapping glows add up, which is what makes neon look bright
     }
 
-    private val bodies = Array(BODY_COLORS.size) { i ->
-        val b = BODY_COLORS[i]
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = RadialGradient(-0.35f, -0.4f, 1.6f, intArrayOf(b[0], b[1], b[2]), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+    private fun makeBody(b: IntArray) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = RadialGradient(-0.35f, -0.4f, 1.6f, intArrayOf(b[0], b[1], b[2]), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+    }
+
+    private val glows = Array(GLOW_COLORS.size) { i -> makeGlow(GLOW_COLORS[i]) }
+    private val bodies = Array(BODY_COLORS.size) { i -> makeBody(BODY_COLORS[i]) }
+
+    // Cosmetic tints (orb, trail, background palette). 0 means "the standard look". Set from any thread, applied at the start of a frame.
+    @Volatile private var wantOrb = 0
+    @Volatile private var wantTrail = 0
+    @Volatile private var wantPal = 0
+    private var haveOrb = 0
+    private var haveTrail = 0
+    private var havePal = 0
+
+    fun setTints(orb: Int, trail: Int, palette: Int) { wantOrb = orb; wantTrail = trail; wantPal = palette }
+
+    /** Game thread, once per frame: rebuild the few paints whose tint changed. */
+    fun sync() {
+        val o = wantOrb; val t = wantTrail; val p = wantPal
+        if (o != haveOrb) {
+            haveOrb = o
+            bodies[BODY_ORB] = makeBody(if (o == 0) BODY_COLORS[BODY_ORB] else intArrayOf(mix(o, Color.WHITE, 0.55f), o, mix(o, Color.BLACK, 0.7f)))
+            glows[ORB_GLOW] = makeGlow(if (o == 0) GLOW_COLORS[CYAN] else o)
         }
+        if (t != haveTrail) { haveTrail = t; glows[TRAIL] = makeGlow(if (t == 0) GLOW_COLORS[CYAN] else t) }
+        if (p != havePal) { havePal = p; glows[PAL] = makeGlow(if (p == 0) GLOW_COLORS[BLUE] else p) }
+    }
+
+    private fun mix(a: Int, b: Int, t: Float): Int {
+        fun ch(x: Int, y: Int) = (x + (y - x) * t).toInt().coerceIn(0, 255)
+        return Color.rgb(ch(Color.red(a), Color.red(b)), ch(Color.green(a), Color.green(b)), ch(Color.blue(a), Color.blue(b)))
     }
 
     /** Soft light of colour [kind] ([CYAN] ...), [r] is where it fades to nothing. [alpha] is 0..1. */
@@ -75,9 +99,14 @@ class Sprites {
         const val WHITE = 5
         const val RED = 6
         const val BLUE = 7
+        /** Cosmetic slots: they look like cyan / blue until a tint is set with [setTints]. */
+        const val TRAIL = 8
+        const val ORB_GLOW = 9
+        const val PAL = 10
         private val GLOW_COLORS = intArrayOf(
             Color.rgb(90, 225, 255), Color.rgb(150, 110, 255), Color.rgb(255, 100, 205), Color.rgb(255, 205, 70),
             Color.rgb(255, 130, 40), Color.rgb(235, 240, 255), Color.rgb(255, 60, 70), Color.rgb(70, 110, 255),
+            Color.rgb(90, 225, 255), Color.rgb(90, 225, 255), Color.rgb(70, 110, 255),
         )
 
         /** Planet palettes cycle with the planet's index; the last two are the host planet and the orb. */

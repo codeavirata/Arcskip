@@ -118,6 +118,21 @@ class GameHost(
         queue.offer(Command.DECLINE_REVIVE)
     }
 
+    /** A Daily Seed to play: the next run that starts is this seed in Daily mode (once; later runs are Free again). */
+    class DailyPick(val seedId: String, val seed: Long)
+
+    @Volatile private var dailyNext: DailyPick? = null
+
+    /** True when the run now on screen (or just ended) is a Daily Seed run. */
+    @Volatile var runIsDaily = false
+        private set
+
+    /** UI thread: queue [pick] and start it. */
+    fun startDaily(pick: DailyPick) {
+        dailyNext = pick
+        queue.offer(Command.START)
+    }
+
     /** Start a fresh run: from the menu, as a retry after a death, or as a restart from the pause screen. */
     fun start() {
         queue.offer(Command.START)
@@ -311,9 +326,19 @@ class GameHost(
             reviveHeld = false
             if (!recorded) onRunEnded(deadSinceNs)
         }
-        val id = Seeds.freeId(newSeedMaterial() and ((1L shl 60) - 1))
-        val seed = Seeds.free(id) ?: error("generated seed id must resolve")
-        session.newRun(id, seed)
+        val pick = if (session === solo) dailyNext else null
+        dailyNext = null
+        if (pick != null) {
+            solo.daily = true
+            runIsDaily = true
+            session.newRun(pick.seedId, pick.seed)
+        } else {
+            solo.daily = false
+            runIsDaily = false
+            val id = Seeds.freeId(newSeedMaterial() and ((1L shl 60) - 1))
+            val seed = Seeds.free(id) ?: error("generated seed id must resolve")
+            session.newRun(id, seed)
+        }
         runner.restart()
         gate.reset()
         recorded = false

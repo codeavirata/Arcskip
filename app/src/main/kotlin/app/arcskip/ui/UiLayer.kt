@@ -59,9 +59,40 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         /** The player leaves the game-over card for a new run ([retry]) or the menu: the place for an interstitial. */
         fun leaveGameOver(retry: Boolean)
         fun share(score: Int)
+
+        // Sound
+        var soundOn: Boolean
+        var musicOn: Boolean
+
+        // Daily Seed
+        /** True while the run on screen (or just finished) is a Daily Seed run. */
+        val runIsDaily: Boolean
+        fun dailyView(): DailyView
+        /** Starts today's Daily Seed ([practice] = no attempt used, no rewards). False when no attempt is left. */
+        fun playDaily(practice: Boolean): Boolean
+        fun buyDailyAttempt(done: (String) -> Unit)
+
+        // Missions and Star Shards
+        val shards: Long
+        fun missions(): List<MissionRow>
+        fun claimMission(index: Int, boost: Boolean, done: (String) -> Unit)
+        /** Star Shards the run that just ended is worth (0 for a practice run). */
+        fun runShards(score: Int): Int
+
+        // Locker
+        fun locker(): LockerState
+        fun lockerBuy(id: String): String
+        fun lockerEquip(id: String)
+        fun lockerTrial(id: String, done: (String) -> Unit)
+
+        // Weekly league
+        fun loadLeague(done: (LeagueView) -> Unit)
+
+        /** Test builds only: adds Star Shards so the Locker can be reviewed. */
+        fun testShards()
     }
 
-    private enum class Screen { HOME, HOWTO, SETTINGS, RANKS, SHOP }
+    private enum class Screen { HOME, HOWTO, SETTINGS, RANKS, SHOP, DAILY, MISSIONS, LOCKER }
 
     private val scroll = ScrollView(ctx)
     private val holder = FrameLayout(ctx)
@@ -144,6 +175,9 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         scrim.setBackgroundColor(if (on) Color.argb(if (kind == OVER) 226 else 190, 4, 6, 20) else Color.TRANSPARENT)
     }
 
+    /** The next time the game reports the menu, land on the Daily Seed screen (a Daily run's Retry and Restart go there). */
+    fun openDailyAfterMenu() { openAfterMenu = Screen.DAILY }
+
     /** Back gesture. True when the layer used it. */
     fun handleBack(): Boolean {
         if (visibility != VISIBLE) return false
@@ -165,6 +199,9 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
                 Screen.SETTINGS -> buildSettings()
                 Screen.RANKS -> buildRanks()
                 Screen.SHOP -> buildShop()
+                Screen.DAILY -> buildDaily()
+                Screen.MISSIONS -> buildMissions()
+                Screen.LOCKER -> buildLocker()
             },
         )
     }
@@ -259,6 +296,11 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
 
         c.addView(full(GlowButton(context, "PLAY", GlowButton.Kind.PRIMARY, Icon.PLAY).also { it.setOnClickListener { host.play() } }))
         c.addView(Ui.gap(context, 6f))
+        val rowA = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        rowA.addView(weighted(Tile(context, Icon.CALENDAR, "DAILY", Ui.GREEN).also { it.setOnClickListener { goto(Screen.DAILY) } }, 0f, 4f))
+        rowA.addView(weighted(Tile(context, Icon.TARGET, "MISSIONS", Ui.VIOLET).also { it.setOnClickListener { goto(Screen.MISSIONS) } }, 4f, 4f))
+        rowA.addView(weighted(Tile(context, Icon.GEM, "LOCKER", Ui.PINK).also { it.setOnClickListener { goto(Screen.LOCKER) } }, 4f, 0f))
+        c.addView(full(rowA))
         val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         row.addView(weighted(Tile(context, Icon.TROPHY, "RANKS", Ui.GOLD).also { it.setOnClickListener { goto(Screen.RANKS) } }, 0f, 4f))
         row.addView(weighted(Tile(context, Icon.DUEL, "DUEL", Ui.PINK).also { t ->
@@ -317,6 +359,8 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
             store.haptics = on
             Ui.haptics = on
         }, 8f))
+        c.addView(full(ToggleRow(context, "Sound effects", "Launch, lock and crash sounds", host.soundOn) { on -> host.soundOn = on }, 8f))
+        c.addView(full(ToggleRow(context, "Music", "Calm in the menus, building as your score climbs", host.musicOn) { on -> host.musicOn = on }, 8f))
         c.addView(full(ToggleRow(context, "Left-handed", "Places the buttons and play area for your hand", store.leftHand) { on ->
             store.leftHand = on
             host.setHand(on)
@@ -336,6 +380,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
             r.addView(weighted(GlowButton(context, "FULL").also { it.setOnClickListener { host.previewAd(AdPreview.INTERSTITIAL) } }, 3f, 3f))
             r.addView(weighted(GlowButton(context, "REWARD").also { it.setOnClickListener { host.previewAd(AdPreview.REWARDED) } }, 3f, 0f))
             c.addView(full(r, 8f))
+            c.addView(full(GlowButton(context, "+500 TEST SHARDS", GlowButton.Kind.GHOST).also { it.setOnClickListener { host.testShards(); Toast.makeText(context, "500 test Star Shards added.", Toast.LENGTH_SHORT).show() } }, 8f))
         }
         c.addView(Ui.gap(context, 18f))
         c.addView(Ui.text(context, "ArcSkip v" + BuildConfig.VERSION_NAME, Ui.MICRO, Ui.FAINT))
@@ -372,6 +417,8 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
 
     private fun buildRanks(): LinearLayout {
         val c = page("Ranks")
+        c.addView(full(buildLeagueCard()))
+        c.addView(Ui.gap(context, 14f))
         val scopes = BoardScope.values()
         c.addView(full(Segmented(context, scopes.map { it.title }, scopes.indexOf(boardScope)) { i -> boardScope = scopes[i]; goto(Screen.RANKS) }))
         c.addView(Ui.gap(context, 14f))
@@ -482,6 +529,197 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         host.buy(removeAds) { msg -> post { Toast.makeText(context, msg, Toast.LENGTH_SHORT).show(); if (screen == Screen.SHOP) goto(Screen.SHOP) } }
     }
 
+    // ---- League card (on the Ranks screen) ---------------------------------------------------------------------------
+
+    private fun buildLeagueCard(): LinearLayout {
+        val card = card(16f)
+        card.addView(Ui.label(context, "Weekly league", Ui.DIM, Ui.LABEL))
+        val body = column()
+        body.addView(Spinner(context), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.topMargin = Ui.dp(context, 14f); it.bottomMargin = Ui.dp(context, 14f) })
+        card.addView(full(body))
+        val mine = token
+        host.loadLeague { v ->
+            post {
+                if (mine != token || screen != Screen.RANKS) return@post
+                body.removeAllViews()
+                body.addView(Ui.gap(context, 6f))
+                when {
+                    !v.connected -> {
+                        body.addView(Ui.text(context, "Not connected", 16f, Ui.TEXT, bold = true))
+                        body.addView(full(Ui.text(context, "The weekly league needs the ArcSkip game server, which this build is not connected to yet.", 12.5f, Ui.DIM).also { it.setLineSpacing(0f, 1.2f) }, 4f))
+                    }
+                    v.signedOut -> {
+                        body.addView(Ui.text(context, "Sign in to join", 16f, Ui.TEXT, bold = true))
+                        body.addView(full(Ui.text(context, "Sign in to Google Play Games to be placed in a league pod.", 12.5f, Ui.DIM).also { it.setLineSpacing(0f, 1.2f) }, 4f))
+                    }
+                    v.error != null -> body.addView(Ui.text(context, "Could not load the league (" + v.error + ")", 13f, Ui.DIM))
+                    else -> {
+                        body.addView(Ui.text(context, v.division, 24f, Ui.GOLD, bold = true))
+                        body.addView(Ui.text(context, if (v.rank != null && v.total != null) "Rank " + v.rank + " of " + v.total + " this week" else "Play a run this week to be placed", 13.5f, Ui.TEXT))
+                        if (v.sample) body.addView(Ui.text(context, "SAMPLE NUMBERS (test build)", Ui.MICRO, Ui.GOLD, bold = true, spacing = 0.12f).also { it.setPadding(0, Ui.dp(context, 4f), 0, 0) })
+                    }
+                }
+            }
+        }
+        return card
+    }
+
+    // ---- Daily Seed ------------------------------------------------------------------------------------------------------
+
+    private fun buildDaily(): LinearLayout {
+        val c = page("Daily Seed")
+        val v = host.dailyView()
+        val card = card(18f)
+        card.addView(Ui.label(context, "Today  ·  " + v.dateLabel, Ui.GREEN, Ui.LABEL))
+        card.addView(Ui.gap(context, 6f))
+        card.addView(Ui.text(context, "Same planets for everyone", 20f, Ui.TEXT, bold = true))
+        card.addView(full(Ui.text(context, "One layout, all day. Your first run is free; watch a video for each extra attempt. The layout resets at midnight UTC.", 13f, Ui.DIM).also { it.setLineSpacing(0f, 1.2f) }, 6f))
+        card.addView(Ui.gap(context, 14f))
+        val chips = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        chips.addView(weighted(statChip(context, "Attempts", v.used.toString() + "/" + v.allowed, Ui.CYAN), 0f, 4f))
+        chips.addView(weighted(statChip(context, "Best today", if (v.bestToday > 0) Ui.grouped(v.bestToday) else "-", Ui.GOLD), 4f, 4f))
+        chips.addView(weighted(statChip(context, "Extra left", v.adAttemptsLeft.coerceAtLeast(0).toString(), Ui.VIOLET), 4f, 0f))
+        card.addView(full(chips))
+        c.addView(full(card))
+        c.addView(Ui.gap(context, 16f))
+        when (v.access) {
+            DailyView.FREE, DailyView.GRANTED -> c.addView(full(GlowButton(context, if (v.access == DailyView.FREE) "PLAY DAILY" else "PLAY EXTRA ATTEMPT", GlowButton.Kind.PRIMARY, Icon.PLAY).also { b ->
+                b.setOnClickListener { host.playDaily(false) }
+            }))
+            DailyView.NEEDS_AD -> {
+                if (v.adReady) {
+                    c.addView(full(GlowButton(context, "EXTRA ATTEMPT", GlowButton.Kind.GOLD, Icon.AD, "Watch a short video for one more run").also { b ->
+                        b.setOnClickListener { b.isEnabled = false; host.buyDailyAttempt { msg -> post { Toast.makeText(context, msg, Toast.LENGTH_SHORT).show(); if (screen == Screen.DAILY) goto(Screen.DAILY) } } }
+                    }))
+                } else c.addView(full(Ui.text(context, "No video is ready right now. Try again in a moment, or practise.", 13f, Ui.DIM)))
+            }
+            else -> c.addView(full(Ui.text(context, "No attempts left today. Come back tomorrow, or practise below.", 13f, Ui.DIM)))
+        }
+        c.addView(full(GlowButton(context, "PRACTISE (NO REWARDS)", GlowButton.Kind.GHOST).also { it.setOnClickListener { host.playDaily(true) } }, 8f))
+        c.addView(full(Ui.text(context, "Daily scores stay on this device for now. An online Daily board needs the game server.", Ui.MICRO, Ui.FAINT).also { it.setLineSpacing(0f, 1.2f) }, 14f))
+        bannerPad(c)
+        return c
+    }
+
+    // ---- Missions ---------------------------------------------------------------------------------------------------------
+
+    private fun buildMissions(): LinearLayout {
+        val c = page("Missions")
+        val head = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        head.addView(weighted(statChip(context, "Star Shards", Ui.grouped(host.shards.toInt()), Ui.CYAN)))
+        c.addView(full(head))
+        c.addView(Ui.gap(context, 6f))
+        c.addView(full(Ui.text(context, "Three new missions every day (UTC). Every run also earns one shard per 10 points.", 12f, Ui.DIM).also { it.setLineSpacing(0f, 1.2f) }, 4f))
+        for (m in host.missions()) {
+            val card = card(16f)
+            card.addView(full(Ui.text(context, m.title, 16f, Ui.TEXT, bold = true, gravity = Gravity.START)))
+            card.addView(full(progressBar(m.progress, m.target, if (m.done) Ui.GREEN else Ui.CYAN), 10f))
+            val line = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            line.addView(Ui.text(context, minOf(m.progress, m.target).toString() + " / " + m.target, 12f, Ui.DIM, gravity = Gravity.START), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            line.addView(Ui.text(context, "+" + m.reward + " shards", 12f, Ui.GOLD, bold = true))
+            card.addView(full(line, 6f))
+            when {
+                m.claimed -> card.addView(full(Ui.text(context, if (m.boosted) "CLAIMED (DOUBLED)" else "CLAIMED", Ui.LABEL, Ui.GREEN, bold = true, spacing = 0.2f), 10f))
+                m.done -> {
+                    val btns = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+                    btns.addView(weighted(GlowButton(context, "CLAIM", GlowButton.Kind.PRIMARY).also { b ->
+                        b.setOnClickListener { b.isEnabled = false; host.claimMission(m.index, false) { msg -> post { Toast.makeText(context, msg, Toast.LENGTH_SHORT).show(); if (screen == Screen.MISSIONS) goto(Screen.MISSIONS) } } }
+                    }, 0f, if (m.canBoost) 4f else 0f))
+                    if (m.canBoost) btns.addView(weighted(GlowButton(context, "CLAIM 2x", GlowButton.Kind.GOLD, Icon.AD).also { b ->
+                        b.setOnClickListener { b.isEnabled = false; host.claimMission(m.index, true) { msg -> post { Toast.makeText(context, msg, Toast.LENGTH_SHORT).show(); if (screen == Screen.MISSIONS) goto(Screen.MISSIONS) } } }
+                    }, 4f, 0f))
+                    card.addView(full(btns, 10f))
+                }
+            }
+            c.addView(full(card, 12f))
+        }
+        bannerPad(c)
+        return c
+    }
+
+    private fun progressBar(value: Int, target: Int, color: Int): View {
+        val bar = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = Ui.dp(context, 4f).toFloat(); setColor(Color.argb(50, 160, 180, 255)) }
+        }
+        val f = value.coerceIn(0, maxOf(target, 1)).toFloat() / maxOf(target, 1)
+        val fill = View(context).apply { background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = Ui.dp(context, 4f).toFloat(); setColor(color) } }
+        val h = Ui.dp(context, 8f)
+        if (f > 0f) bar.addView(fill, LinearLayout.LayoutParams(0, h, f))
+        if (f < 1f) bar.addView(View(context), LinearLayout.LayoutParams(0, h, 1f - f))
+        return bar
+    }
+
+    // ---- Locker -------------------------------------------------------------------------------------------------------------
+
+    private fun buildLocker(): LinearLayout {
+        val c = page("Locker")
+        val st = host.locker()
+        val head = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        head.addView(weighted(statChip(context, "Star Shards", Ui.grouped(st.shards.toInt()), Ui.CYAN)))
+        c.addView(full(head))
+        c.addView(Ui.gap(context, 4f))
+        c.addView(full(Ui.text(context, "Skins change how the game looks, never how it plays. Earn shards from runs and missions.", 12f, Ui.DIM).also { it.setLineSpacing(0f, 1.2f) }, 4f))
+        for ((kind, title) in listOf("ORB" to "Orbs", "TRAIL" to "Trails", "PALETTE" to "Space palettes")) {
+            c.addView(Ui.gap(context, 16f))
+            c.addView(full(Ui.label(context, title, Ui.DIM, Ui.LABEL).also { it.gravity = Gravity.START }))
+            for (item in st.items.filter { i -> i.kind == kind }) c.addView(full(lockerRow(item, st.trialAdReady), 8f))
+        }
+        bannerPad(c)
+        return c
+    }
+
+    private fun lockerRow(item: LockerItem, trialAdReady: Boolean): LinearLayout {
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            val p = Ui.dp(context, 12f)
+            setPadding(p, p, p, p)
+            background = Ui.glass(context, 18f, accent = if (item.equipped) Color.argb(160, 110, 240, 170) else Color.argb(70, 150, 175, 255))
+        }
+        val sw = View(context).apply { background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(item.argb) } }
+        row.addView(sw, LinearLayout.LayoutParams(Ui.dp(context, 28f), Ui.dp(context, 28f)))
+        val col = column().apply { gravity = Gravity.START }
+        col.addView(Ui.text(context, item.name, 15f, Ui.TEXT, bold = true, gravity = Gravity.START))
+        val sub = when {
+            item.trialRunsLeft > 0 -> "Trial: " + item.trialRunsLeft + (if (item.trialRunsLeft == 1) " run left" else " runs left")
+            item.owned && item.price == 0 && !item.founder -> "Included"
+            item.owned && item.founder -> "Founder's Pack"
+            item.owned -> "Unlocked"
+            item.founder -> "Comes with the Founder's Pack"
+            else -> item.price.toString() + " Star Shards"
+        }
+        col.addView(Ui.text(context, sub, 11.5f, if (item.trialRunsLeft > 0) Ui.GOLD else Ui.DIM, gravity = Gravity.START))
+        val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).also { l -> l.leftMargin = Ui.dp(context, 12f) }
+        row.addView(col, lp)
+        val usable = item.owned || item.trialRunsLeft > 0
+        when {
+            item.equipped -> row.addView(Ui.text(context, "EQUIPPED", Ui.MICRO, Ui.GREEN, bold = true, spacing = 0.16f))
+            usable -> row.addView(pill("EQUIP", Ui.CYAN) { host.lockerEquip(item.id); goto(Screen.LOCKER) })
+            item.founder -> row.addView(pill("SHOP", Ui.PINK) { goto(Screen.SHOP) })
+            item.canBuy -> row.addView(pill("UNLOCK", Ui.GOLD) { Toast.makeText(context, host.lockerBuy(item.id), Toast.LENGTH_SHORT).show(); goto(Screen.LOCKER) })
+            item.canTrial && trialAdReady -> row.addView(pill("TRY 3 RUNS", Ui.VIOLET) {
+                host.lockerTrial(item.id) { msg -> post { Toast.makeText(context, msg, Toast.LENGTH_SHORT).show(); if (screen == Screen.LOCKER) goto(Screen.LOCKER) } }
+            })
+            else -> row.addView(Ui.text(context, "LOCKED", Ui.MICRO, Ui.FAINT, bold = true, spacing = 0.16f))
+        }
+        return row
+    }
+
+    /** A small tappable label for row actions. */
+    private fun pill(label: String, color: Int, onClick: () -> Unit): TextView {
+        val t = Ui.text(context, label, Ui.LABEL, Ui.NAVY, bold = true, spacing = 0.14f)
+        t.setPadding(Ui.dp(context, 12f), Ui.dp(context, 8f), Ui.dp(context, 12f), Ui.dp(context, 8f))
+        t.background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = Ui.dp(context, 16f).toFloat(); setColor(color) }
+        t.isClickable = true
+        t.contentDescription = label
+        t.setOnClickListener {
+            if (Ui.haptics) t.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+            onClick()
+        }
+        return t
+    }
+
     // ---- Pause ----------------------------------------------------------------------------------------------------------
 
     private fun buildPause(score: Int): LinearLayout {
@@ -521,7 +759,8 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
             row.addView(weighted(scoreBlock("P2", score2, Ui.PINK)))
             card.addView(full(row))
         } else {
-            val newBest = score > prevBest
+            val daily = host.runIsDaily
+            val newBest = !daily && score > prevBest
             if (newBest) store.best = score
             if (streak > store.bestStreak) store.bestStreak = streak
             store.runs = store.runs + 1
@@ -531,7 +770,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
                 pill.background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = Ui.dp(context, 20f).toFloat(); setColor(Ui.GOLD) }
                 card.addView(pill, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             } else {
-                card.addView(Ui.label(context, "Game over", Ui.DIM, Ui.LABEL))
+                card.addView(Ui.label(context, if (daily) "Daily Seed" else "Game over", if (daily) Ui.GREEN else Ui.DIM, Ui.LABEL))
             }
             card.addView(Ui.gap(context, 10f))
             val big = Ui.text(context, "0", 68f, if (newBest && score > 0) Ui.GOLD else Ui.TEXT, bold = true)
@@ -544,6 +783,13 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
             row.addView(weighted(statChip(context, "Streak", "x" + maxOf(streak, 0), Ui.CYAN), 4f, 4f))
             row.addView(weighted(statChip(context, "Runs", Ui.grouped(store.runs), Ui.VIOLET), 4f, 0f))
             card.addView(full(row))
+            val shards = host.runShards(score)
+            val ready = host.missions().count { it.done && !it.claimed }
+            if (shards > 0 || ready > 0) {
+                card.addView(Ui.gap(context, 12f))
+                if (shards > 0) card.addView(Ui.text(context, "+" + shards + " Star Shards", 14f, Ui.CYAN, bold = true))
+                if (ready > 0) card.addView(Ui.text(context, if (ready == 1) "A mission reward is ready" else "$ready mission rewards are ready", 13f, Ui.GOLD, bold = true))
+            }
         }
         c.addView(full(card))
         c.addView(Ui.gap(context, 16f))
@@ -565,7 +811,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
             c.addView(full(cont))
             c.addView(Ui.gap(context, 6f))
         }
-        c.addView(full(GlowButton(context, if (duel) "REMATCH" else "PLAY AGAIN", GlowButton.Kind.PRIMARY, Icon.RESTART).also { it.setOnClickListener { host.leaveGameOver(true); host.restart() } }))
+        c.addView(full(GlowButton(context, if (duel) "REMATCH" else if (host.runIsDaily) "BACK TO DAILY" else "PLAY AGAIN", GlowButton.Kind.PRIMARY, if (host.runIsDaily) Icon.CALENDAR else Icon.RESTART).also { it.setOnClickListener { host.leaveGameOver(true); host.restart() } }))
         c.addView(Ui.gap(context, 14f))
         val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         row.addView(RoundButton(context, Icon.HOME, 52f).also { it.setOnClickListener { host.leaveGameOver(false); host.toMenu() } })

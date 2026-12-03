@@ -8,7 +8,7 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.view.View
 
-enum class Icon { PLAY, GEAR, HELP, TROPHY, BAG, HOME, RESTART, BACK, CLOSE, DUEL, SHARE, HEART, AD, CHECK, EDIT, STAR }
+enum class Icon { PLAY, GEAR, HELP, TROPHY, BAG, HOME, RESTART, BACK, CLOSE, DUEL, SHARE, HEART, AD, CHECK, EDIT, STAR, CALENDAR, TARGET, GEM }
 
 /**
  * Icons drawn by hand on a 24 x 24 grid with paths, so they are sharp at any size, take the tint of the screen and cost no assets.
@@ -139,6 +139,27 @@ class IconView(ctx: Context, icon: Icon, tint: Int = Ui.TEXT) : View(ctx) {
                 }
                 Icon.EDIT -> {
                     path.moveTo(4.5f, 19.5f); path.lineTo(5.5f, 15f); path.lineTo(15.5f, 5f); path.lineTo(19f, 8.5f); path.lineTo(9f, 18.5f); path.close()
+                    c.drawPath(path, p)
+                }
+                Icon.CALENDAR -> {
+                    rect.set(4f, 5.5f, 20f, 20f)
+                    c.drawRoundRect(rect, 3f, 3f, p)
+                    c.drawLine(4f, 10f, 20f, 10f, p)
+                    c.drawLine(8.5f, 3.5f, 8.5f, 7.5f, p)
+                    c.drawLine(15.5f, 3.5f, 15.5f, 7.5f, p)
+                    p.style = Paint.Style.FILL
+                    c.drawCircle(12f, 15f, 1.8f, p)
+                }
+                Icon.TARGET -> {
+                    c.drawCircle(12f, 12f, 9f, p)
+                    c.drawCircle(12f, 12f, 5f, p)
+                    p.style = Paint.Style.FILL
+                    c.drawCircle(12f, 12f, 1.6f, p)
+                }
+                Icon.GEM -> {
+                    path.moveTo(7f, 4.5f); path.lineTo(17f, 4.5f); path.lineTo(21f, 10f); path.lineTo(12f, 20.5f); path.lineTo(3f, 10f); path.close()
+                    path.moveTo(3f, 10f); path.lineTo(21f, 10f)
+                    path.moveTo(9.5f, 4.5f); path.lineTo(12f, 10f); path.lineTo(14.5f, 4.5f)
                     c.drawPath(path, p)
                 }
                 Icon.STAR -> {

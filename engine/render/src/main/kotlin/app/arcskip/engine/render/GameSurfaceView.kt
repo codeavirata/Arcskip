@@ -28,7 +28,7 @@ import app.arcskip.sim.Sim
 import java.security.SecureRandom
 
 /** A finished solo run as plain data, so the code that uploads it never sees the sim. [replayJson] is the canonical replay exactly as it will be hashed and sent. */
-class FinishedRun(val mode: String, val seedId: String, val score: Int, val streak: Int, val ticks: Int, val replayJson: String, val sim: String = "")
+class FinishedRun(val mode: String, val seedId: String, val score: Int, val streak: Int, val ticks: Int, val replayJson: String, val sim: String = "", val endIdx: Int = 0)
 
 fun interface RunListener { fun onRunFinished(run: FinishedRun) }
 
@@ -65,7 +65,7 @@ class GameSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.Ca
     private val sprites = Sprites()
     private val world = WorldRenderer(sprites)
     private val stars = Starfield(sprites)
-    private val hud = HudRenderer()
+    @Volatile private var hud = HudRenderer()
     private val frame = HudFrame()
     private val bridge = InputBridge({ uiPlan }, this)
 
@@ -85,6 +85,17 @@ class GameSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.Ca
 
     /** Told on the UI thread when the game moves between menu, play, pause and game over. */
     @Volatile var uiListener: UiStateListener? = null
+
+    /** Sound/haptic cue sink (game thread). */
+    var cues: GameCues?
+        get() = world.cues
+        set(v) { world.cues = v }
+
+    /** Equipped cosmetic colours as ARGB ints (0 = default). Safe from any thread; applied at the next frame. */
+    fun setCosmetics(orb: Int, trail: Int, palette: Int) = sprites.setTints(orb, trail, palette)
+
+    /** Real data for the tablet side panels (missions, rank line). Safe from any thread. */
+    fun setHudData(data: app.arcskip.hud.HudDataSource) { hud = HudRenderer(data) }
 
     /** Told on the UI thread when the player toggles a 1v1 (or the layout cancels it): true means "wants Split-Orbit". */
     var modeListener: ((Boolean) -> Unit)? = null
@@ -115,6 +126,15 @@ class GameSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.Ca
 
     /** Menu Play: a fresh solo run. */
     fun play() = host.start()
+
+    /** Play this Daily Seed (same seed, same planets for everyone); the next run after it is a normal one. */
+    fun playDaily(seedId: String, seed: Long) = host.startDaily(GameHost.DailyPick(seedId, seed))
+
+    /** True while the run on screen (or just finished) is a Daily Seed run. */
+    val runIsDaily: Boolean get() = host.runIsDaily
+
+    /** The planet number to mark as "BEST" (0 = none). Safe from any thread. */
+    fun setGhost(idx: Int) { world.ghostIdx = idx }
 
     /** Menu Duel: ask for Split-Orbit and start it. Only call when [duelAvailable]. */
     fun duel() {
@@ -234,6 +254,7 @@ class GameSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.Ca
     private fun render(p: LayoutPlan, now: Long) {
         val canvas = holder.lockHardwareCanvas() ?: return
         try {
+            sprites.sync()
             if (host.inMenu) {
                 menuBackdrop.draw(canvas, p, now)
                 return
@@ -266,7 +287,7 @@ class GameSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.Ca
         val r = ReplayData.fromSim(solo.sim, solo.seedId)
         val json = ReplayCodec.encode(r)
         Log.i(TAG, "run ended: score=${solo.sim.score} ticks=${solo.sim.tick} why=${Sim.whyName(solo.sim.endWhy)} bytes=${json.length}")
-        runListener?.onRunFinished(FinishedRun(r.mode, r.seedId, r.endScore, r.endStreak, r.endTick, json, r.sim))
+        runListener?.onRunFinished(FinishedRun(r.mode, r.seedId, r.endScore, r.endStreak, r.endTick, json, r.sim, solo.sim.hostIdx))
     }
 
     private companion object {

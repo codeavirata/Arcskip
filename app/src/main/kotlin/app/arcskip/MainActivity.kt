@@ -57,6 +57,10 @@ class MainActivity : Activity() {
         root.addView(game, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         ui = UiLayer(this, uiHost, store)
         root.addView(ui, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        game.cues = services.audio
+        game.setHudData(services.hud)
+        services.onProfileChanged = { applyCosmetics() }
+        applyCosmetics()
         game.reviveOffer = { score, end, revives -> services.shouldOfferRevive(score, end, revives) }
         // The banner decision comes first, so the screen that is built next already knows whether it must leave room for it.
         game.uiListener = UiStateListener { state, score, streak, outcome, score2, duel ->
@@ -105,6 +109,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         game.runListener = null
+        services.onProfileChanged = null
         services.onActivityDestroyed(this)
         super.onDestroy()
     }
@@ -130,6 +135,12 @@ class MainActivity : Activity() {
     /** Keyboards and gamepads normally reach the focused game view; this catches the moments when focus is elsewhere. */
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean = game.onKeyDown(keyCode, event) || super.onKeyDown(keyCode, event)
 
+    /** Equipped skins to the renderer (main thread; the renderer picks them up on its next frame). */
+    private fun applyCosmetics() {
+        val t = services.tints()
+        game.setCosmetics(t[0], t[1], t[2])
+    }
+
     /** Which side the player holds the device with; set on the settings screen. */
     private fun readHand(): Hand = if (store.leftHand) Hand.LEFT else Hand.RIGHT
 
@@ -137,10 +148,21 @@ class MainActivity : Activity() {
 
     /** What the menu, pause and game-over screens can ask of the game and the app. */
     private val uiHost = object : UiLayer.Host {
-        override fun play() { services.ads.onRunStarted(); game.play() }
-        override fun duel() { services.ads.onRunStarted(); game.duel() }
+        override fun play() { services.onFreeRunStarting(); game.setGhost(services.ghostIdx(null)); services.ads.onRunStarted(); game.play() }
+        override fun duel() { services.onFreeRunStarting(); game.setGhost(0); services.ads.onRunStarted(); game.duel() }
         override fun resume() = game.resume()
-        override fun restart() { services.ads.onRunStarted(); game.restart() }
+        override fun restart() {
+            if (game.runIsDaily) {
+                // a Daily run is not restarted for free: back to the Daily screen, where attempts are counted
+                ui.openDailyAfterMenu()
+                game.toMenu()
+                return
+            }
+            services.onFreeRunStarting()
+            game.setGhost(services.ghostIdx(null))
+            services.ads.onRunStarted()
+            game.restart()
+        }
         override fun toMenu() = game.toMenu()
         override fun setHand(left: Boolean) { observer.hand = if (left) Hand.LEFT else Hand.RIGHT }
         override val duelAvailable: Boolean get() = game.duelAvailable
@@ -181,6 +203,38 @@ class MainActivity : Activity() {
             // A held run is recorded a moment after the decline; the ad pacing must see that run before it decides about an interstitial.
             if (wasHeld) uiHandler.postDelayed({ services.gameOverExit(retry) }, 250) else services.gameOverExit(retry)
         }
+
+        override var soundOn: Boolean
+            get() = services.soundOn
+            set(v) { services.soundOn = v }
+        override var musicOn: Boolean
+            get() = services.musicOn
+            set(v) { services.musicOn = v }
+
+        override val runIsDaily: Boolean get() = game.runIsDaily
+        override fun dailyView() = services.dailyView()
+        override fun playDaily(practice: Boolean): Boolean {
+            val pick = services.beginDaily(practice) ?: return false
+            game.setGhost(services.ghostIdx(pick.first))
+            services.ads.onRunStarted()
+            game.playDaily(pick.first, pick.second)
+            return true
+        }
+        override fun buyDailyAttempt(done: (String) -> Unit) = services.requestDailyAttempt(done)
+
+        override val shards: Long get() = services.shards
+        override fun missions() = services.missions()
+        override fun claimMission(index: Int, boost: Boolean, done: (String) -> Unit) = services.claimMission(index, boost, done)
+        override fun runShards(score: Int): Int = services.runShards(score, game.reviveHeld)
+
+        override fun locker() = services.locker()
+        override fun lockerBuy(id: String) = services.lockerBuy(id)
+        override fun lockerEquip(id: String) = services.lockerEquip(id)
+        override fun lockerTrial(id: String, done: (String) -> Unit) = services.lockerTrial(id, done)
+
+        override fun loadLeague(done: (app.arcskip.ui.LeagueView) -> Unit) = services.loadLeague(done)
+
+        override fun testShards() = services.testShards()
 
         override fun share(score: Int) {
             val send = Intent(Intent.ACTION_SEND).setType("text/plain")

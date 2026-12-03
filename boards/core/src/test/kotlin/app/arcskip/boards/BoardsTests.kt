@@ -58,6 +58,15 @@ object BoardsTests {
     private fun entry(r: Rig, id: String = "run-00000001") = r.store.get(id)!!
 
     init {
+        h.test("league standing: the server's answer parses; an unplaced player has a division and no rank; garbage is refused") {
+            val a = LeagueParser.parse("{\"division\":2,\"division_name\":\"Moon\",\"rank\":3,\"total\":30,\"week\":\"2026W49\"}")!!
+            h.eq(a.division, 2, "division"); h.eq(a.divisionName, "Moon", "name"); h.eq(a.rank, 3, "rank"); h.eq(a.total, 30, "total")
+            val b = LeagueParser.parse("{\"division\":1,\"division_name\":\"Asteroid\",\"week\":\"2026W49\"}")!!
+            h.check(b.rank == null && b.total == null, "unplaced")
+            h.check(LeagueParser.parse("{\"division\":1}") == null, "missing fields")
+            h.check(LeagueParser.parse("not json") == null && LeagueParser.parse(null) == null, "garbage")
+        }
+
         h.test("enqueue is idempotent and refuses anything the server could not accept") {
             val r = Rig()
             h.check(r.worker.enqueue("run-00000001", "DAILY", PAYLOAD, 42, 5, T0), "first enqueue")

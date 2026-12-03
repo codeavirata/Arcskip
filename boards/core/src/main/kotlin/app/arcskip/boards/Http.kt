@@ -118,6 +118,24 @@ private fun post(url: String, bearer: String?, body: String, connectMs: Int, rea
     }
 }
 
+internal fun get(url: String, bearer: String, connectMs: Int, readMs: Int): TransportReply {
+    val c = URL(url).openConnection() as HttpURLConnection
+    return try {
+        c.requestMethod = "GET"
+        c.connectTimeout = connectMs
+        c.readTimeout = readMs
+        c.instanceFollowRedirects = false
+        c.useCaches = false
+        c.setRequestProperty("Accept", "application/json")
+        c.setRequestProperty("Authorization", "Bearer $bearer")
+        c.drain()
+    } catch (e: IOException) {
+        TransportReply(0, null)
+    } finally {
+        c.disconnect()
+    }
+}
+
 /**
  * [UploadTransport] over HTTPS. [baseUrl] has no trailing slash. Cleartext HTTP is refused unless [allowCleartext] (tests and
  * a local dev server only). A missing session is reported as 401, which the worker treats as "try again later".

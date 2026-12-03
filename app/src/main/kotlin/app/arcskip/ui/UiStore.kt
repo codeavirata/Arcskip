@@ -23,6 +23,15 @@ class UiStore(ctx: Context) {
         get() = p.getBoolean("haptics", true)
         set(v) { p.edit().putBoolean("haptics", v).apply() }
 
+    /** Sound effects and music; both on by default. */
+    var sound: Boolean
+        get() = p.getBoolean("sound", true)
+        set(v) { p.edit().putBoolean("sound", v).apply() }
+
+    var music: Boolean
+        get() = p.getBoolean("music", true)
+        set(v) { p.edit().putBoolean("music", v).apply() }
+
     var leftHand: Boolean
         get() = p.getString("hand", "right") == "left"
         set(v) { p.edit().putString("hand", if (v) "left" else "right").apply() }

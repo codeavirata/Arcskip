@@ -427,6 +427,20 @@ object HostTests {
             h.eq(r.rec.soloEnded, 1, "recorded once")
         }
 
+        h.test("daily: a queued Daily Seed runs once in Daily mode with that exact seed, and the next run is Free again") {
+            val a = Rig(phone, menu = true)
+            a.frame()
+            a.host.startDaily(GameHost.DailyPick("D20261203", 987654321L))
+            a.frame()
+            h.eq(a.host.solo.sim.mode, Sim.MODE_DAILY, "daily mode")
+            h.eq(a.host.solo.seedId, "D20261203", "seed id")
+            h.check(a.host.runIsDaily, "flag")
+            a.host.start()
+            a.frame()
+            h.eq(a.host.solo.sim.mode, Sim.MODE_FREE, "the next run is Free")
+            h.check(!a.host.runIsDaily, "flag cleared")
+        }
+
         h.test("revive offer: declining records the run, and a held run is also recorded when the player leaves or restarts") {
             val a = Rig(phone, menu = false)
             a.host.reviveOffer = { true }

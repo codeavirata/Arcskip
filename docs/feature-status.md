@@ -1,6 +1,6 @@
 # ArcSkip: what each phase planned, and what the app does today
 
-Checked against the code on 2026-12-03 (sim `s3`). **Done** = works in the app a player can open. **Code only** = written and tested, but no screen, key or server uses it yet. **Not built** = does not exist.
+Checked against the code on 2026-12-03 (sim `s3`, after the missing-features pass). **Done** = works in the app a player can open. **Code only** = written and tested, but no screen, key or server uses it yet. **Not built** = does not exist.
 
 ## Phase 1: architecture and design
 
@@ -11,10 +11,10 @@ Checked against the code on 2026-12-03 (sim `s3`). **Done** = works in the app a
 | Tap-log replay format and canonical encoding | Done | Each run produces one |
 | Golden vectors, version gate, forbidden-API scan | Done | CI and `verify-offline.sh` |
 | Policy engines: revive, interstitial, banner | Done | Wired to screens in the UI overhaul |
-| Policy engines: extra Daily attempt, 2x Star Shards, skin trial | Code only | No screen asks for them |
-| Player profile (DataStore + Room, merge rules, economy ledger) | Not built | Only a few values in SharedPreferences |
-| Adaptive audio (4 looping stems) | Not built | The game has no sound |
-| OpenGL ES 3.0 neon renderer with bloom | Not built | Canvas renderer is used; it now has layered space scene and a smooth camera |
+| Policy engines: extra Daily attempt, 2x Star Shards, skin trial | Done | Daily screen, Missions screen and Locker use them (rewarded video) |
+| Player profile (economy ledger, shards, missions, skins, Daily attempts, best markers) | Done, on this device | Pure `ProfileCodec` text kept in app storage. Not DataStore/Room, and no cloud merge yet |
+| Adaptive audio | Done, unheard by tests | Made from maths, no audio files: pad and bass, an arpeggio at score 10, drums at 25, a lead at 50, plus sound effects. Sound and Music switches in Settings. Checked by a signal test; the tune itself must be judged by ear |
+| OpenGL ES 3.0 neon renderer with bloom | Not built | Canvas renderer is used; it has a layered space scene, a smooth camera and skin tints. A GL rewrite is a separate, large job |
 | Compose menus | Done differently | Android views instead of Compose |
 | Backend topology (server, jobs, abuse handling) | Code only | Runs in tests; not deployed, in-memory storage |
 
@@ -32,14 +32,14 @@ Checked against the code on 2026-12-03 (sim `s3`). **Done** = works in the app a
 | Hit-stop and slow-mo | Done | |
 | 72,000-tick run cap | Done | |
 | Replay recorder, golden vectors, FixedStepRunner, TapLatch | Done | |
-| Personal-best ghost marker | Not built | |
+| Personal-best ghost marker | Done | A gold dashed ring and BEST tag on the planet where your best run ended (free play, and per Daily seed) |
 
 ## Phase 3: foldables, tablets, Split-Orbit
 
 | Planned | Status | Note |
 | --- | --- | --- |
 | Posture observer, layout planner, hinge guard, view transform | Done | Cannot be exercised on a plain phone; tested in unit tests and the tablet emulator |
-| Tablet docked panels | Done, placeholder data | Mission and Rank panels still show sample numbers |
+| Tablet docked panels | Done | Mission panel shows today's real missions and progress; rank line shows your leaderboard rank or best score |
 | Tabletop launch pad | Done | Foldable only |
 | Split-Orbit Duel | Done | Needs a 600 dp wide window |
 | Keyboard and gamepad input | Done | |
@@ -56,9 +56,9 @@ Checked against the code on 2026-12-03 (sim `s3`). **Done** = works in the app a
 | Play Games leaderboard and receipt tags | Code only | Needs the Play Games IDs; Ranks has a "Google Play Games" button once set |
 | Upload outbox | Done, idle | Needs `ARCSKIP_BASE_URL` |
 | Play Integrity client | Code only | Needs the Cloud project number |
-| Replay validator and server | Code only | Production storage and Play sign-in exchange are not built |
-| Weekly league (pods, settlement) | Code only | No screen |
-| Daily Seed and Daily attempts | Code only | No Daily picker screen; the app plays free runs only |
-| Missions and Star Shards | Code only | No screen |
-| Skins, trails, palettes | Code only | Founder's cosmetics are granted but there is no collection or equip screen |
+| Replay validator and server | Code only | Production storage and the Play sign-in exchange are not built (needs your server and credentials) |
+| Weekly league (pods, settlement) | Done (screen), needs server | Card on the Ranks screen reads `GET /v1/league/standing`; shows "not connected" until a server address is set |
+| Daily Seed and Daily attempts | Done, on this device | Daily screen: free first run, extra attempts by video, practice. The seed is derived on the phone, so Daily scores are not uploaded; the online Daily board needs the server's signed manifest (client fetch not built) |
+| Missions and Star Shards | Done | Three daily missions, claim, 2x by video; shards from runs (1 per 10 points) |
+| Skins, trails, palettes | Done | Locker: unlock with shards, equip, 3-run trial by video; Founder's items unlock with the pack. Tints change colour only, never play |
 | Global leaderboard (Today / Week / All time) | Done | Added later; Cloudflare Worker in `cloudflare/leaderboard`, needs deploying |

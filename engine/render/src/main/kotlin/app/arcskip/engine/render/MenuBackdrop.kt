@@ -24,7 +24,7 @@ class MenuBackdrop(private val stars: Starfield, private val sprites: Sprites) {
         val cx = wf * 0.58f
         val cy = hf + radius * 0.55f
 
-        sprites.glow(c, Sprites.CYAN, cx, hf - radius * 0.2f, radius * 1.25f, 0.20f)
+        sprites.glow(c, Sprites.PAL, cx, hf - radius * 0.2f, radius * 1.25f, 0.28f)
         sprites.sphere(c, 4, cx, cy, radius, 0.95f)
         // the thin bright edge of the atmosphere, brightest at the top
         for (k in 0 until 6) {

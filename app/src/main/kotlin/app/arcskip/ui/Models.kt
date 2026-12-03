@@ -25,3 +25,64 @@ enum class AdPreview { BANNER, INTERSTITIAL, REWARDED }
 enum class BoardScope(val wire: String, val title: String) {
     DAY("day", "TODAY"), WEEK("week", "WEEK"), ALL("all", "ALL TIME")
 }
+
+// ---- Daily Seed, missions, locker, league ---------------------------------------------------------------------------
+
+/**
+ * Today's Daily Seed as the Daily screen shows it. [access] is one of [DailyView.FREE] (the day's first run), [GRANTED] (an extra attempt
+ * already earned), [NEEDS_AD] (watch a video for one more) or [EXHAUSTED]. Daily runs are kept on this device only for now: the online Daily
+ * board needs the game server, so nothing here is uploaded.
+ */
+class DailyView(
+    val seedId: String,
+    val dateLabel: String,
+    val access: Int,
+    val used: Int,
+    val allowed: Int,
+    val adAttemptsLeft: Int,
+    val bestToday: Int,
+    val adReady: Boolean,
+) {
+    companion object { const val FREE = 0; const val GRANTED = 1; const val NEEDS_AD = 2; const val EXHAUSTED = 3 }
+}
+
+class MissionRow(
+    val index: Int,
+    val title: String,
+    val progress: Int,
+    val target: Int,
+    val reward: Int,
+    val done: Boolean,
+    val claimed: Boolean,
+    val boosted: Boolean,
+    /** A finished, unclaimed mission whose reward can be doubled by watching a video, and a video is ready. */
+    val canBoost: Boolean,
+)
+
+class LockerItem(
+    val id: String,
+    val kind: String,
+    val name: String,
+    val price: Int,
+    val argb: Int,
+    val owned: Boolean,
+    val equipped: Boolean,
+    val trialRunsLeft: Int,
+    val founder: Boolean,
+    val canBuy: Boolean,
+    val canTrial: Boolean,
+)
+
+class LockerState(val shards: Long, val items: List<LockerItem>, val trialAdReady: Boolean)
+
+/** The weekly league. [connected] false: this build has no server. [signedOut]: the server needs a Play Games sign-in. [sample]: placeholder numbers of a test build. */
+class LeagueView(
+    val connected: Boolean,
+    val signedOut: Boolean = false,
+    val error: String? = null,
+    val division: String = "",
+    val rank: Int? = null,
+    val total: Int? = null,
+    val week: String = "",
+    val sample: Boolean = false,
+)

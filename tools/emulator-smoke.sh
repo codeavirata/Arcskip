@@ -57,12 +57,22 @@ sleep 6; shot 03d-ad-rewarded-done
 tapd "CONTINUE" || tapd "CLOSE (NO REWARD)" || true; sleep 1
 tapd "FULL" ; sleep 2; shot 03e-ad-fullscreen
 sleep 4; tapd "CLOSE" || tapd "CONTINUE" || true; sleep 1
+tapd "TEST SHARDS" ; sleep 1
 back
 tapd "RANKS" ; sleep 4; shot 04-ranks
 back
 tapd "SHOP" ; sleep 2; shot 05-shop
 back
 shot 06-home-again
+# the progression screens: Daily Seed, Missions, Locker (with test shards, so there is something to unlock)
+tapd "DAILY" ; sleep 2; shot 06a-daily
+back
+tapd "MISSIONS" ; sleep 2; shot 06b-missions
+back
+tapd "LOCKER" ; sleep 2; shot 06c-locker
+tapd "UNLOCK" ; sleep 1.5; shot 06d-locker-unlocked
+adb shell input swipe $((w/2)) $((h*75/100)) $((w/2)) $((h*20/100)) 300; sleep 1; shot 06e-locker-more
+back
 
 # play: the camera follows the orb from planet to planet; a burst of shots around each tap shows the glide
 tapd "PLAY" ; sleep 2.2; shot 07-countdown
@@ -80,6 +90,15 @@ adb shell input keyevent KEYCODE_BACK; sleep 1.5
 adb shell input keyevent KEYCODE_BACK; sleep 2; shot 15-back-to-menu
 adb shell input keyevent KEYCODE_HOME; sleep 2
 adb shell am start -n "$pkg/.MainActivity" > /dev/null 2>&1; sleep 5; shot 16-returned
+
+# a Daily Seed run (uses the free attempt), then practise
+tapd "DAILY" ; sleep 1.5
+tapd "PLAY DAILY" ; sleep 6; shot 17-daily-play
+tapf 50 60; sleep 1; tapf 50 60; sleep 1
+adb shell input keyevent KEYCODE_BACK; sleep 1.5; shot 18-daily-paused
+adb shell input keyevent KEYCODE_BACK; sleep 5
+sleep 40; shot 19-daily-over
+tapd "BACK TO DAILY" ; sleep 2.5; shot 20-daily-after
 
 adb logcat -d > "$out/logcat.txt" 2>&1
 if grep -q "FATAL EXCEPTION" "$out/logcat.txt"; then

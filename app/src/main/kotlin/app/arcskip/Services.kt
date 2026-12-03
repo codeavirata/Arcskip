@@ -66,7 +66,29 @@ import app.arcskip.ui.BoardRow
 import app.arcskip.ui.BoardScope
 import app.arcskip.ui.ShopState
 import app.arcskip.ui.UiStore
+import app.arcskip.policy.AttemptAccess
+import app.arcskip.policy.Catalog
+import app.arcskip.policy.CosmeticKind
+import app.arcskip.policy.DailyAttemptPolicy
+import app.arcskip.policy.Economy
+import app.arcskip.policy.Missions
+import app.arcskip.policy.Profile
+import app.arcskip.policy.ProfileCodec
+import app.arcskip.policy.ShardBoostPolicy
+import app.arcskip.policy.SkinTrialPolicy
 import app.arcskip.policy.Entitlements
+import app.arcskip.boards.LeagueClient
+import app.arcskip.boards.LeagueResult
+import app.arcskip.hud.HudDataSource
+import app.arcskip.replay.Seeds
+import app.arcskip.monetization.Grant
+import app.arcskip.ui.DailyView
+import app.arcskip.ui.LeagueView
+import app.arcskip.ui.LockerItem
+import app.arcskip.ui.LockerState
+import app.arcskip.ui.MissionRow
+import java.time.LocalDate
+import java.time.ZoneOffset
 import app.arcskip.policy.PolicyConfig
 import app.arcskip.policy.RunKind
 import java.io.File
@@ -149,11 +171,12 @@ class Services(private val app: Application) {
     fun shouldOfferRevive(score: Int, endCode: String, revives: Int): Boolean {
         val end = RunEnd.parse(endCode) ?: return false
         if (!rewardedReady) return false
-        return ReviveOfferPolicy.decide(PolicyConfig().sanitized(), RunKind.FREE, end, score, store.best, revives).offer
+        return ReviveOfferPolicy.decide(PolicyConfig().sanitized(), runKindNow, end, score, store.best, revives).offer
     }
 
     /** The banner follows the policy: menu screens only, never in play, never after Remove Ads. Call before the screen is built. */
     fun onUiState(state: Int) {
+        audio.onUiState(state)
         val screen = when (state) {
             UiState.MENU -> PolicyScreen.MENU
             UiState.PAUSED -> PolicyScreen.PAUSE
@@ -169,6 +192,7 @@ class Services(private val app: Application) {
         override fun run() {
             ads.tick()
             rewardedReady = ads.isRewardedReady(RewardedPlacement.REVIVE)
+            syncFounders()
             main.postDelayed(this, 250)
         }
     }
@@ -178,7 +202,7 @@ class Services(private val app: Application) {
     /** Main thread, the game-over card is being built. True when the Continue button should be offered (the game is holding the run open for it). */
     fun reviveOnOffer(held: Boolean, score: Int, previousBest: Int): Boolean {
         if (!held) return false
-        return ads.onRunDied(RunKind.FREE, RunEnd.COLL, score, previousBest).show
+        return ads.onRunDied(runKindNow, RunEnd.COLL, score, previousBest).show
     }
 
     fun watchToContinue(done: (Boolean) -> Unit) {
@@ -186,7 +210,7 @@ class Services(private val app: Application) {
     }
 
     fun gameOverExit(retry: Boolean) {
-        ads.onGameOverExit(RunKind.FREE, if (retry) GameOverExit.RETRY else GameOverExit.MENU)
+        ads.onGameOverExit(runKindNow, if (retry) GameOverExit.RETRY else GameOverExit.MENU)
     }
 
     // ---- shop ------------------------------------------------------------------------------------------------
@@ -253,6 +277,7 @@ class Services(private val app: Application) {
                 is BoardFetch.Ok -> {
                     val b = r.board
                     val m = b.me
+                    if (scope == BoardScope.ALL) { cachedRank = m?.rank ?: 0; main.post { refreshHud() } }
                     BoardPage(
                         b.rows.map { BoardRow(it.rank, it.name, it.score, m != null && it.rank == m.rank && it.name == m.name) },
                         m?.let { BoardRow(it.rank, it.name, it.score, true) },
@@ -318,9 +343,236 @@ class Services(private val app: Application) {
             .addOnFailureListener { Toast.makeText(a, "Sign in to Google Play Games to see the ranks.", Toast.LENGTH_LONG).show() }
     }
 
+    // ---- sound -------------------------------------------------------------------------------------------------
+    val audio = GameAudio().also { it.setEnabled(store.sound, store.music) }
+
+    var soundOn: Boolean
+        get() = store.sound
+        set(v) { store.sound = v; audio.setEnabled(store.sound, store.music) }
+
+    var musicOn: Boolean
+        get() = store.music
+        set(v) { store.music = v; audio.setEnabled(store.sound, store.music) }
+
+    // ---- profile: Star Shards, missions, skins, Daily attempts, personal-best markers ------------------------------------
+    private val profileLock = Any()
+    @Volatile private var profile: Profile = ProfileCodec.decode(prefs.getString("profile", null))
+    @Volatile private var cachedRank = 0
+
+    /** Main thread: the profile changed (apply cosmetics, refresh the docked panels). */
+    var onProfileChanged: (() -> Unit)? = null
+
+    /** What kind of run is on screen now; the ad rules differ for a Daily run. */
+    @Volatile var runKindNow: RunKind = RunKind.FREE
+        private set
+
+    /** True for a Daily run that does not count (practice): no attempt used, no shards, no mission progress. */
+    @Volatile private var dailyPractice = false
+
+    /** Day id for missions and the Daily Seed: the UTC date, so every device agrees. */
+    private fun dayId(): String = LocalDate.now(ZoneOffset.UTC).toString().replace("-", "")
+
+    private fun update(f: (Profile) -> Profile) {
+        var changed = false
+        synchronized(profileLock) {
+            val n = f(profile)
+            if (n !== profile) { profile = n; prefs.edit().putString("profile", ProfileCodec.encode(n)).apply(); changed = true }
+        }
+        if (changed) main.post { refreshHud(); onProfileChanged?.invoke() }
+    }
+
+    private fun syncFounders() {
+        val on = entitlements().foundersPack
+        if (profile.founders != on) update { Economy.withFounders(it, on) }
+    }
+
+    /** A finished run (game thread): the run's shards, mission progress, the trial run, and the personal-best marker. */
+    private fun applyRunToProfile(run: FinishedRun, daily: Boolean) {
+        val counted = !(daily && dailyPractice)
+        update { p ->
+            var q = p
+            if (counted) q = Economy.onRunCompleted(q, dayId(), if (daily) RunKind.DAILY else RunKind.FREE, run.score, run.streak, run.seedId + ":" + run.ticks + ":" + System.currentTimeMillis()).profile
+            Economy.noteBestIdx(q, if (daily) run.seedId else null, run.endIdx)
+        }
+        if (daily && counted) {
+            val old = prefs.getString("daily_best", null)?.split(':')
+            val oldScore = if (old != null && old.size == 2 && old[0] == run.seedId) old[1].toIntOrNull() ?: 0 else 0
+            if (run.score > oldScore) prefs.edit().putString("daily_best", run.seedId + ":" + run.score).apply()
+        }
+        lastRunShards = if (counted) Economy.runShards(run.score) else 0
+    }
+
+    /** Star Shards the run that just ended earned. A run held open for a revive offer is not recorded yet, so it is estimated from its score. */
+    @Volatile private var lastRunShards = 0
+
+    fun runShards(score: Int, held: Boolean): Int = if (held) (if (runKindNow == RunKind.DAILY && dailyPractice) 0 else Economy.runShards(score)) else lastRunShards
+
+    /** The planet to mark as "BEST" for the next run: this player's furthest planet in a free run, or on today's Daily seed. */
+    fun ghostIdx(dailySeed: String?): Int = if (dailySeed == null) profile.bestFreeIdx else profile.bestDailyIdx[dailySeed] ?: 0
+
+    /** Main thread: a free run is about to start. */
+    fun onFreeRunStarting() { runKindNow = RunKind.FREE; dailyPractice = false }
+
+    /** Equipped skins as ARGB tints for the renderer; 0 means "the normal look". */
+    fun tints(): IntArray {
+        val p = profile
+        fun tint(k: CosmeticKind): Int = Economy.active(p, k).let { if (it.price == 0 && !it.founder) 0 else it.argb }
+        return intArrayOf(tint(CosmeticKind.ORB), tint(CosmeticKind.TRAIL), tint(CosmeticKind.PALETTE))
+    }
+
+    val shards: Long get() = profile.shards
+
+    /** Test builds only. */
+    fun testShards() { if (testMode) update { Economy.grant(it, "test:" + System.nanoTime(), 500) } }
+
+    // ---- docked panels (tablet) read this ------------------------------------------------------------------------------
+    val hud = LiveHud()
+
+    fun refreshHud() {
+        val p = profile
+        val day = dayId()
+        val defs = Missions.forDay(day)
+        val st = Economy.missionsFor(p, day)
+        hud.set(
+            Array(defs.size) { defs[it].title },
+            IntArray(defs.size) { st.progress[it] },
+            IntArray(defs.size) { defs[it].target },
+            if (cachedRank > 0) "Rank #$cachedRank" else if (store.best > 0) "Best: ${store.best}" else "Play to get ranked",
+        )
+    }
+
+    // ---- Daily Seed ----------------------------------------------------------------------------------------------------
+    fun dailySeedId(): String = "D" + dayId()
+
+    fun dailyView(): DailyView {
+        val seed = dailySeedId()
+        val st = DailyAttemptPolicy.rollover(profile.daily, seed)
+        val cfg = PolicyConfig().sanitized()
+        val access = when (DailyAttemptPolicy.access(cfg, st)) {
+            AttemptAccess.FREE -> DailyView.FREE
+            AttemptAccess.GRANTED -> DailyView.GRANTED
+            AttemptAccess.NEEDS_AD -> DailyView.NEEDS_AD
+            AttemptAccess.EXHAUSTED -> DailyView.EXHAUSTED
+        }
+        val best = prefs.getString("daily_best", null)?.split(':')?.takeIf { it.size == 2 && it[0] == seed }?.get(1)?.toIntOrNull() ?: 0
+        val d = dayId()
+        return DailyView(
+            seed, d.substring(6) + "." + d.substring(4, 6) + "." + d.substring(0, 4), access, st.attemptsUsed, DailyAttemptPolicy.allowed(st),
+            cfg.maxAdAttemptsPerDay - st.adAttemptsGranted, best, ads.isRewardedReady(RewardedPlacement.DAILY_ATTEMPT),
+        )
+    }
+
+    /**
+     * Main thread. The seed to play and whether it counts. A counted attempt is used up as it starts (quitting halfway does not give it
+     * back); returns null when no attempt is left. [practice] always works and changes nothing.
+     */
+    fun beginDaily(practice: Boolean): Pair<String, Long>? {
+        val seed = dailySeedId()
+        val v = Seeds.dailyForDevelopment(seed) ?: return null
+        if (!practice) {
+            val st = DailyAttemptPolicy.rollover(profile.daily, seed)
+            val a = DailyAttemptPolicy.access(PolicyConfig().sanitized(), st)
+            if (a != AttemptAccess.FREE && a != AttemptAccess.GRANTED) return null
+            update { it.copy(daily = DailyAttemptPolicy.onAttemptStarted(DailyAttemptPolicy.rollover(it.daily, seed))) }
+        }
+        dailyPractice = practice
+        runKindNow = RunKind.DAILY
+        return seed to v
+    }
+
+    /** Watch a video for one more counted attempt today. [done] gets a short message. */
+    fun requestDailyAttempt(done: (String) -> Unit) {
+        val st = DailyAttemptPolicy.rollover(profile.daily, dailySeedId())
+        ads.requestExtraDailyAttempt(st, store.playerId) { r, g ->
+            if (r is RewardResult.Granted && g is Grant.ExtraDailyAttempt) {
+                update { it.copy(daily = g.state) }
+                done("Extra attempt unlocked.")
+            } else done("The video was not finished, so no extra attempt.")
+        }
+    }
+
+    // ---- missions --------------------------------------------------------------------------------------------------
+    fun missions(): List<MissionRow> {
+        val p = profile
+        val day = dayId()
+        val st = Economy.missionsFor(p, day)
+        val cfg = PolicyConfig().sanitized()
+        val ready = ads.isRewardedReady(RewardedPlacement.MISSION_SHARDS)
+        return Missions.forDay(day).map { d ->
+            val ci = Economy.claimInfo(p, day, d)
+            MissionRow(d.index, d.title, st.progress[d.index], d.target, d.reward, ci.done, ci.claimed, ci.boosted, ready && ShardBoostPolicy.canOffer(cfg, ci))
+        }
+    }
+
+    fun claimMission(index: Int, boost: Boolean, done: (String) -> Unit) {
+        val day = dayId()
+        val d = Missions.forDay(day).firstOrNull { it.index == index } ?: return done("")
+        if (!boost) {
+            update { Economy.claim(it, day, d, false) }
+            return done("+" + d.reward + " Star Shards")
+        }
+        ads.requestMissionBoost(Economy.claimInfo(profile, day, d)) { r, g ->
+            if (r is RewardResult.Granted && g is Grant.MissionBonus) {
+                update { Economy.claim(it, day, d, true) }
+                done("+" + (d.reward + g.bonusShards) + " Star Shards (doubled)")
+            } else done("The video was not finished, so the mission is still waiting.")
+        }
+    }
+
+    // ---- locker ------------------------------------------------------------------------------------------------------
+    fun locker(): LockerState {
+        syncFounders()
+        val p = profile
+        val items = Catalog.all.map { c ->
+            val trial = p.trials.firstOrNull { it.cosmeticId == c.id }?.runsLeft ?: 0
+            LockerItem(
+                c.id, c.kind.name, c.name, c.price, c.argb, Economy.ownedOrFree(p, c), Economy.active(p, c.kind).id == c.id,
+                trial, c.founder, Economy.canBuy(p, c.id), SkinTrialPolicy.canOffer(p.owned, p.trials, c.id) && !(c.founder && p.founders),
+            )
+        }
+        return LockerState(p.shards, items, ads.isRewardedReady(RewardedPlacement.SKIN_TRIAL))
+    }
+
+    fun lockerBuy(id: String): String {
+        if (!Economy.canBuy(profile, id)) return if (Catalog.get(id)?.founder == true) "Comes with the Founder's Pack." else "Not enough Star Shards yet."
+        update { Economy.equip(Economy.buy(it, id), id) }
+        return "Unlocked and equipped."
+    }
+
+    fun lockerEquip(id: String) { update { Economy.equip(it, id) } }
+
+    fun lockerTrial(id: String, done: (String) -> Unit) {
+        ads.requestSkinTrial(profile.owned, profile.trials, id) { r, g ->
+            if (r is RewardResult.Granted && g is Grant.SkinTrialStarted) {
+                update { Economy.equip(Economy.startTrial(it, id), id) }
+                done("Trial started: it lasts for your next 3 runs.")
+            } else done("The video was not finished, so no trial.")
+        }
+    }
+
+    // ---- weekly league -------------------------------------------------------------------------------------------------
+    private val leagueClient: LeagueClient? = if (uploadsEnabled) LeagueClient(BuildConfig.BASE_URL, sessions) else null
+
+    fun loadLeague(done: (LeagueView) -> Unit) {
+        val c = leagueClient
+        if (c == null) {
+            main.post { done(if (testMode) LeagueView(true, division = "Asteroid", rank = 7, total = 30, week = "sample", sample = true) else LeagueView(false)) }
+            return
+        }
+        io.execute {
+            val v = when (val r = c.standing()) {
+                is LeagueResult.Ok -> LeagueView(true, division = r.standing.divisionName, rank = r.standing.rank, total = r.standing.total, week = r.standing.week)
+                LeagueResult.SignedOut -> LeagueView(true, signedOut = true)
+                is LeagueResult.Failed -> LeagueView(true, error = r.reason)
+            }
+            main.post { done(v) }
+        }
+    }
+
     // ---- Activity lifecycle (main thread) -------------------------------------------------------------------
     fun onActivityCreated(a: Activity, host: FrameLayout) {
         bannerHost = host
+        refreshHud()
         (adProvider as? MaxAdProvider)?.attach(a)
         preview.refresh()
     }
@@ -346,9 +598,10 @@ class Services(private val app: Application) {
         main.postDelayed(tick, PUMP_EVERY_MS)
         main.removeCallbacks(pulse)
         main.post(pulse)
+        audio.start()
     }
 
-    fun onStopped() { main.removeCallbacks(tick); main.removeCallbacks(pulse) }
+    fun onStopped() { main.removeCallbacks(tick); main.removeCallbacks(pulse); audio.stop() }
 
     private val tick: Runnable = Runnable {
         io.execute { warmUpAndPump(); flushBoard() }
@@ -357,7 +610,12 @@ class Services(private val app: Application) {
 
     // ---- runs (game thread) ----------------------------------------------------------------------------------
     fun onRunFinished(run: FinishedRun) {
-        main.post { ads.onRunFinalized(if (run.mode == "DAILY") RunKind.DAILY else RunKind.FREE, run.ticks) }
+        val daily = run.mode == "DAILY"
+        main.post { ads.onRunFinalized(if (daily) RunKind.DAILY else RunKind.FREE, run.ticks) }
+        applyRunToProfile(run, daily)
+        // Daily Seed runs stay on this device: their seed is derived on the phone, not by the server, so the server would refuse them (and
+        // count a strike). Online Daily ranking comes with the server's signed seed manifest.
+        if (daily) return
         queueBoardScore(run)
         if (!uploadsEnabled) return
         io.execute {
@@ -438,4 +696,18 @@ private class PrefsCosmetics(private val p: SharedPreferences) : CosmeticSink {
         val have = HashSet(p.getStringSet("cosmetics", emptySet()) ?: emptySet())
         if (have.addAll(g.cosmeticIds)) p.edit().putStringSet("cosmetics", have).apply()
     }
+}
+
+/** What the tablet's docked panels read every frame. Replaced whole on the main thread, read on the game thread, so nothing is built per frame. */
+class LiveHud : HudDataSource {
+    private class Data(val titles: Array<String>, val progress: IntArray, val target: IntArray, val rank: String)
+    @Volatile private var d = Data(arrayOf("Mission 1", "Mission 2", "Mission 3"), IntArray(3), intArrayOf(1, 1, 1), "Play to get ranked")
+
+    fun set(titles: Array<String>, progress: IntArray, target: IntArray, rank: String) { d = Data(titles, progress, target, rank) }
+
+    override val missionCount: Int get() = d.titles.size
+    override fun missionTitle(i: Int): String = d.titles[i]
+    override fun missionProgress(i: Int): Int = d.progress[i]
+    override fun missionTarget(i: Int): Int = d.target[i]
+    override val rankLine: String get() = d.rank
 }
