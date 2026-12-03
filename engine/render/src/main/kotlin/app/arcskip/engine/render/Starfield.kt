@@ -131,7 +131,7 @@ class Starfield(private val sprites: Sprites) {
      * [timeNs] is any monotonic clock; [rotation] is the main corridor's rotation (0 or 90); [density] scales sizes;
      * [scroll] is how far the world has scrolled in logical units (see WorldRenderer.scroll), 0 in the menus.
      */
-    fun draw(c: Canvas, w: Int, h: Int, timeNs: Long, rotation: Int, density: Float, scroll: Float = 0f) {
+    fun draw(c: Canvas, w: Int, h: Int, timeNs: Long, rotation: Int, density: Float, scroll: Float = 0f, withPlanets: Boolean = true) {
         if (w != bgW || h != bgH) {
             bgW = w
             bgH = h
@@ -158,7 +158,7 @@ class Starfield(private val sprites: Sprites) {
         val zone = scroll / ZONE_LEN
         if (NEBULAE) nebulae(c, unit, px, t, scroll, zone)
         if (NEBULAE) galaxies(c, unit, px, t, scroll)
-        planets(c, unit, px, t, scroll, density)
+        if (withPlanets) planets(c, unit, px, t, scroll, density)
         stars(c, px, t, scroll, density)
         belt(c, px, t, scroll, density)
         dust(c, px, t, scroll, density)

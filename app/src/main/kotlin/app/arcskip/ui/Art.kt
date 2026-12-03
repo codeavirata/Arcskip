@@ -54,6 +54,7 @@ class Wordmark(ctx: Context) : View(ctx) {
         p.color = Color.argb(46, 92, 225, 255)
         c.drawText(word, x, y, p)
         p.style = Paint.Style.FILL
+        p.color = Color.WHITE
         p.shader = LinearGradient(0f, top, 0f, bottom, intArrayOf(Color.WHITE, Color.rgb(191, 243, 255), Color.rgb(92, 214, 245)), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
         c.drawText(word, x, y, p)
         p.shader = null

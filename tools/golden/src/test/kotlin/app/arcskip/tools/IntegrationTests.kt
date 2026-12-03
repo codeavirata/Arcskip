@@ -119,7 +119,7 @@ object IntegrationTests {
             h.eq(status(copy(r, sim = "s0")), shape, "unknown sim version")
             h.eq(status(copy(r, v = 2)), shape, "unknown format")
             h.eq(status(copy(r, mode = "DUEL")), shape, "duel runs are never uploaded")
-            h.eq(status(copy(r, endTick = 72_001)), shape, "above the run cap")
+            h.eq(status(copy(r, endTick = 324_001)), shape, "above the run cap")
             h.eq(status(copy(r, endTick = 0)), shape, "zero length")
             h.eq(status(copy(r, endWhy = "XYZ")), shape, "bad reason")
             val dup = r.taps.copyOf(); dup[1] = dup[0]
