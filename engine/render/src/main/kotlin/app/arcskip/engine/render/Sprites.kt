@@ -43,6 +43,18 @@ class Sprites {
         c.restore()
     }
 
+    /** A soft light stretched into an ellipse with radii [rx] and [ry], turned by [deg] degrees: clouds, galaxy cores. */
+    fun glowEllipse(c: Canvas, kind: Int, x: Float, y: Float, rx: Float, ry: Float, deg: Float, alpha: Float) {
+        val p = glows[kind]
+        p.alpha = (255f * alpha).toInt().coerceIn(0, 255)
+        c.save()
+        c.translate(x, y)
+        c.rotate(deg)
+        c.scale(rx, ry)
+        c.drawCircle(0f, 0f, 1f, p)
+        c.restore()
+    }
+
     /** A lit ball in palette [body] ([BODY_HOST] and up), light from the top left. */
     fun sphere(c: Canvas, body: Int, x: Float, y: Float, r: Float, alpha: Float) {
         val p = bodies[body]

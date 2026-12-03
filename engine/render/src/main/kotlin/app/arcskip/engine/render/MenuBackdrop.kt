@@ -16,7 +16,7 @@ class MenuBackdrop(private val stars: Starfield, private val sprites: Sprites) {
     fun draw(c: Canvas, plan: LayoutPlan, nowNs: Long) {
         val w = plan.windowW
         val h = plan.windowH
-        stars.draw(c, w, h, nowNs, 0, plan.density)
+        stars.draw(c, w, h, nowNs, 0, plan.density, (nowNs / 1_000_000L) * 0.045f)
         val t = (nowNs / 1_000_000L) * 0.001f
         val wf = w.toFloat()
         val hf = h.toFloat()

@@ -21,7 +21,7 @@ for f in "$src"/*.png; do
   elif command -v magick > /dev/null 2>&1; then magick "$f" -resize '900x900>' -quality 82 "$dest/$b.jpg"
   else cp "$f" "$dest/$b.png"; fi
 done
-cp "$src"/verdict.txt "$src"/info.txt "$dest/" 2>/dev/null || true
+cp "$src"/verdict.txt "$src"/info.txt "$src"/steps.txt "$dest/" 2>/dev/null || true
 [ -f "$src/crash.txt" ] && cp "$src/crash.txt" "$dest/"
 [ -f "$src/logcat.txt" ] && grep -E "ArcSkip|Arcskip|AndroidRuntime|System.err|DEBUG|OpenGL|Choreographer|skipped" "$src/logcat.txt" | head -300 > "$dest/logcat-filtered.txt" || true
 git -C "$work" add -A

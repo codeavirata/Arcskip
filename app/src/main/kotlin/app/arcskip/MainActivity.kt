@@ -1,9 +1,12 @@
 package app.arcskip
 
 import android.app.Activity
+import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.view.KeyEvent
 import android.view.ViewGroup
@@ -17,6 +20,10 @@ import app.arcskip.adaptive.posture.WindowSetup
 import app.arcskip.engine.render.GameSurfaceView
 import app.arcskip.engine.render.RunListener
 import app.arcskip.engine.render.UiStateListener
+import app.arcskip.ui.AdPreview
+import app.arcskip.ui.BoardPage
+import app.arcskip.ui.BoardScope
+import app.arcskip.ui.ShopState
 import app.arcskip.ui.Ui
 import app.arcskip.ui.UiLayer
 import app.arcskip.ui.UiStore
@@ -50,7 +57,12 @@ class MainActivity : Activity() {
         root.addView(game, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         ui = UiLayer(this, uiHost, store)
         root.addView(ui, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        game.uiListener = UiStateListener { state, score, streak, outcome, score2, duel -> ui.onGameState(state, score, streak, outcome, score2, duel) }
+        game.reviveOffer = { score, end, revives -> services.shouldOfferRevive(score, end, revives) }
+        // The banner decision comes first, so the screen that is built next already knows whether it must leave room for it.
+        game.uiListener = UiStateListener { state, score, streak, outcome, score2, duel ->
+            services.onUiState(state)
+            ui.onGameState(state, score, streak, outcome, score2, duel)
+        }
         setContentView(root)
         services.onActivityCreated(this, root)
         game.requestFocus()
@@ -121,17 +133,60 @@ class MainActivity : Activity() {
     /** Which side the player holds the device with; set on the settings screen. */
     private fun readHand(): Hand = if (store.leftHand) Hand.LEFT else Hand.RIGHT
 
+    private val uiHandler = Handler(Looper.getMainLooper())
+
     /** What the menu, pause and game-over screens can ask of the game and the app. */
     private val uiHost = object : UiLayer.Host {
-        override fun play() = game.play()
-        override fun duel() = game.duel()
+        override fun play() { services.ads.onRunStarted(); game.play() }
+        override fun duel() { services.ads.onRunStarted(); game.duel() }
         override fun resume() = game.resume()
-        override fun restart() = game.restart()
+        override fun restart() { services.ads.onRunStarted(); game.restart() }
         override fun toMenu() = game.toMenu()
-        override fun leaderboard() = services.showLeaderboard(this@MainActivity)
         override fun setHand(left: Boolean) { observer.hand = if (left) Hand.LEFT else Hand.RIGHT }
         override val duelAvailable: Boolean get() = game.duelAvailable
-        override val leaderboardAvailable: Boolean get() = services.leaderboardAvailable
+
+        override var playerName: String
+            get() = store.playerName
+            set(v) { store.playerName = v }
+        override fun loadBoard(scope: BoardScope, done: (BoardPage) -> Unit) = services.loadBoard(scope, done)
+        override val playGamesAvailable: Boolean get() = services.leaderboardAvailable
+        override fun openPlayGames() = services.showLeaderboard(this@MainActivity)
+
+        override fun shopState(): ShopState = services.shopState()
+        override fun buy(removeAds: Boolean, done: (String) -> Unit) = services.buy(this@MainActivity, removeAds, done)
+        override fun restorePurchases(done: (String) -> Unit) = services.restore(done)
+        override val adPreviewAvailable: Boolean get() = services.testMode
+        override fun previewAd(kind: AdPreview) = services.previewAd(kind)
+        override val bannerSpace: Boolean get() = services.bannerShown
+
+        override fun reviveAvailable(score: Int, previousBest: Int): Boolean {
+            val held = game.reviveHeld
+            val offer = services.reviveOnOffer(held, score, previousBest)
+            // The game held the run open for an offer that cannot be made after all (no ad left, or the policy changed): let it end normally.
+            if (held && !offer) game.declineRevive()
+            return offer
+        }
+
+        override fun watchAdToContinue(done: (Boolean) -> Unit) {
+            services.watchToContinue { granted ->
+                if (granted) game.revive() else if (!services.ads.reviveFlowOpen) game.declineRevive()
+                done(granted)
+            }
+        }
+
+        override fun leaveGameOver(retry: Boolean) {
+            val wasHeld = game.reviveHeld
+            if (wasHeld) game.declineRevive()
+            services.ads.declineRevive()
+            // A held run is recorded a moment after the decline; the ad pacing must see that run before it decides about an interstitial.
+            if (wasHeld) uiHandler.postDelayed({ services.gameOverExit(retry) }, 250) else services.gameOverExit(retry)
+        }
+
+        override fun share(score: Int) {
+            val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_TEXT, "I scored $score in ArcSkip, the one-tap orb game. Can you beat it?")
+            startActivity(Intent.createChooser(send, "Share your score"))
+        }
     }
 
     /** KeyCodes copies Android's key codes as plain ints so they can be tested on a JVM; this checks the copies. */

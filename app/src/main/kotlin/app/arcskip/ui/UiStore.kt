@@ -31,4 +31,33 @@ class UiStore(ctx: Context) {
     var seenHowTo: Boolean
         get() = p.getBoolean("seen_howto", false)
         set(v) { p.edit().putBoolean("seen_howto", v).apply() }
+
+    /** A random id that tells this device's scores apart on the public leaderboard. Made once; it holds no personal data. */
+    val playerId: String
+        get() {
+            val have = p.getString("player_id", null)
+            if (have != null && have.length >= 16) return have
+            val fresh = java.util.UUID.randomUUID().toString().replace("-", "")
+            p.edit().putString("player_id", fresh).apply()
+            return fresh
+        }
+
+    /** The name shown beside the score on the leaderboard. Starts as "Pilot-1A2B" and can be changed on the Ranks screen. */
+    var playerName: String
+        get() = p.getString("player_name", null) ?: ("Pilot-" + playerId.take(4).uppercase())
+        set(v) { p.edit().putString("player_name", v.trim().take(16)).apply() }
+
+    /** Best score not yet accepted by the leaderboard server, as the request body; sent again on the next chance. */
+    var pendingBoardBody: String?
+        get() = p.getString("board_pending", null)
+        set(v) { if (v == null) p.edit().remove("board_pending").apply() else p.edit().putString("board_pending", v).apply() }
+
+    /** Test builds only: purchases made with the simulated shop. */
+    var testRemoveAds: Boolean
+        get() = p.getBoolean("test_remove_ads", false)
+        set(v) { p.edit().putBoolean("test_remove_ads", v).apply() }
+
+    var testFounders: Boolean
+        get() = p.getBoolean("test_founders", false)
+        set(v) { p.edit().putBoolean("test_founders", v).apply() }
 }

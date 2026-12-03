@@ -28,7 +28,7 @@ import app.arcskip.sim.Sim
 import java.security.SecureRandom
 
 /** A finished solo run as plain data, so the code that uploads it never sees the sim. [replayJson] is the canonical replay exactly as it will be hashed and sent. */
-class FinishedRun(val mode: String, val seedId: String, val score: Int, val streak: Int, val ticks: Int, val replayJson: String)
+class FinishedRun(val mode: String, val seedId: String, val score: Int, val streak: Int, val ticks: Int, val replayJson: String, val sim: String = "")
 
 fun interface RunListener { fun onRunFinished(run: FinishedRun) }
 
@@ -121,6 +121,25 @@ class GameSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.Ca
         host.toggleMode()
         host.start()
     }
+
+    /**
+     * Decides on the game thread, at each solo death, whether the run is held open for a revive offer: called with the score, the end
+     * code (AST, DRIFT, COLL, CAP) and how many revives this run has had. Plain values only, so the app's policy never sees the sim.
+     */
+    @Volatile var reviveOffer: ((Int, String, Int) -> Boolean)? = null
+        set(v) {
+            field = v
+            host.reviveOffer = if (v == null) null else { solo -> v(solo.sim.score, Sim.whyName(solo.sim.endWhy), solo.sim.reviveCount) }
+        }
+
+    /** True while a death is waiting for the revive offer to be answered. */
+    val reviveHeld: Boolean get() = host.reviveHeld
+
+    /** The rewarded ad was watched: the orb comes back at its last planet. */
+    fun revive() = host.revive()
+
+    /** The offer was declined or timed out: the run is recorded as it ended. */
+    fun declineRevive() = host.declineRevive()
 
     /** Pause card Resume: the same toggle the pause button uses (it counts down 3 seconds first). */
     fun resume() = host.pause()
@@ -220,7 +239,7 @@ class GameSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.Ca
                 return
             }
             val session = host.session
-            stars.draw(canvas, p.windowW, p.windowH, now, p.corridors[0].transform.rotation, p.density)
+            stars.draw(canvas, p.windowW, p.windowH, now, p.corridors[0].transform.rotation, p.density, world.scroll(0))
             for (i in 0 until p.corridors.size) {
                 world.draw(canvas, p.corridors[i], i, session.snapshot(if (i < session.playerCount) i else 0), host.runner.alpha, now)
             }
@@ -247,7 +266,7 @@ class GameSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.Ca
         val r = ReplayData.fromSim(solo.sim, solo.seedId)
         val json = ReplayCodec.encode(r)
         Log.i(TAG, "run ended: score=${solo.sim.score} ticks=${solo.sim.tick} why=${Sim.whyName(solo.sim.endWhy)} bytes=${json.length}")
-        runListener?.onRunFinished(FinishedRun(r.mode, r.seedId, r.endScore, r.endStreak, r.endTick, json))
+        runListener?.onRunFinished(FinishedRun(r.mode, r.seedId, r.endScore, r.endStreak, r.endTick, json, r.sim))
     }
 
     private companion object {

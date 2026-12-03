@@ -667,6 +667,7 @@ class Sim {
     }
 
     private fun award(base: Int) {
+        if (base <= 0) return
         val pts = if (fever) base * 2 else base
         score += pts
         emit(EV_SCORE, pts, score)

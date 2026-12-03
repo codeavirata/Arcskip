@@ -73,6 +73,45 @@ class WorldRenderer(private val sprites: Sprites) {
     private val rippleY = FloatArray(2)
     private val rippleR = FloatArray(2)
 
+    // ---- camera -------------------------------------------------------------------------------------------------------------
+    // The sim re-bases every y so the host planet sits at one fixed height. Drawn raw that is a one-frame jump of the whole
+    // world, so on each lock the picture is shifted back by the same amount and a critically damped spring pulls it to rest.
+    private val camY = FloatArray(2)
+    private val camV = FloatArray(2)
+    private val travelSum = FloatArray(2)
+    private var curCi = 0
+
+    private class Memo {
+        var pn = 0
+        val pIdx = IntArray(Sim.PCAP)
+        val pX = FloatArray(Sim.PCAP)
+        val pY = FloatArray(Sim.PCAP)
+        val pCore = FloatArray(Sim.PCAP)
+        val pRing = FloatArray(Sim.PCAP)
+        val pRev = IntArray(Sim.PCAP)
+        val pHost = BooleanArray(Sim.PCAP)
+        var hn = 0
+        val hKind = IntArray(Sim.HCAP)
+        val hX = FloatArray(Sim.HCAP)
+        val hY = FloatArray(Sim.HCAP)
+        val hR = FloatArray(Sim.HCAP)
+    }
+    private val memo = Array(2) { Memo() }
+
+    // planets and hazards that were retired by the last lock(s), kept on screen while they slide away and fade
+    private val gKind = Array(2) { IntArray(GHOSTS) } // 0 planet, 1 host planet, 2 hazard
+    private val gX = Array(2) { FloatArray(GHOSTS) }
+    private val gY = Array(2) { FloatArray(GHOSTS) }
+    private val gR = Array(2) { FloatArray(GHOSTS) }
+    private val gRing = Array(2) { FloatArray(GHOSTS) }
+    private val gPal = Array(2) { IntArray(GHOSTS) }
+    private val gDir = Array(2) { FloatArray(GHOSTS) }
+    private val gAt = Array(2) { LongArray(GHOSTS) }
+    private val gN = IntArray(2)
+
+    /** How far the world has scrolled, in logical units, for the parallax background. Continuous across locks. */
+    fun scroll(ci: Int = 0): Float = travelSum[ci] + camY[ci]
+
     // particles (logical units)
     private val px = FloatArray(PARTS)
     private val py = FloatArray(PARTS)
@@ -103,12 +142,17 @@ class WorldRenderer(private val sprites: Sprites) {
         matrix.setValues(m9)
         c.concat(matrix)
         drawPanel(c)
+        curCi = ci
         watch(ci, s, a, nowNs)
+        stepCamera(ci)
+        c.translate(0f, camY[ci])
         drawWells(c, s, a)
+        drawGhosts(c, ci, nowNs)
         drawPlanets(c, s, a)
         drawHazards(c, s, a)
         drawOrb(c, ci, s, a, nowNs)
         drawEffects(c, ci, nowNs)
+        remember(ci, s, a)
         c.restore()
     }
 
@@ -116,6 +160,9 @@ class WorldRenderer(private val sprites: Sprites) {
     private fun drawPanel(c: Canvas) {
         c.drawRect(0f, 0f, Logical.W.toFloat(), Logical.H.toFloat(), panel)
     }
+
+    /** Window fade for a point in world (pre-camera) logical coordinates: what matters is where it lands on screen. */
+    private fun fd(x: Float, y: Float): Float = t.fade(x, y + camY[curCi])
 
     private fun lx(fx: Int): Float = fx * INV
     private fun ly(fy: Int): Float = HOST_Y - fy * INV
@@ -139,7 +186,7 @@ class WorldRenderer(private val sprites: Sprites) {
             if (s.hKind[i] != Sim.H_WELL) continue
             val x = lx(lerp(s.hPrevX[i], s.hX[i], a))
             val y = ly(lerp(s.hPrevY[i], s.hY[i], a))
-            val f = t.fade(x, y)
+            val f = fd(x, y)
             if (f <= 0f) continue
             val rad = r(s.hR[i])
             c.save()
@@ -169,7 +216,7 @@ class WorldRenderer(private val sprites: Sprites) {
             if (idx < s.hostIdx) continue
             val x = lx(lerp(s.pPrevX[i], s.pX[i], a))
             val y = ly(lerp(s.pPrevY[i], s.pY[i], a))
-            val f = t.fade(x, y)
+            val f = fd(x, y)
             if (f <= 0f) continue
             val isHost = idx == s.hostIdx
             val core = r(s.pCore[i])
@@ -260,7 +307,7 @@ class WorldRenderer(private val sprites: Sprites) {
             val py0 = lerp(s.hPrevY[i], s.hY[i], a)
             val x = lx(px0)
             val y = ly(py0)
-            val f = t.fade(x, y)
+            val f = fd(x, y)
             if (f <= 0f) continue
             val rad = r(s.hR[i])
             if (k == Sim.H_COMET) {
@@ -310,7 +357,7 @@ class WorldRenderer(private val sprites: Sprites) {
         val y = ly(lerp(s.prevOrbY, s.orbY, a))
         lastOrbX[ci] = x
         lastOrbY[ci] = y
-        val f = t.fade(x, y)
+        val f = fd(x, y)
         if (f <= 0f) return
         val rad = ORB_DRAW_R
         val fever = s.fever
@@ -360,9 +407,16 @@ class WorldRenderer(private val sprites: Sprites) {
             trailN[ci] = 0
             lastHost[ci] = -1
             lastState[ci] = -1
+            camY[ci] = 0f
+            camV[ci] = 0f
+            travelSum[ci] = 0f
+            gN[ci] = 0
+            memo[ci].pn = 0
+            memo[ci].hn = 0
         }
         lastTick[ci] = s.tick
         if (lastHost[ci] != -1 && s.hostIdx > lastHost[ci]) {
+            panTo(ci, s, a, nowNs)
             for (i in 0 until s.planetCount) {
                 if (s.pIdx[i] == s.hostIdx) {
                     rippleX[ci] = lx(s.pX[i])
@@ -379,6 +433,134 @@ class WorldRenderer(private val sprites: Sprites) {
             burst(ci, lastOrbX[ci], lastOrbY[ci], 18, 220f, Sprites.PINK)
         }
         lastState[ci] = s.state
+    }
+
+    /**
+     * The sim has just re-based its y axis onto a new host. Find how far the host moved on screen, shift everything that
+     * lives in world coordinates by that much, and offset the camera by the opposite amount so nothing visibly moves yet.
+     */
+    private fun panTo(ci: Int, s: SimSnapshot, a: Float, nowNs: Long) {
+        val m = memo[ci]
+        var oldY = Float.NaN
+        for (k in 0 until m.pn) if (m.pIdx[k] == s.hostIdx) oldY = m.pY[k]
+        if (oldY.isNaN()) return
+        val shift = HOST_Y - oldY
+        if (shift > -1f && shift < 1f) return
+        camY[ci] -= shift
+        travelSum[ci] += shift
+        // what already exists lives in the old frame
+        for (i in 0 until PARTS) if (life[i] > 0f && partCi[i] == ci) py[i] += shift
+        for (k in 0 until trailN[ci]) trailY[ci][k] += shift
+        lastOrbY[ci] += shift
+        rippleY[ci] += shift
+        for (k in 0 until gN[ci]) gY[ci][k] += shift
+        // retire: keep the planets and hazards that vanish with this lock as fading ghosts
+        for (k in 0 until m.pn) {
+            if (m.pIdx[k] >= s.hostIdx) continue
+            addGhost(ci, if (m.pHost[k]) 1 else 0, m.pX[k], m.pY[k] + shift, m.pCore[k], m.pRing[k], ((m.pIdx[k] % Sprites.BODY_COUNT) + Sprites.BODY_COUNT) % Sprites.BODY_COUNT, if (m.pRev[k] > 0) -1f else 1f, nowNs)
+        }
+        for (k in 0 until m.hn) {
+            val hy = m.hY[k] + shift
+            var alive = false
+            for (i in 0 until s.hazardCount) {
+                if (s.hKind[i] != m.hKind[k]) continue
+                val dx = lx(lerp(s.hPrevX[i], s.hX[i], a)) - m.hX[k]
+                val dy = ly(lerp(s.hPrevY[i], s.hY[i], a)) - hy
+                if (dx * dx + dy * dy < 3600f) { alive = true; break }
+            }
+            if (!alive) addGhost(ci, 2, m.hX[k], hy, m.hR[k], 0f, m.hKind[k], 1f, nowNs)
+        }
+    }
+
+    private fun addGhost(ci: Int, kind: Int, x: Float, y: Float, rad: Float, ring: Float, pal: Int, dir: Float, nowNs: Long) {
+        val n = gN[ci]
+        val i = if (n < GHOSTS) { gN[ci] = n + 1; n } else 0
+        gKind[ci][i] = kind; gX[ci][i] = x; gY[ci][i] = y; gR[ci][i] = rad; gRing[ci][i] = ring; gPal[ci][i] = pal; gDir[ci][i] = dir; gAt[ci][i] = nowNs
+    }
+
+    private fun stepCamera(ci: Int) {
+        val d = dt
+        val acc = -SPRING * SPRING * camY[ci] - 2f * SPRING * camV[ci]
+        camV[ci] += acc * d
+        camY[ci] += camV[ci] * d
+        if (camY[ci] > -0.05f && camY[ci] < 0.05f && camV[ci] > -0.5f && camV[ci] < 0.5f) {
+            camY[ci] = 0f
+            camV[ci] = 0f
+        }
+    }
+
+    /** Remember where everything was drawn, so the next lock can tell how far the world was re-based. */
+    private fun remember(ci: Int, s: SimSnapshot, a: Float) {
+        val m = memo[ci]
+        var n = 0
+        for (i in 0 until s.planetCount) {
+            val idx = s.pIdx[i]
+            if (idx < s.hostIdx || n >= Sim.PCAP) continue
+            val host = idx == s.hostIdx
+            m.pIdx[n] = idx
+            m.pX[n] = lx(lerp(s.pPrevX[i], s.pX[i], a))
+            m.pY[n] = ly(lerp(s.pPrevY[i], s.pY[i], a))
+            m.pCore[n] = r(s.pCore[i])
+            m.pRing[n] = if (host) r(s.ringR) else r(s.pRg[i])
+            m.pRev[n] = s.pRev[i]
+            m.pHost[n] = host
+            n++
+        }
+        m.pn = n
+        var h = 0
+        for (i in 0 until s.hazardCount) {
+            if (h >= Sim.HCAP) break
+            m.hKind[h] = s.hKind[i]
+            m.hX[h] = lx(lerp(s.hPrevX[i], s.hX[i], a))
+            m.hY[h] = ly(lerp(s.hPrevY[i], s.hY[i], a))
+            m.hR[h] = r(s.hR[i])
+            h++
+        }
+        m.hn = h
+    }
+
+    private fun drawGhosts(c: Canvas, ci: Int, nowNs: Long) {
+        var k = 0
+        while (k < gN[ci]) {
+            val age = (nowNs - gAt[ci][k]) / 1e9f
+            if (age >= GHOST_S) { // expired: swap with the last
+                val last = gN[ci] - 1
+                gKind[ci][k] = gKind[ci][last]; gX[ci][k] = gX[ci][last]; gY[ci][k] = gY[ci][last]; gR[ci][k] = gR[ci][last]
+                gRing[ci][k] = gRing[ci][last]; gPal[ci][k] = gPal[ci][last]; gDir[ci][k] = gDir[ci][last]; gAt[ci][k] = gAt[ci][last]
+                gN[ci] = last
+                continue
+            }
+            val q = 1f - age / GHOST_S
+            val x = gX[ci][k]
+            val y = gY[ci][k]
+            val f = fd(x, y) * q * q
+            if (f > 0f) {
+                val rad = gR[ci][k]
+                if (gKind[ci][k] == 2) {
+                    val hk = gPal[ci][k]
+                    val tint = if (hk == Sim.H_COMET) Sprites.GOLD else if (hk == Sim.H_WELL) Sprites.VIOLET else Sprites.RED
+                    sprites.glow(c, tint, x, y, rad * 2.2f, 0.4f * f)
+                    fill.color = faded(Color.argb(190, 200, 190, 210), f)
+                    if (hk != Sim.H_WELL) c.drawCircle(x, y, rad * 0.8f, fill)
+                } else {
+                    val host = gKind[ci][k] == 1
+                    val pal = gPal[ci][k]
+                    val glowKind = GLOW_FOR[pal]
+                    sprites.glow(c, if (host) Sprites.WHITE else glowKind, x, y, rad * 2.6f, (if (host) 0.5f else 0.38f) * f)
+                    sprites.sphere(c, if (host) Sprites.BODY_HOST else pal, x, y, rad, f)
+                    val col = GLOW_RGB[glowKind]
+                    stroke.strokeWidth = 3f
+                    stroke.color = faded(Color.argb(150, Color.red(col), Color.green(col), Color.blue(col)), f)
+                    c.drawCircle(x, y, gRing[ci][k], stroke)
+                    fill.color = faded(Color.argb(230, 255, 255, 255), f)
+                    for (j in 0 until PIPS) {
+                        val ang = (j.toFloat() / PIPS) * TWO_PI + gDir[ci][k] * nowS * 0.55f
+                        c.drawCircle(x + Math.cos(ang.toDouble()).toFloat() * gRing[ci][k], y + Math.sin(ang.toDouble()).toFloat() * gRing[ci][k], 3.4f, fill)
+                    }
+                }
+            }
+            k++
+        }
     }
 
     private fun burst(ci: Int, x: Float, y: Float, n: Int, speed: Float, kind: Int) {
@@ -413,7 +595,7 @@ class WorldRenderer(private val sprites: Sprites) {
             vx[i] *= 0.96f
             vy[i] *= 0.96f
             val q = (life[i] / 1f).coerceIn(0f, 1f)
-            sprites.glow(c, kindOf[i], px[i], py[i], 7f + 9f * q, 0.9f * q * t.fade(px[i], py[i]))
+            sprites.glow(c, kindOf[i], px[i], py[i], 7f + 9f * q, 0.9f * q * fd(px[i], py[i]))
         }
     }
 
@@ -444,6 +626,9 @@ class WorldRenderer(private val sprites: Sprites) {
         const val TRAIL = 16
         const val TRAIL_EVERY_NS = 16_000_000L
         const val PARTS = 120
+        const val GHOSTS = Sim.PCAP + Sim.HCAP
+        const val GHOST_S = 0.7f
+        const val SPRING = 8f
         val GLOW_FOR = intArrayOf(Sprites.CYAN, Sprites.VIOLET, Sprites.PINK, Sprites.ORANGE, Sprites.BLUE)
         val GLOW_RGB = intArrayOf(
             Color.rgb(90, 225, 255), Color.rgb(150, 110, 255), Color.rgb(255, 100, 205), Color.rgb(255, 205, 70),

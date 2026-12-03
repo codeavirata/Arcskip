@@ -98,6 +98,26 @@ class GameHost(
         queue.offer(Command.MODE_TOGGLE)
     }
 
+    /**
+     * Asked on the game thread, once per death in a solo run: true holds the run open (it is not recorded yet) so the UI can offer a
+     * revive. The answer must come back through [revive] or [declineRevive]; leaving the screen also settles it.
+     */
+    @Volatile var reviveOffer: ((SoloSession) -> Boolean)? = null
+
+    /** True from the death until the offer is settled. Read by the UI to decide whether the game-over card has a Continue button. */
+    @Volatile var reviveHeld = false
+        private set
+
+    /** The rewarded ad was watched: bring the orb back at its last planet with a shield. */
+    fun revive() {
+        queue.offer(Command.REVIVE)
+    }
+
+    /** No revive: the run is recorded as it ended. */
+    fun declineRevive() {
+        queue.offer(Command.DECLINE_REVIVE)
+    }
+
     /** Start a fresh run: from the menu, as a retry after a death, or as a restart from the pause screen. */
     fun start() {
         queue.offer(Command.START)
@@ -143,7 +163,14 @@ class GameHost(
         if (!menu && gate.simMayRun && !p.tooSmall) {
             runner.onFrame(frameTimeNs)
             session.clearEvents() // no audio or event consumers yet
-            if (!session.inProgress && !recorded) onRunEnded(nowNs)
+            if (!session.inProgress && !recorded && !reviveHeld) {
+                if (session === solo && reviveOffer?.invoke(solo) == true) {
+                    reviveHeld = true
+                    deadSinceNs = nowNs
+                } else {
+                    onRunEnded(nowNs)
+                }
+            }
         }
         session.fillSnapshots()
         backConsumable = !menu && session.inProgress && (gate.phase == ResumeGate.Phase.RUNNING || gate.phase == ResumeGate.Phase.COUNTDOWN)
@@ -179,20 +206,45 @@ class GameHost(
                 Command.TAP_P2 -> onTap(1, nowNs)
                 Command.PAUSE -> onPauseCommand()
                 Command.MODE_TOGGLE -> onModeToggle()
-                Command.START -> onStart()
-                Command.MENU -> onMenu()
+                Command.START -> onStart(nowNs)
+                Command.MENU -> onMenu(nowNs)
+                Command.REVIVE -> onRevive(nowNs)
+                Command.DECLINE_REVIVE -> settleHold(nowNs)
             }
         }
     }
 
-    private fun onStart() {
+    /** A held run (revive offer open) ends here, as recorded: the player moved on without taking the offer. */
+    private fun settleHold(nowNs: Long) {
+        if (!reviveHeld) return
+        reviveHeld = false
+        if (!recorded) onRunEnded(nowNs)
+    }
+
+    private fun onRevive(nowNs: Long) {
+        if (!reviveHeld) return
+        reviveHeld = false
+        if (session === solo && solo.sim.revive()) {
+            solo.latch.clear()
+            recorded = false
+            deadSinceNs = 0L
+            gate.reset()
+            runner.restart()
+        } else if (!recorded) {
+            onRunEnded(nowNs)
+        }
+    }
+
+    private fun onStart(nowNs: Long) {
         if (plan == null) return
+        settleHold(nowNs)
         menu = false
         inMenu = false
         startRun()
     }
 
-    private fun onMenu() {
+    private fun onMenu(nowNs: Long) {
+        settleHold(nowNs)
         menu = true
         inMenu = true
         gate.reset()
@@ -255,6 +307,10 @@ class GameHost(
     }
 
     private fun startRun() {
+        if (reviveHeld) { // a run is replaced while its revive offer is open: it still counts as it ended
+            reviveHeld = false
+            if (!recorded) onRunEnded(deadSinceNs)
+        }
         val id = Seeds.freeId(newSeedMaterial() and ((1L shl 60) - 1))
         val seed = Seeds.free(id) ?: error("generated seed id must resolve")
         session.newRun(id, seed)

@@ -9,7 +9,7 @@ import app.arcskip.sim.fx.perTickFx
  * Changing anything here (or any table or sim source) requires a new SIM_VERSION.
  */
 object Tuning {
-    const val SIM_VERSION = "s1"
+    const val SIM_VERSION = "s2"
     const val HZ = 120
     const val TICK_NS = 8_333_333L
     const val RUN_CAP_TICKS = 72_000
@@ -79,12 +79,12 @@ object Tuning {
     const val SLOWMO_HOLD = 36
     const val SLOWMO_TOTAL = SLOWMO_EASE + SLOWMO_HOLD + SLOWMO_EASE
 
-    // ---- scoring ---------------------------------------------------------------------------------------------
+    // ---- scoring (s2: points are earned only by locking into a planet; the skill moves below still fire effects) ----
     const val PTS_STANDARD = 1
     const val PTS_SKIP = 3
-    const val PTS_SWEET = 2
-    const val PTS_NEAR = 2
-    const val PTS_COMET = 2
+    const val PTS_SWEET = 0
+    const val PTS_NEAR = 0
+    const val PTS_COMET = 0
     const val FEVER_STREAK = 5
 
     // ---- salts for counter-based generation -----------------------------------------------------------------

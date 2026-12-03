@@ -377,6 +377,53 @@ object BoardsTests {
             h.eq(store.all().map { it.runId }.toSet().size, store.all().size, "ids are unique")
             h.check(app.arcskip.wire.RunIds.isValid(RunRecorder(worker, InMemoryUploadStatsStore()).let { r -> r.onRunFinished("DAILY", 1, 0, PAYLOAD, 5L)!! }), "the default id generator makes valid ids")
         }
+        h.test("public board client: reads a board and the player's own line, sends a score body, and sorts failures into rejected, retry and offline") {
+            val posted = ArrayList<String>()
+            var scoreCode = 200
+            var queries = ArrayList<String>()
+            val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+            server.createContext("/api/leaderboard") { x ->
+                queries.add(x.requestURI.rawQuery ?: "")
+                val body = "{\"entries\":[{\"rank\":1,\"name\":\"Nova\",\"score\":120},{\"rank\":2,\"name\":\"Kite\",\"score\":98}],\"me\":{\"rank\":57,\"name\":\"Me\",\"score\":12},\"total\":812}".toByteArray()
+                x.sendResponseHeaders(200, body.size.toLong()); x.responseBody.use { it.write(body) }
+            }
+            server.createContext("/api/score") { x ->
+                posted.add(x.requestBody.readBytes().toString(Charsets.UTF_8))
+                val body = "{\"ok\":true}".toByteArray()
+                x.sendResponseHeaders(scoreCode, body.size.toLong()); x.responseBody.use { it.write(body) }
+            }
+            server.start()
+            try {
+                val c = PublicBoardClient("http://127.0.0.1:" + server.address.port, allowCleartext = true)
+                val r = c.top("week", "p 1", 10)
+                h.check(r is BoardFetch.Ok, "a board came back")
+                val b = (r as BoardFetch.Ok).board
+                h.eq(b.rows.size, 2, "two rows")
+                h.eq(b.rows[0].name, "Nova", "first row")
+                h.eq(b.rows[0].score, 120, "its score")
+                h.eq(b.me?.rank, 57, "my line")
+                h.eq(b.total, 812, "total pilots")
+                h.check(queries[0].contains("scope=week") && queries[0].contains("limit=10") && queries[0].contains("player=p+1"), "the query is encoded")
+                val body = PublicBoardClient.scoreBody("p1", "Nova \"X\"", 12, 3, 4000, "s2", "Gabc", 5, "{\"v\":1}")
+                h.eq(c.submit(body), SubmitResult.ACCEPTED, "accepted")
+                h.eq(Json.parseObject(posted[0]).root["name"], "Nova \"X\"", "the body is valid JSON and quotes survive")
+                h.eq(Json.parseObject(posted[0]).root["replay"], "{\"v\":1}", "the replay travels as a string")
+                scoreCode = 400
+                h.eq(c.submit(body), SubmitResult.REJECTED, "a 400 is final")
+                scoreCode = 503
+                h.eq(c.submit(body), SubmitResult.RETRY, "a 503 is tried again later")
+                scoreCode = 429
+                h.eq(c.submit(body), SubmitResult.RETRY, "so is a 429")
+            } finally {
+                server.stop(0)
+            }
+            val dead = PublicBoardClient("http://127.0.0.1:1", allowCleartext = true, connectMs = 500, readMs = 500)
+            h.check(dead.top("all", "p1") is BoardFetch.Failed, "an unreachable server is a failure, not a crash")
+            h.eq(dead.submit("{}"), SubmitResult.RETRY, "and a submit is retried later")
+            h.check(try { PublicBoardClient("http://example.com"); false } catch (e: IllegalArgumentException) { true }, "cleartext is refused by default")
+            h.check(try { BoardFetch.Ok(PublicBoardClient.parse("{\"entries\":3}")); false } catch (e: IllegalArgumentException) { true }, "a malformed board is rejected")
+        }
+
     }
 
     fun run(): Int = h.run()

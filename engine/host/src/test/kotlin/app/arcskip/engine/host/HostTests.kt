@@ -408,6 +408,55 @@ object HostTests {
             h.eq(r.host.outcomeCode(), 0, "banner cleared")
         }
 
+        h.test("revive offer: the run is held open at death, continues after a revive, and is recorded once when it ends for good") {
+            val r = Rig(phone)
+            r.host.reviveOffer = { it.sim.reviveCount == 0 }
+            val n = r.until(40000) { !r.host.session.inProgress }
+            h.check(n < 40000, "the run ends")
+            h.check(r.host.reviveHeld, "held open for the offer")
+            r.frames(30)
+            h.eq(r.rec.soloEnded, 0, "not recorded while the offer is open")
+            r.host.revive()
+            r.frame()
+            h.check(r.host.session.inProgress && !r.host.reviveHeld, "the orb is back and the offer is settled")
+            h.eq(r.host.solo.sim.reviveCount, 1, "one revive on the sim")
+            val m = r.until(40000) { !r.host.session.inProgress }
+            h.check(m < 40000, "the revived run ends again")
+            r.frames(5)
+            h.check(!r.host.reviveHeld, "a second offer is not made")
+            h.eq(r.rec.soloEnded, 1, "recorded once")
+        }
+
+        h.test("revive offer: declining records the run, and a held run is also recorded when the player leaves or restarts") {
+            val a = Rig(phone, menu = false)
+            a.host.reviveOffer = { true }
+            a.until(40000) { !a.host.session.inProgress }
+            h.check(a.host.reviveHeld, "held")
+            a.host.declineRevive()
+            a.frame()
+            h.check(!a.host.reviveHeld, "settled")
+            h.eq(a.rec.soloEnded, 1, "recorded on decline")
+            a.host.revive()
+            a.frame()
+            h.check(!a.host.session.inProgress, "a late revive does nothing")
+
+            val b = Rig(phone)
+            b.host.reviveOffer = { true }
+            b.until(40000) { !b.host.session.inProgress }
+            b.host.toMenu()
+            b.frame()
+            h.eq(b.rec.soloEnded, 1, "leaving to the menu records the run")
+            h.check(!b.host.reviveHeld, "and clears the hold")
+
+            val c = Rig(phone)
+            c.host.reviveOffer = { true }
+            c.until(40000) { !c.host.session.inProgress }
+            c.host.start()
+            c.frame()
+            h.eq(c.rec.soloEnded, 1, "restarting records the run")
+            h.check(c.host.session.inProgress, "and a new run is live")
+        }
+
         h.test("zero allocation: the whole game-thread frame (commands, gate, ticks, snapshots) allocates nothing") {
             val mx = java.lang.management.ManagementFactory.getThreadMXBean() as com.sun.management.ThreadMXBean
             val id = Thread.currentThread().threadId()

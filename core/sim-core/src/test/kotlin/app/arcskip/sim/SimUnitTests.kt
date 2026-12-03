@@ -229,7 +229,7 @@ object SimUnitTests {
             val before = s.score
             s.step(true)
             h.eq(s.state, Sim.FLYING, "released")
-            h.eq(s.score - before, 2, "sweet spot points")
+            h.eq(s.score - before, 0, "sweet spot points (s2: effect only, no points)")
             h.eq(s.shield, 1, "shield granted")
             h.near(isqrt(speedSq(s)), Tuning.SWEET_LAUNCH_TICK.toLong(), 30L, "x1.25 launch speed")
             h.check(hasEvent(s, Sim.EV_RELEASE), "release event")
@@ -477,7 +477,7 @@ object SimUnitTests {
                 n++
             }
             h.eq(events, 1, "exactly one near-miss event")
-            h.eq(s.score, 2, "+2 points")
+            h.eq(s.score, 0, "near-miss awards no points in s2")
             h.eq(s.hState[a], 2, "object marked used")
             h.eq(s.state, Sim.FLYING, "still alive")
         }
@@ -499,7 +499,7 @@ object SimUnitTests {
             fly(s, s.pX[slot] + rg + fx(10), s.pY[slot] - fx(200), 0, Tuning.LAUNCH_TICK)
             for (i in 0 until 90) s.step(false)
             h.eq(s.hostIdx, 0, "not captured")
-            h.eq(s.score, 2, "ring near-miss +2")
+            h.eq(s.score, 0, "ring near-miss awards no points in s2")
         }
 
         h.test("flight: drift limits and the 4 second flight cap end the run") {
@@ -552,7 +552,7 @@ object SimUnitTests {
             fly(s, s.hX[c], s.hY[c], 0, 0)
             s.step(false)
             h.eq(s.state, Sim.RIDING, "riding")
-            h.eq(s.score, 2, "comet ride +2")
+            h.eq(s.score, 0, "comet ride awards no points in s2")
             h.eq(s.hState[c], 2, "comet used")
             val x0 = s.orbX
             s.step(false)

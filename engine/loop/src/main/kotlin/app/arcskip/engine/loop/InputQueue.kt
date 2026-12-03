@@ -15,6 +15,12 @@ object Command {
 
     /** Abandon the run, if any, and go back to the menu. */
     const val MENU = 5
+
+    /** The player took the revive offer (the ad was watched): continue the held run. */
+    const val REVIVE = 6
+
+    /** The player declined or ran out of time on the revive offer: record the run as it ended. */
+    const val DECLINE_REVIVE = 7
 }
 
 /**
