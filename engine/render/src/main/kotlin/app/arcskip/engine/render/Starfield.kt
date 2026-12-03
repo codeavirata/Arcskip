@@ -7,9 +7,8 @@ import android.graphics.Paint
 import android.graphics.Shader
 
 /**
- * The space behind the game: pure black, a realistic star field (hundreds of faint stars, a denser faint band like the Milky Way seen from
- * a dark site, mid stars in real spectral colours that twinkle, a few bright stars with a halo and diffraction spikes), big dark planets
- * with a thin rim light, a slow asteroid belt, small moons near the screen edges and warp dust that stretches
+ * The space behind the game: a vertical gradient, drifting nebula clouds that change colour as you travel, two spiral galaxies, big dim
+ * planets (some ringed), a three-layer star field, a slow asteroid belt, small moons near the screen edges and warp dust that stretches
  * into streaks while the camera is travelling. Every layer scrolls at its own speed from one number, the world's scroll distance, so the
  * background parallaxes against the planets in front and the whole thing reads as flying through space instead of a flat picture.
  *
@@ -25,23 +24,11 @@ class Starfield(private val sprites: Sprites) {
     private var bgW = -1
     private var bgH = -1
 
-    // stars: tiny (batched points), the faint band (batched points), mid (twinkling discs) and bright (halo and spikes)
-    private val tFrac = FloatArray(TINY)
-    private val tCross = FloatArray(TINY)
-    private val bandFrac = FloatArray(BAND)
-    private val bandCross = FloatArray(BAND)
-    private val mFrac = FloatArray(MID)
-    private val mCross = FloatArray(MID)
-    private val mMag = FloatArray(MID)
-    private val mTint = IntArray(MID)
-    private val mPhase = FloatArray(MID)
-    private val mFreq = FloatArray(MID)
-    private val kFrac = FloatArray(BRIGHT)
-    private val kCross = FloatArray(BRIGHT)
-    private val kTint = IntArray(BRIGHT)
-    private val kPhase = FloatArray(BRIGHT)
-    private val pts = FloatArray(2 * maxOf(TINY, BAND))
-    private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+    // stars
+    private val sFrac = FloatArray(STARS)
+    private val sCross = FloatArray(STARS)
+    private val sLayer = IntArray(STARS)
+    private val sTint = IntArray(STARS)
     // nebula blobs (clusters of four)
     private val nFrac = FloatArray(NEBS)
     private val nCross = FloatArray(NEBS)
@@ -82,25 +69,9 @@ class Starfield(private val sprites: Sprites) {
 
     init {
         val r = Lcg(0x2545F491)
-        for (i in 0 until TINY) { tFrac[i] = r.next(); tCross[i] = r.next() }
-        // the faint band: a diagonal strip of many very dim stars, thicker toward its middle (sum of uniforms is close to a bell curve)
-        for (i in 0 until BAND) {
-            val u = r.next()
-            val off = (r.next() + r.next() + r.next() - 1.5f) * 0.16f
-            bandFrac[i] = u
-            bandCross[i] = (0.95f - 0.9f * u + off).coerceIn(0f, 1f)
-        }
-        for (i in 0 until MID) {
-            mFrac[i] = r.next(); mCross[i] = r.next()
-            val q = r.next()
-            mMag[i] = q * q
-            mTint[i] = pickTemp(r.next())
-            mPhase[i] = r.next() * 6.2831855f
-            mFreq[i] = 0.7f + 2.3f * r.next()
-        }
-        for (i in 0 until BRIGHT) {
-            kFrac[i] = (i + r.next()) / BRIGHT; kCross[i] = 0.06f + 0.88f * r.next()
-            kTint[i] = pickTemp(r.next()); kPhase[i] = r.next() * 6.2831855f
+        for (i in 0 until STARS) {
+            sFrac[i] = r.next(); sCross[i] = r.next(); sLayer[i] = i % 3
+            sTint[i] = (r.next() * 4f).toInt()
         }
         for (i in 0 until NEBS) {
             nFrac[i] = r.next(); nCross[i] = r.next(); nSize[i] = 0.35f + 0.5f * r.next()
@@ -131,7 +102,7 @@ class Starfield(private val sprites: Sprites) {
      * [timeNs] is any monotonic clock; [rotation] is the main corridor's rotation (0 or 90); [density] scales sizes;
      * [scroll] is how far the world has scrolled in logical units (see WorldRenderer.scroll), 0 in the menus.
      */
-    fun draw(c: Canvas, w: Int, h: Int, timeNs: Long, rotation: Int, density: Float, scroll: Float = 0f, withPlanets: Boolean = true) {
+    fun draw(c: Canvas, w: Int, h: Int, timeNs: Long, rotation: Int, density: Float, scroll: Float = 0f) {
         if (w != bgW || h != bgH) {
             bgW = w
             bgH = h
@@ -158,7 +129,7 @@ class Starfield(private val sprites: Sprites) {
         val zone = scroll / ZONE_LEN
         if (NEBULAE) nebulae(c, unit, px, t, scroll, zone)
         if (NEBULAE) galaxies(c, unit, px, t, scroll)
-        if (withPlanets) planets(c, unit, px, t, scroll, density)
+        planets(c, unit, px, t, scroll, density)
         stars(c, px, t, scroll, density)
         belt(c, px, t, scroll, density)
         dust(c, px, t, scroll, density)
@@ -258,69 +229,21 @@ class Starfield(private val sprites: Sprites) {
     }
     private val arcRect = android.graphics.RectF()
 
-    /** A real star is picked by temperature: mostly white and yellow-white, some blue-white, a few orange. */
-    private fun pickTemp(q: Float): Int = when {
-        q < 0.08f -> 0
-        q < 0.25f -> 1
-        q < 0.55f -> 2
-        q < 0.80f -> 3
-        q < 0.94f -> 4
-        else -> 5
-    }
-
-    /** Draw [n] points held in [fr]/[cr] as one batch. */
-    private fun batch(c: Canvas, fr: FloatArray, cr: FloatArray, n: Int, off: Float, rad: Float, width: Float, color: Int, from: Int, step: Int) {
-        var k = 0
-        var i = from
-        while (i < n) {
-            place(fr[i], cr[i], rad, off)
-            pts[k++] = gx
-            pts[k++] = gy
-            i += step
-        }
-        dot.strokeWidth = width
-        dot.color = color
-        c.drawPoints(pts, 0, k, dot)
-    }
-
     private fun stars(c: Canvas, px: Float, t: Float, scroll: Float, density: Float) {
-        // the faint band and the tiny stars: three brightness buckets each, which breathe slowly out of step so the field shimmers
-        val bandOff = scroll * px * PARALLAX[0] * 0.6f + t * IDLE[0] * 0.5f
-        for (b in 0 until 2) {
-            val a = (34 + 26 * b) * (0.8f + 0.2f * Math.sin((t * 0.35f + b * 2.1f).toDouble()).toFloat())
-            batch(c, bandFrac, bandCross, BAND, bandOff, 4f, (0.9f + 0.4f * b) * density, Color.argb(a.toInt(), 215, 225, 255), b, 2)
-        }
-        val tinyOff = scroll * px * PARALLAX[0] + t * IDLE[0]
-        for (b in 0 until 3) {
-            val breathe = 0.78f + 0.22f * Math.sin((t * (0.5f + 0.17f * b) + b * 2.3f).toDouble()).toFloat()
-            val a = (52 + 34 * b) * breathe
-            batch(c, tFrac, tCross, TINY, tinyOff, 4f, (0.8f + 0.28f * b) * density, Color.argb(a.toInt(), 225, 232, 255), b, 3)
-        }
-        // mid stars: individual size, brightness and colour, each twinkling at its own rate
-        val midOff = scroll * px * PARALLAX[1] + t * IDLE[1]
-        for (i in 0 until MID) {
-            place(mFrac[i], mCross[i], 4f, midOff)
-            val m = mMag[i]
-            val tw = 1f - (0.2f + 0.35f * m) * (0.5f + 0.5f * Math.sin((t * mFreq[i] + mPhase[i]).toDouble()).toFloat())
-            val col = TEMP[mTint[i]]
-            paint.color = Color.argb(((70f + 170f * m) * tw).toInt(), Color.red(col), Color.green(col), Color.blue(col))
-            c.drawCircle(gx, gy, (0.7f + 1.2f * m) * density, paint)
-        }
-        // bright stars: a soft halo, a hot core and a small four-point spike
-        val brightOff = scroll * px * PARALLAX[2] + t * IDLE[2]
-        for (i in 0 until BRIGHT) {
-            place(kFrac[i], kCross[i], 14f * density, brightOff)
-            val tw = 0.78f + 0.22f * Math.sin((t * 1.3f + kPhase[i]).toDouble()).toFloat()
-            val col = TEMP[kTint[i]]
-            sprites.glow(c, Sprites.WHITE, gx, gy, 9f * density, 0.22f * tw)
-            paint.color = Color.argb((235 * tw).toInt(), Color.red(col), Color.green(col), Color.blue(col))
-            c.drawCircle(gx, gy, 2.1f * density, paint)
-            paint.color = Color.argb((255 * tw).toInt(), 255, 255, 255)
-            c.drawCircle(gx, gy, 1.0f * density, paint)
-            line.strokeWidth = 1f * density
-            line.color = Color.argb((95 * tw).toInt(), Color.red(col), Color.green(col), Color.blue(col))
-            c.drawLine(gx - 13f * density, gy, gx + 13f * density, gy, line)
-            c.drawLine(gx, gy - 13f * density, gx, gy + 13f * density, line)
+        for (i in 0 until STARS) {
+            val l = sLayer[i]
+            val off = scroll * px * PARALLAX[l] + t * IDLE[l]
+            place(sFrac[i], sCross[i], 4f, off)
+            val twinkle = 0.65f + 0.35f * Math.sin((t * (0.8f + l * 0.5f) + i * 1.7f).toDouble()).toFloat()
+            val col = TINTS[sTint[i]]
+            paint.color = Color.argb((ALPHA[l] * twinkle).toInt(), Color.red(col), Color.green(col), Color.blue(col))
+            c.drawCircle(gx, gy, SIZE[l] * density, paint)
+            if (l == 2 && i % 9 == 0) { // a few bright stars get a small cross flare
+                line.strokeWidth = 1f * density
+                line.color = Color.argb((70 * twinkle).toInt(), 220, 230, 255)
+                c.drawLine(gx - 7f * density, gy, gx + 7f * density, gy, line)
+                c.drawLine(gx, gy - 7f * density, gx, gy + 7f * density, line)
+            }
         }
     }
 
@@ -385,10 +308,7 @@ class Starfield(private val sprites: Sprites) {
     private companion object {
         /** The coloured nebula clouds are off: the universe is pure black. */
         const val NEBULAE = false
-        const val TINY = 330
-        const val BAND = 300
-        const val MID = 130
-        const val BRIGHT = 9
+        const val STARS = 170
         const val NEBS = 8
         const val GDOTS = 90
         const val PLANETS = 5
@@ -400,8 +320,7 @@ class Starfield(private val sprites: Sprites) {
         val ALPHA = intArrayOf(80, 130, 210)
         val SIZE = floatArrayOf(0.9f, 1.2f, 1.7f)
         val FAM_KIND = intArrayOf(Sprites.VIOLET, Sprites.PAL, Sprites.PINK, Sprites.CYAN)
-        /** Star colours by temperature: blue-white, white-blue, white, yellow-white, yellow-orange, orange. */
-        val TEMP = intArrayOf(Color.rgb(155, 176, 255), Color.rgb(202, 215, 255), Color.rgb(248, 247, 255), Color.rgb(255, 244, 234), Color.rgb(255, 210, 161), Color.rgb(255, 177, 128))
+        val TINTS = intArrayOf(Color.rgb(200, 215, 255), Color.rgb(255, 240, 215), Color.rgb(175, 200, 255), Color.rgb(255, 215, 235))
         val GLOW_OF_BODY = intArrayOf(Sprites.CYAN, Sprites.VIOLET, Sprites.PINK, Sprites.GOLD, Sprites.BLUE)
     }
 }

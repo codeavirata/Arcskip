@@ -70,7 +70,7 @@ class HudRenderer(private val data: HudDataSource = PlaceholderHudData) {
             val r = hud[i].rect
             if (hud[i].kind == HudKind.PAUSE && r.top <= plan.safe.top + 40f * dp) top = r.bottom.toFloat()
         }
-        txt.setShadowLayer(10f * dp, 0f, 2f * dp, Color.argb(170, 92, 225, 255)) // a soft cyan glow under the score
+        txt.setShadowLayer(0.1f * dp, 4f * dp, 4f * dp, Color.rgb(255, 59, 31)) // a hard red offset, not a glow
         text(c, buf.clear().add(s.score), cx, top + 62f * dp, 60f * dp, WHITE, Paint.Align.CENTER, false)
         txt.clearShadowLayer()
         val y = top + 98f * dp
