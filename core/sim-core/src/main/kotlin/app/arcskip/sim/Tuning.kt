@@ -9,7 +9,7 @@ import app.arcskip.sim.fx.perTickFx
  * Changing anything here (or any table or sim source) requires a new SIM_VERSION.
  */
 object Tuning {
-    const val SIM_VERSION = "s6"
+    const val SIM_VERSION = "s7"
     const val HZ = 120
     const val TICK_NS = 8_333_333L
     const val RUN_CAP_TICKS = 72_000
@@ -54,8 +54,8 @@ object Tuning {
     // round the planet it left (the angular momentum of the orbit shows) and bends toward the planets ahead. The pull is softened
     // (never infinite): a = G / (1 + (d / D0)^2), in units/s^2.
     /** s5: share of the orbit's angular rate that becomes the orb's heading turn rate in flight, and how fast it bleeds off (1/2^shift per tick). */
-    const val SPIN_NUM = 3
-    const val SPIN_DEN = 10
+    const val SPIN_NUM = 51
+    const val SPIN_DEN = 200
     const val SPIN_DECAY_SHIFT = 7
 
     const val GRAV_U = 800

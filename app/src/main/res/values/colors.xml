@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="space">#070B1E</color>
-    <color name="space_top">#0B1030</color>
+    <color name="space">#000000</color>
+    <color name="space_top">#000000</color>
 </resources>

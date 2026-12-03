@@ -106,7 +106,8 @@ class Starfield(private val sprites: Sprites) {
         if (w != bgW || h != bgH) {
             bgW = w
             bgH = h
-            bg.shader = LinearGradient(0f, 0f, 0f, h.toFloat(), intArrayOf(Color.rgb(10, 12, 40), Color.rgb(6, 8, 26), Color.rgb(3, 4, 14)), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+            // pure black space
+            bg.shader = LinearGradient(0f, 0f, 0f, h.toFloat(), intArrayOf(Color.BLACK, Color.BLACK, Color.BLACK), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
         }
         c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), bg)
         val t = (timeNs / 1_000_000L) * 0.001f
@@ -126,7 +127,7 @@ class Starfield(private val sprites: Sprites) {
         lastScroll = scroll
 
         val zone = scroll / ZONE_LEN
-        nebulae(c, unit, px, t, scroll, zone)
+        if (NEBULAE) nebulae(c, unit, px, t, scroll, zone)
         galaxies(c, unit, px, t, scroll)
         planets(c, unit, px, t, scroll, density)
         stars(c, px, t, scroll, density)
@@ -299,6 +300,8 @@ class Starfield(private val sprites: Sprites) {
     }
 
     private companion object {
+        /** The coloured nebula clouds are off: the universe is pure black. */
+        const val NEBULAE = false
         const val STARS = 170
         const val NEBS = 8
         const val GDOTS = 90

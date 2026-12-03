@@ -9,6 +9,7 @@ import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
+import android.graphics.Typeface
 import app.arcskip.adaptive.Corridor
 import app.arcskip.adaptive.Logical
 import app.arcskip.adaptive.ViewTransform
@@ -75,7 +76,8 @@ class WorldRenderer(private val sprites: Sprites) {
     private val lastTier = intArrayOf(-1, -1)
     private val bannerAt = LongArray(2)
     private val bannerLv = IntArray(2)
-    private val bannerText = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; textSize = 64f; isFakeBoldText = true; style = Paint.Style.FILL }
+    private val bannerText = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; textSize = 68f; typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD_ITALIC); letterSpacing = 0.06f; style = Paint.Style.FILL }
+    private val bannerBand = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val orbAngAt = LongArray(2)
 
     // per-corridor memory used only to notice a lock or a crash
@@ -173,18 +175,27 @@ class WorldRenderer(private val sprites: Sprites) {
         c.restore()
     }
 
-    /** "LEVEL n" for about two seconds after the run climbs to a new tier, drawn in screen-fixed logical space. */
+    /** "SECTOR nn" for about two seconds after the run climbs to a new tier: a yellow band slashing across with a hard red shadow, in screen-fixed logical space. */
     private fun drawLevelBanner(c: Canvas, ci: Int, nowNs: Long) {
         val age = (nowNs - bannerAt[ci]) * 1e-9f
         if (bannerAt[ci] == 0L || age < 0f || age > 2.2f) return
         val fadeIn = (age / 0.25f).coerceIn(0f, 1f)
         val fadeOut = ((2.2f - age) / 0.6f).coerceIn(0f, 1f)
         val k = minOf(fadeIn, fadeOut)
+        val a = (255 * k).toInt()
         c.save()
         c.translate(0f, -camY[ci])
-        val rise = (1f - fadeIn) * 30f
-        bannerText.color = Color.argb((255 * k).toInt(), 255, 236, 170)
-        c.drawText("LEVEL " + bannerLv[ci], Logical.W / 2f, Logical.H * 0.30f + rise, bannerText)
+        val slide = (1f - fadeIn) * -Logical.W * 0.6f
+        c.translate(Logical.W / 2f + slide, Logical.H * 0.30f)
+        c.rotate(-6f)
+        val hw = Logical.W * 0.8f
+        val hh = 58f
+        bannerBand.color = Color.argb(a, 255, 59, 31)
+        c.drawRect(-hw + 10f, -hh + 10f, hw + 10f, hh + 10f, bannerBand)
+        bannerBand.color = Color.argb(a, 255, 208, 0)
+        c.drawRect(-hw, -hh, hw, hh, bannerBand)
+        bannerText.color = Color.argb(a, 0, 0, 0)
+        c.drawText("SECTOR " + String.format("%02d", bannerLv[ci]), 0f, bannerText.textSize * 0.34f, bannerText)
         c.restore()
     }
 

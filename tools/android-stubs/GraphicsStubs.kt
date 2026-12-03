@@ -42,6 +42,8 @@ class Typeface {
         @JvmField val DEFAULT_BOLD = Typeface()
         const val NORMAL = 0
         const val BOLD = 1
+        const val ITALIC = 2
+        const val BOLD_ITALIC = 3
         fun create(family: String?, style: Int): Typeface = DEFAULT
         fun create(base: Typeface?, style: Int): Typeface = DEFAULT
         fun create(base: Typeface?, weight: Int, italic: Boolean): Typeface = DEFAULT

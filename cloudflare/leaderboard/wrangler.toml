@@ -10,6 +10,6 @@ database_id = "REPLACE_WITH_THE_ID_FROM_wrangler_d1_create"
 
 [vars]
 # Simulation versions whose scores are accepted (comma separated). Must include the version in the app, see Tuning.SIM_VERSION.
-SIM_VERSIONS = "s6"
+SIM_VERSIONS = "s7"
 # Words that may not appear in a pilot name (comma separated, lowercase). Add your own list.
 BLOCKED_WORDS = ""

@@ -25,7 +25,7 @@ import app.arcskip.sim.SimSnapshot
 class HudRenderer(private val data: HudDataSource = PlaceholderHudData) {
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
-    private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) }
+    private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD_ITALIC) } // the arcade display face
     private val buf = TextBuf(64)
     private val oval = RectF()
     private val hist = MultiplierHistory()
@@ -70,10 +70,10 @@ class HudRenderer(private val data: HudDataSource = PlaceholderHudData) {
             val r = hud[i].rect
             if (hud[i].kind == HudKind.PAUSE && r.top <= plan.safe.top + 40f * dp) top = r.bottom.toFloat()
         }
-        txt.setShadowLayer(14f * dp, 0f, 0f, Color.argb(190, 90, 225, 255))
-        text(c, buf.clear().add(s.score), cx, top + 56f * dp, 46f * dp, WHITE, Paint.Align.CENTER, true)
+        txt.setShadowLayer(0.1f * dp, 4f * dp, 4f * dp, Color.rgb(255, 59, 31)) // a hard red offset, not a glow
+        text(c, buf.clear().add(s.score), cx, top + 62f * dp, 60f * dp, WHITE, Paint.Align.CENTER, false)
         txt.clearShadowLayer()
-        val y = top + 90f * dp
+        val y = top + 98f * dp
         if (s.fever) {
             pill(c, cx, y, buf.clear().add("FEVER  x2"), FEVER)
         } else if (s.streak > 1) {
