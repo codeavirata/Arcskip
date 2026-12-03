@@ -41,7 +41,7 @@ object IntegrationTests {
         h.test("coverage: bots across tiers and seeds exercise every event and every hazard") {
             val ev = IntArray(16)
             val ends = IntArray(8)
-            val tiersReached = IntArray(5)
+            val tiersReached = IntArray(Tuning.TIERS)
             val hazardSeen = IntArray(5)
             val sim = Sim()
             val bots = listOf(
@@ -50,7 +50,7 @@ object IntegrationTests {
             )
             var runs = 0
             var ticks = 0L
-            for (start in intArrayOf(0, 10, 25, 50, 80, 100)) {
+            for (start in intArrayOf(0, 10, 25, 50, 80, 100, 130, 250, 420)) {
                 for (seed in 1L..60L) {
                     val bot = bots[(seed % bots.size).toInt()]
                     BotRunner.run(sim, bot, "F", seed * 7919 + start, Sim.MODE_DAILY, start, 0, maxTicks = 20_000, reviveOnce = seed % 3 == 0L) { s ->

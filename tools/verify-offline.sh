@@ -70,9 +70,9 @@ kc "$OUT/servertest"    "$SRVCP"                                   $(src backend
 [ $fail -eq 0 ] && echo "compiled 32 source sets"
 
 if [ "${1:-}" = "--android-typecheck" ]; then
-  step "android shell type-check (against hand-written stubs, not the real SDK)"
+  step "android adapters, renderer and HUD type-check (against hand-written stubs; the screens in app/ are compiled for real only by the Gradle build)"
   kc "$OUT/android" "$OUT/sim:$OUT/replay:$OUT/loop:$OUT/layout:$OUT/hudcore:$OUT/duel:$OUT/host:$OUT/policy:$OUT/mon:$OUT/wire:$OUT/integ:$OUT/boards" $(src tools/android-stubs) \
-    $(src adaptive/posture/src feature/hud/src engine/render/src monetization/android/src integrity/android/src boards/android/src app/src) || fail=1
+    $(src adaptive/posture/src monetization/android/src integrity/android/src boards/android/src engine/render/src/main feature/hud/src/main) || fail=1
   [ $fail -eq 0 ] && echo "ok"
 fi
 
@@ -88,6 +88,7 @@ step "integration tests"; run "$OUT/inttest:$OUT/golden:$OUT/replay:$OUT/loop:$O
 step "adaptive layout tests"; run "$OUT/layouttest:$OUT/layout:$OUT/testkit:$RT" app.arcskip.adaptive.LayoutTestsKt | grep -v '^  ok'; [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
 step "hud math tests"; run "$OUT/hudtest:$OUT/hudcore:$OUT/sim:$OUT/testkit:$RT" app.arcskip.hud.HudTestsKt | grep -v '^  ok'; [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
 step "split-orbit tests"; run "$OUT/dueltest:$OUT/duel:$OUT/golden:$OUT/replay:$OUT/loop:$OUT/testkit:$OUT/sim:$RT" app.arcskip.duel.DuelTestsKt | grep -v '^  ok'; [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
+step "audio synth check"; kc "$OUT/audio" "" engine/render/src/main/kotlin/app/arcskip/engine/render/AudioSynth.kt tools/audiocheck/AudioCheck.kt && java -cp "$OUT/audio:$RT" app.arcskip.tools.AudioCheckKt 2>&1 | grep -v -E "^Picked up|^(menu|play|sfx|over|music|all)"; [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
 step "game host tests"; run "$OUT/hosttest:$OUT/host:$OUT/duel:$OUT/layout:$OUT/golden:$OUT/replay:$OUT/loop:$OUT/testkit:$OUT/sim:$RT" app.arcskip.engine.host.HostTestsKt | grep -v '^  ok'; [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
 step "policy tests"; run "$OUT/policytest:$OUT/policy:$OUT/testkit:$RT" app.arcskip.policy.PolicyTestsKt | grep -v '^  ok'; [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
 step "wire format tests"; run "$OUT/wiretest:$OUT/wire:$OUT/testkit:$RT" app.arcskip.wire.WireTestsKt | grep -v '^  ok'; [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1

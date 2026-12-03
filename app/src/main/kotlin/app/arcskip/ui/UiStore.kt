@@ -1,0 +1,72 @@
+package app.arcskip.ui
+
+import android.content.Context
+import android.content.SharedPreferences
+
+/** The few things the screens remember: best score, how many runs, haptics and which hand. Same prefs file as the rest of the app. */
+class UiStore(ctx: Context) {
+    private val p: SharedPreferences = ctx.getSharedPreferences("arcskip", Context.MODE_PRIVATE)
+
+    var best: Int
+        get() = p.getInt("best_score", 0)
+        set(v) { p.edit().putInt("best_score", v).apply() }
+
+    var bestStreak: Int
+        get() = p.getInt("best_streak", 0)
+        set(v) { p.edit().putInt("best_streak", v).apply() }
+
+    var runs: Int
+        get() = p.getInt("run_count", 0)
+        set(v) { p.edit().putInt("run_count", v).apply() }
+
+    var haptics: Boolean
+        get() = p.getBoolean("haptics", true)
+        set(v) { p.edit().putBoolean("haptics", v).apply() }
+
+    /** Sound effects and music; both on by default. */
+    var sound: Boolean
+        get() = p.getBoolean("sound", true)
+        set(v) { p.edit().putBoolean("sound", v).apply() }
+
+    var music: Boolean
+        get() = p.getBoolean("music", true)
+        set(v) { p.edit().putBoolean("music", v).apply() }
+
+    var leftHand: Boolean
+        get() = p.getString("hand", "right") == "left"
+        set(v) { p.edit().putString("hand", if (v) "left" else "right").apply() }
+
+    /** True after the first run: the how-to-play card is offered once, never forced. */
+    var seenHowTo: Boolean
+        get() = p.getBoolean("seen_howto", false)
+        set(v) { p.edit().putBoolean("seen_howto", v).apply() }
+
+    /** A random id that tells this device's scores apart on the public leaderboard. Made once; it holds no personal data. */
+    val playerId: String
+        get() {
+            val have = p.getString("player_id", null)
+            if (have != null && have.length >= 16) return have
+            val fresh = java.util.UUID.randomUUID().toString().replace("-", "")
+            p.edit().putString("player_id", fresh).apply()
+            return fresh
+        }
+
+    /** The name shown beside the score on the leaderboard. Starts as "Pilot-1A2B" and can be changed on the Ranks screen. */
+    var playerName: String
+        get() = p.getString("player_name", null) ?: ("Pilot-" + playerId.take(4).uppercase())
+        set(v) { p.edit().putString("player_name", v.trim().take(16)).apply() }
+
+    /** Best score not yet accepted by the leaderboard server, as the request body; sent again on the next chance. */
+    var pendingBoardBody: String?
+        get() = p.getString("board_pending", null)
+        set(v) { if (v == null) p.edit().remove("board_pending").apply() else p.edit().putString("board_pending", v).apply() }
+
+    /** Test builds only: purchases made with the simulated shop. */
+    var testRemoveAds: Boolean
+        get() = p.getBoolean("test_remove_ads", false)
+        set(v) { p.edit().putBoolean("test_remove_ads", v).apply() }
+
+    var testFounders: Boolean
+        get() = p.getBoolean("test_founders", false)
+        set(v) { p.edit().putBoolean("test_founders", v).apply() }
+}

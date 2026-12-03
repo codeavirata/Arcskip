@@ -44,54 +44,85 @@ class Autopilot(
         val th = s.theta + s.hostSigma * d
         val px = s.hostX + mulQ30(r1, Trig.cosQ30(th))
         val py = mulQ30(r1, Trig.sinQ30(th))
-        val heading = th + s.hostSigma * BRAD_QUARTER
+        val inArc = s.hostSweetOn && angleDiffAbs(th, s.hostSweetCentre) <= Tuning.SWEET_HALF
 
-        if (waitForSweet && s.hostSweetOn) {
-            val inArc = angleDiffAbs(th, s.hostSweetCentre) <= Tuning.SWEET_HALF
+        if (waitForSweet && s.hostSweetOn && !inArc) {
             val life = s.ringR - s.hostRcore - fx(Tuning.DELTA_U)
-            if (!inArc && life > fx(30)) {
-                // keep waiting for the arc only while a target is aligned in principle; otherwise fall through
-                if (alignedTarget(s, px, py, heading, 100) >= 0) return false
-            }
+            // keep waiting for the arc only while a throw from here would work in principle; otherwise fall through
+            if (life > fx(30) && lands(s, px, py, th, false, 100)) return false
         }
-        return alignedTarget(s, px, py, heading, tolerancePct) >= 0
+        return lands(s, px, py, th, inArc, tolerancePct)
     }
 
-    private fun alignedTarget(s: Sim, px: Int, py: Int, heading: Int, tolPct: Int): Int {
-        for (o in offsets) {
-            val n = s.hostIdx + o
-            val slot = n and (Sim.PCAP - 1)
-            if (s.pIdx[slot] != n) continue
-            val dx = s.pX[slot] - px
-            val dy = s.pY[slot] - py
-            val dist = distFromSq(lenSq(dx, dy))
-            if (dist <= 0) continue
-            val phi = Trig.atan2Brad(dy, dx)
-            val err = angleDiffAbs(heading, phi)
-            val tol = s.pRg[slot].toLong() * tolPct / 100 * INV_TWO_PI_Q32 / dist
-            if (err <= tol && pathClear(s, px, py, heading, dist)) return n
-        }
-        return -1
-    }
-
-    private fun pathClear(s: Sim, px: Int, py: Int, heading: Int, dist: Int): Boolean {
-        val cs = Trig.cosQ30(heading)
-        val sn = Trig.sinQ30(heading)
-        var t = fx(20)
+    /**
+     * Throws the orb in imagination from (px, py) with the release angle [th] and flies it with the same pull the sim applies (the planet it
+     * left and the next four planets), step by step. True when the first planet ring it enters is one of the wanted [offsets], close enough
+     * to that planet's centre, and the path stays clear of the asteroids where they are now.
+     */
+    private fun lands(s: Sim, px: Int, py: Int, th: Int, sweet: Boolean, tolPct: Int): Boolean {
+        val spd = if (sweet) Tuning.SWEET_LAUNCH_TICK else Tuning.LAUNCH_TICK
+        var vx = -s.hostSigma * mulQ30(spd, Trig.sinQ30(th))
+        var vy = s.hostSigma * mulQ30(spd, Trig.cosQ30(th))
+        var x = px
+        var y = py
+        // s5: the orbit's rotation becomes spin at release, exactly as in Sim.release (the ring radius here is the one at the throw)
+        val kap = if (s.fever) s.hostKappa * Tuning.FEVER_NUM / Tuning.FEVER_DEN else s.hostKappa
+        val r1 = s.ringR - fxMul(kap, s.timeScale)
+        val rate = fxMul((s.hostVt.toLong() * INV_TWO_PI_Q32 / r1).toInt(), s.timeScale)
+        var spin = s.hostSigma * ((rate.toLong() * Tuning.SPIN_NUM / Tuning.SPIN_DEN * TWO_PI_Q16) shr 32).toInt()
         val margin = fx(26)
-        while (t < dist) {
-            val qx = px + mulQ30(t, cs)
-            val qy = py + mulQ30(t, sn)
+        for (step in 0 until Tuning.FLIGHT_MAX_TICKS) {
+            // the pull, as in Sim.flightTick
+            vx += pullX(s, x, y, s.hostX, 0, true)
+            vy += pullX(s, x, y, s.hostX, 0, false)
+            for (k in 1..4) {
+                val slot = (s.hostIdx + k) and (Sim.PCAP - 1)
+                if (s.pIdx[slot] != s.hostIdx + k) continue
+                vx += pullX(s, x, y, s.pX[slot], s.pY[slot], true)
+                vy += pullX(s, x, y, s.pX[slot], s.pY[slot], false)
+            }
+            if (spin != 0) {
+                val ax = -fxMul(spin, vy)
+                val ay = fxMul(spin, vx)
+                vx += ax; vy += ay
+                spin -= spin shr Tuning.SPIN_DECAY_SHIFT
+            }
+            x += vx
+            y += vy
             for (i in 0 until Sim.HCAP) {
-                val k = s.hKind[i]
-                if (k != Sim.H_SINGLE && k != Sim.H_PAIR) continue
+                val kind = s.hKind[i]
+                if (kind != Sim.H_SINGLE && kind != Sim.H_PAIR) continue
                 val rr = Tuning.ORB_R + s.hR[i] + margin
-                if (lenSq(s.hX[i] - qx, s.hY[i] - qy) <= rr.toLong() * rr) {
-                    if (s.shield == 0) return false
+                if (lenSq(s.hX[i] - x, s.hY[i] - y) <= rr.toLong() * rr && s.shield == 0) return false
+            }
+            for (k in 1..4) {
+                val slot = (s.hostIdx + k) and (Sim.PCAP - 1)
+                if (s.pIdx[slot] != s.hostIdx + k) continue
+                val rg = s.pRg[slot]
+                val d2 = lenSq(x - s.pX[slot], y - s.pY[slot])
+                if (d2 <= rg.toLong() * rg) {
+                    if (!offsets.contains(k)) return false
+                    // how far from the planet's centre the orb is heading, sideways, as it enters the ring (as for a straight throw)
+                    val v2 = lenSq(vx, vy)
+                    if (v2 == 0L) return false
+                    val sp = distFromSq(v2)
+                    val cross = Math.abs((s.pX[slot] - x).toLong() * vy - (s.pY[slot] - y).toLong() * vx) / sp
+                    return cross <= rg.toLong() * tolPct / 100
                 }
             }
-            t += fx(16)
+            if (y < Tuning.DRIFT_Y_MIN || y > Tuning.DRIFT_Y_MAX || x < Tuning.DRIFT_X_MIN || x > Tuning.DRIFT_X_MAX) return false
         }
-        return true
+        return false
+    }
+
+    private fun pullX(s: Sim, x: Int, y: Int, cx: Int, cy: Int, horizontal: Boolean): Int {
+        val dx = cx - x
+        val dy = cy - y
+        val d2 = lenSq(dx, dy)
+        if (d2 == 0L) return 0
+        val dd = distFromSq(d2)
+        if (dd == 0) return 0
+        val a = Tuning.gravMag(d2)
+        return (a.toLong() * (if (horizontal) dx else dy) / dd).toInt()
     }
 }

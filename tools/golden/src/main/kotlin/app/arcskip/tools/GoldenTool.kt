@@ -40,6 +40,8 @@ object GoldenTool {
         Spec("daily-with-revive", Sim.MODE_DAILY, 8, 10, 0, Autopilot(), reviveOnce = true),
         Spec("daily-no-taps-collapse", Sim.MODE_DAILY, 9, 0, 0, Autopilot(), noTaps = true),
         Spec("daily-long-run", Sim.MODE_DAILY, 10, 0, 0, Autopilot(tolerancePct = 40)),
+        Spec("daily-tier6-doubles", Sim.MODE_DAILY, 11, 170, 0, Autopilot(preferSkip = true, tolerancePct = 60)),
+        Spec("daily-tier10-endless", Sim.MODE_DAILY, 12, 420, 0, Autopilot(tolerancePct = 60)),
     )
 
     fun seedFor(material: Int): Long = hashN(0x41726353L, material, 99)

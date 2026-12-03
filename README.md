@@ -2,7 +2,7 @@
 
 Native Kotlin. The simulation is plain JVM code shared by the phone and the replay validator. Phase 3 added everything
 that adapts to the window; Phase 4 adds money, boards and the server that re-runs every ranked run — and keeps all of
-it structurally unable to touch the physics. The sim (`SIM_VERSION s1`) and its golden vectors are unchanged.
+it structurally unable to touch the physics. The sim is now `SIM_VERSION s6`: s2 changed the scoring rule below, s3 changed planet placement (a zig-zag around the middle of the corridor), s4 added planetary gravity in flight (the host planet and the next four pull the thrown orb, so paths curve), s5 added spin (about 30% of the orbit's rotation carries into the throw and keeps turning its heading the same way, fading over about a second), s6 stretched difficulty to ten levels (score thresholds 0, 10, 25, 50, 80, 120, 170, 230, 300, 400; level 10 is endless). Scores and replays from older sim versions are not accepted. A per-phase status table is in `docs/feature-status.md`.
 
 **Building on GitHub:** `.github/workflows/build-apk.yml` (debug and signed release APK) and `.github/workflows/build-google-play.yml` (signed App Bundle, optional upload to Google Play). Secrets and one-time Play setup are in [`docs/ci.md`](docs/ci.md). *Build APK* has run on GitHub (tests, debug APK, and a release APK and App Bundle signed with a throwaway key all pass); *Build for Google Play* has not run, because it needs your keystore and Play secrets.
 
@@ -13,7 +13,7 @@ things that were not verified. Sections up to "What was and was not verified" de
 
 | Path | What it is |
 | --- | --- |
-| `core/sim-core` | The deterministic sim. Depends on nothing. **Unchanged since Phase 2** (`SIM_VERSION s1`, golden vectors identical). |
+| `core/sim-core` | The deterministic sim. Depends on nothing. Placement changed in `s3` (planets zig-zag around the centre and always step back toward it when far out). Scoring changed in `s2`: points are awarded only when the orb locks onto a planet (1, or 3 for a skip, doubled in Fever). Near-misses, sweet spots and comets still play their effects but add no points. |
 | `core/replay` | `ReplayData`, canonical JSON, seed ids, `ReplayVerifier` (the server re-run). |
 | `engine/loop` | `FixedStepRunner`, `TapLatch`, `Stepper` / `GameSession` (one runner drives one sim or two), lock-free `InputQueue`. |
 | `adaptive/layout` | **Pure JVM, compiled with an empty classpath.** `LayoutPlanner` (window + insets + folds + hand → `LayoutPlan`), `ViewTransform`, `HingeGuard`, `ResumeGate` (pause and 3 s countdown), `TapRouter`, `KeyMap`. |
@@ -75,8 +75,7 @@ settings screen exists.
 | 0 bytes allocated per frame in `GameHost` and per tick in both sims, in steady state | Key code values: 9 are confirmed against NDK and docs listings, the rest follow the platform's alphabet and numpad blocks; `KeyAudit` checks all 17 at startup (it throws in debuggable builds) |
 | The adaptive wall scanner, with a self-test that catches 7 kinds of violation | Frame pacing, battery and the look of the HUD on real screens |
 
-Placeholders and provisional numbers: the mission and rank panels show offline placeholder data (`PlaceholderHudData`);
-every value in `LayoutTuning` is a first guess to be tuned on devices; Compose menus and a settings screen are not built.
+Provisional numbers: every value in `LayoutTuning` is a first guess to be tuned on devices. The docked tablet panels now read real mission progress and the rank line (`LiveHud` in `Services.kt`). (The menu, settings, shop and ranks screens now exist: see "Screens, ads, shop and the public leaderboard".)
 
 ---
 
@@ -98,9 +97,44 @@ every value in `LayoutTuning` is a first guess to be tuned on devices; Compose m
 | `backend/boards` | pure | Redis-shaped board store (in-memory behind a port), rivals, weekly league pods and settlement, receipts audit. |
 | `backend/server` | JVM app | JDK `HttpServer` wiring: `POST /v1/login`, `POST /v1/runs`, `POST /v1/runs/{id}/receipt`, `GET /v1/daily/{seed}/standing`, `GET /v1/league/standing`, `GET /v1/manifest/{seed}`, `GET /v1/ads/reward` (ad network callback). |
 
-`app/Services.kt` builds all of the above and `MainActivity` drives its lifecycle. There are still no menu, shop, mission,
-revive or Daily-picker screens, so the services are wired but nothing on screen reaches the ads, billing or boards yet. The
-live game plays Free runs, uploads those that qualify, and counts runs and play time for ad pacing.
+`app/Services.kt` builds all of the above and `MainActivity` drives its lifecycle.
+
+## Screens, ads, shop and the public leaderboard
+
+Every screen outside the game is `app/.../ui` (plain Android views over the game surface; no Compose): Home, Ranks, Shop, Settings, How to
+play, Pause, Game Over, and the progression screens (Daily Seed, Missions, Locker, and the weekly league card on Ranks). They only talk to the app through `UiLayer.Host`, which `MainActivity` implements by calling `GameSurfaceView`
+and `Services`.
+
+| Feature | Where it shows | How it is decided |
+| --- | --- | --- |
+| Continue (watch a video, keep the run) | Game Over, once per run | the game holds the death open while `ReviveOfferPolicy` and "a rewarded ad is loaded" both say yes; leaving the card settles it |
+| Full-screen ad | when leaving Game Over, after 3 runs and 90 s of play | `InterstitialPolicy`; never after Remove Ads, never in a duel |
+| Banner | Home and the other menu screens | `BannerPolicy`; never in play |
+| Remove ads / Founder's pack | Shop | Play Billing; products `remove_forced_ads`, `founders_pack` |
+| Global leaderboard | Ranks (Today / Week / All time) | `GET /api/leaderboard`, `POST /api/score` of `cloudflare/leaderboard` (a Cloudflare Worker + D1) |
+
+| Daily Seed | Daily | `DailyAttemptPolicy`: first run free, extra attempts by rewarded video (max per day), practice any time; same planets for everyone that UTC day |
+| Missions, Star Shards | Missions | `Missions.forDay(utcDay)`; a finished mission is claimed once, optionally doubled by a video (`ShardBoostPolicy`); each run earns 1 shard per 10 points |
+| Skins | Locker | `Catalog` + `Economy`: unlock with shards, equip, 3-run trial by video; Founder's items come with the pack; tints are renderer-only |
+| Weekly league | Ranks (top card) | `GET /v1/league/standing`; "not connected" until `ARCSKIP_BASE_URL` is set |
+| Sound | everywhere | `AudioSynth` (pure maths, no audio files) played by `GameAudio`; layers join at score 10 / 25 / 50; Settings has Sound and Music switches |
+| Best marker | in play | a gold dashed ring and BEST tag on the planet where your best run ended (free play, or per Daily seed) |
+
+**Daily Seed runs stay on the device.** The phone derives the Daily seed itself (`Seeds.dailyForDevelopment`), but the real server derives it
+from a secret and would reject (and strike) such a run, so Daily runs are never uploaded. An online Daily board needs a client for the signed
+seed manifest (`GET /v1/manifest/{seed}`), which is not built yet. The profile (shards, missions, skins, attempts) is plain text from
+`ProfileCodec` in the app's private storage; there is no cloud copy.
+
+**Test mode.** A debug build with no ad network key (`ARCSKIP_MAX_SDK_KEY`) shows clearly labelled TEST ads (`PreviewAds.kt`), simulates
+purchases on the device (no money is charged) and shows sample leaderboard rows when no `ARCSKIP_LEADERBOARD_URL` is set. A release build
+never does any of this: with no keys it has no ads, and purchases always go through Google Play.
+
+**The public leaderboard is not the verified one.** The Worker checks plausibility (score against run length, a known sim version, rate
+limits, a name filter) and stores each player's best replay for a later validator job; it does not re-simulate. The verified path stays
+`/v1/runs` plus Play Games. Deploy steps: `cloudflare/leaderboard/README.md`.
+
+**Camera.** The sim re-bases every planet when the orb locks on; the renderer hides that with a spring-eased camera and short-lived ghost
+copies of the planets that were left behind, and parallax layers (`Starfield`) scroll with it. This is renderer-only; the sim is not told.
 
 ## The walls
 

@@ -162,9 +162,12 @@ object SimUnitTests {
         }
 
         h.test("orbit: with no tap the ring collapses at each tier's T_collapse") {
-            val starts = intArrayOf(0, 10, 25, 50, 80)
-            for (t in 0 until 5) {
-                val s = newSim(idx = starts[t])
+            val starts = Tuning.TIER_FROM
+            for (t in 0 until Tuning.TIERS) {
+                // a pulsing start planet starts with a ring that is bigger or smaller than the tier's, so use the first seed with the plain size
+                var seed = 1234567L
+                while (newSim(seed = seed, idx = starts[t]).hostR0 != Tuning.r0(t)) seed++
+                val s = newSim(seed = seed, idx = starts[t])
                 h.eq(s.tier, t, "tier at start index ${starts[t]}")
                 var n = 0
                 while (s.state != Sim.DEAD && n < 2000) { s.step(false); n++ }
@@ -229,7 +232,7 @@ object SimUnitTests {
             val before = s.score
             s.step(true)
             h.eq(s.state, Sim.FLYING, "released")
-            h.eq(s.score - before, 2, "sweet spot points")
+            h.eq(s.score - before, 0, "sweet spot points (s2: effect only, no points)")
             h.eq(s.shield, 1, "shield granted")
             h.near(isqrt(speedSq(s)), Tuning.SWEET_LAUNCH_TICK.toLong(), 30L, "x1.25 launch speed")
             h.check(hasEvent(s, Sim.EV_RELEASE), "release event")
@@ -431,12 +434,12 @@ object SimUnitTests {
         h.test("asteroid: hit radius is exactly orb + asteroid radius") {
             val rad = fx(30)
             val hitD = Tuning.ORB_R + rad
-            val s = newSim(); isolate(s)
+            val s = newSim(); isolate(s); s.planetGravity = false
             fly(s, fx(540), fx(300), 0, 0)
             addHazard(s, Sim.H_SINGLE, fx(540) + hitD, fx(300), rad)
             s.step(false)
             h.eq(s.state, Sim.DEAD, "touching counts as a hit")
-            val t = newSim(); isolate(t)
+            val t = newSim(); isolate(t); t.planetGravity = false
             fly(t, fx(540), fx(300), 0, 0)
             addHazard(t, Sim.H_SINGLE, fx(540) + hitD + 1, fx(300), rad)
             t.step(false)
@@ -445,7 +448,7 @@ object SimUnitTests {
 
         h.test("asteroid: no tunnelling at the fastest closing speed for any minimum-radius asteroid") {
             // closing speed = orb cap + comet maximum, per tick; must stay below the smallest hit radius
-            val closing = Tuning.SPEED_CLAMP_TICK + fx(1100) / Tuning.HZ
+            val closing = Tuning.SPEED_CLAMP_TICK + fx(1100 * Tuning.ramp(Tuning.TIERS - 1) / 100) / Tuning.HZ
             val minHit = Tuning.ORB_R + fx(Tuning.AST_R_MIN)
             h.check(closing < minHit, "closing ${closing / 65536.0} u/tick < min hit radius ${minHit / 65536.0}")
             // brute force: sweep an orb across a stationary asteroid at the cap speed from many offsets
@@ -477,7 +480,7 @@ object SimUnitTests {
                 n++
             }
             h.eq(events, 1, "exactly one near-miss event")
-            h.eq(s.score, 2, "+2 points")
+            h.eq(s.score, 0, "near-miss awards no points in s2")
             h.eq(s.hState[a], 2, "object marked used")
             h.eq(s.state, Sim.FLYING, "still alive")
         }
@@ -499,7 +502,7 @@ object SimUnitTests {
             fly(s, s.pX[slot] + rg + fx(10), s.pY[slot] - fx(200), 0, Tuning.LAUNCH_TICK)
             for (i in 0 until 90) s.step(false)
             h.eq(s.hostIdx, 0, "not captured")
-            h.eq(s.score, 2, "ring near-miss +2")
+            h.eq(s.score, 0, "ring near-miss awards no points in s2")
         }
 
         h.test("flight: drift limits and the 4 second flight cap end the run") {
@@ -520,7 +523,7 @@ object SimUnitTests {
         }
 
         h.test("gravity well: pull follows a(d) = G (1 - d/Rw)^2 and is zero outside the radius") {
-            val s = newSim(); isolate(s)
+            val s = newSim(); isolate(s); s.planetGravity = false
             fly(s, fx(540), fx(300), 0, 0)
             val w = addHazard(s, Sim.H_WELL, fx(540) + fx(110), fx(300), fx(Tuning.WELL_RADIUS_U))
             s.hSpeed[w] = Tuning.WELL_G_TICK2
@@ -528,7 +531,7 @@ object SimUnitTests {
             val half = Tuning.WELL_G_TICK2 / 4
             h.near(s.velX.toLong(), half.toLong(), 3L, "pull at half radius is G/4 toward the well")
             h.eq(s.velY, 0, "no sideways pull")
-            val t = newSim(); isolate(t)
+            val t = newSim(); isolate(t); t.planetGravity = false
             fly(t, fx(540), fx(300), 0, 0)
             val w2 = addHazard(t, Sim.H_WELL, fx(540) + fx(230), fx(300), fx(Tuning.WELL_RADIUS_U))
             t.hSpeed[w2] = Tuning.WELL_G_TICK2
@@ -539,6 +542,54 @@ object SimUnitTests {
             fly(u, fx(540), fx(300), fx(500) / 120 * 3, 0)
             u.step(false)
             h.check(isqrt(speedSq(u)) <= Tuning.SPEED_CLAMP_TICK.toLong(), "clamped to 1200 u/s")
+        }
+
+        h.test("s4 gravity: the host planet bends a thrown orb's path and pulls it towards its centre") {
+            val s = newSim(); isolate(s)
+            val hx = s.hostX
+            // sideways throw well outside the ring: velocity must acquire a component towards the planet
+            fly(s, hx + fx(300), fx(300), 0, -fx(240) / 120)
+            val vx0 = s.velX
+            for (i in 0 until 30) s.step(false)
+            h.check(s.velX < vx0, "pulled towards the host (vx fell from $vx0 to ${s.velX})")
+            // a straight line keeps a constant heading; a bent one does not
+            val t = newSim(); isolate(t); t.planetGravity = false
+            fly(t, hx + fx(300), fx(300), 0, -fx(240) / 120)
+            for (i in 0 until 30) t.step(false)
+            h.eq(t.velX, 0, "without planetary pull the path is a straight line")
+            h.check(s.orbX < t.orbX, "path with gravity ends closer to the host than the straight one")
+            // nearer planets pull harder (inverse-square-like, softened)
+            h.check(Tuning.gravMag(fx(150).toLong() * fx(150)) > Tuning.gravMag(fx(400).toLong() * fx(400)), "nearer pulls harder")
+        }
+
+        h.test("s5 spin: a release carries the orbit's rotation into the throw, turns the heading the same way, then bleeds off") {
+            val s = newSim(); isolate(s)
+            for (i in 0 until 40) s.step(false)
+            h.eq(s.state, Sim.ORBITING, "still orbiting")
+            h.eq(s.spin, 0, "no spin while orbiting")
+            val sigma = s.hostSigma
+            s.step(true)
+            h.eq(s.state, Sim.FLYING, "released")
+            h.check(s.spin != 0 && (s.spin > 0) == (sigma > 0), "spin has the orbit's sense (sigma $sigma, spin ${s.spin})")
+            val spin0 = s.spin
+            val a0 = Math.atan2(s.velY.toDouble(), s.velX.toDouble())
+            s.planetGravity = false
+            for (i in 0 until 20) s.step(false)
+            val a1 = Math.atan2(s.velY.toDouble(), s.velX.toDouble())
+            var turn = a1 - a0; while (turn > Math.PI) turn -= 2 * Math.PI; while (turn < -Math.PI) turn += 2 * Math.PI
+            h.check(turn != 0.0 && (turn > 0) == (sigma > 0), "heading turns the way the orb was orbiting (turn $turn)")
+            h.check(Math.abs(s.spin) < Math.abs(spin0) && Math.abs(s.spin) > 0, "spin decays but has not vanished after 20 ticks")
+            // the same throw with the spin force off keeps its heading
+            val t = newSim(); isolate(t)
+            for (i in 0 until 40) t.step(false)
+            t.step(true); t.planetGravity = false; t.magnus = false
+            val b0 = Math.atan2(t.velY.toDouble(), t.velX.toDouble())
+            for (i in 0 until 20) t.step(false)
+            h.check(Math.abs(Math.atan2(t.velY.toDouble(), t.velX.toDouble()) - b0) < 1e-4, "no spin force, no turn")
+            // a comet launch and a fresh run carry no spin
+            val u = newSim(); isolate(u)
+            fly(u, fx(540), fx(300), 0, 0)
+            h.eq(u.spin, 0, "a hand-placed flight starts without spin")
         }
 
         h.test("comet: boarding scores +2, a tap launches straight up, no tap flings it along the comet") {
@@ -552,7 +603,7 @@ object SimUnitTests {
             fly(s, s.hX[c], s.hY[c], 0, 0)
             s.step(false)
             h.eq(s.state, Sim.RIDING, "riding")
-            h.eq(s.score, 2, "comet ride +2")
+            h.eq(s.score, 0, "comet ride awards no points in s2")
             h.eq(s.hState[c], 2, "comet used")
             val x0 = s.orbX
             s.step(false)
@@ -634,7 +685,7 @@ object SimUnitTests {
         }
 
         h.test("generation: spacing, lateral steps and corridor limits hold for every tier") {
-            for (t in 0 until 5) {
+            for (t in 0 until Tuning.TIERS) {
                 for (seed in 1L..40L) {
                     val s = newSim(seed = seed * 104729L, idx = Tuning.TIER_FROM[t])
                     // walk the host forward with synthetic catches to read generated planets
@@ -805,8 +856,8 @@ object SimUnitTests {
         }
 
         h.test("hazards: each kind appears at its tier and never earlier") {
-            val seen = Array(5) { IntArray(5) }
-            for (t in 0 until 5) {
+            val seen = Array(Tuning.TIERS) { IntArray(5) }
+            for (t in 0 until Tuning.TIERS) {
                 for (seed in 1L..300L) {
                     val s = newSim(seed = seed * 2654435761L, idx = Tuning.TIER_FROM[t] + 4)
                     for (i in 0 until Sim.HCAP) {
@@ -825,6 +876,42 @@ object SimUnitTests {
             h.check(seen[3][Sim.H_WELL] > 0, "wells in tier 3")
             h.eq(seen[3][Sim.H_COMET], 0, "no comets before tier 4")
             h.check(seen[4][Sim.H_COMET] > 0, "comets in tier 4")
+            for (t in 5 until Tuning.TIERS) h.check(seen[t][Sim.H_WELL] > 0 && seen[t][Sim.H_COMET] > 0 && seen[t][Sim.H_PAIR] > 0, "every kind except singles-only appears in level ${t + 1}")
+        }
+
+        h.test("levels: ten tiers, the table only gets harder, and the last level is endless") {
+            h.eq(Tuning.TIERS, 10, "ten levels")
+            h.eq(Tuning.tierOf(399), 8, "score 399 is level 9")
+            h.eq(Tuning.tierOf(400), 9, "score 400 starts level 10")
+            h.eq(Tuning.tierOf(1_000_000), 9, "the last level never ends")
+            for (t in 1 until Tuning.TIERS) {
+                h.check(Tuning.TIER_FROM[t] > Tuning.TIER_FROM[t - 1], "level $t starts later")
+                h.check(Tuning.R0_U[t] <= Tuning.R0_U[t - 1] && Tuning.RCORE_U[t] <= Tuning.RCORE_U[t - 1], "rings never get bigger")
+                h.check(Tuning.VT_U[t] >= Tuning.VT_U[t - 1] && Tuning.TC_DECI[t] <= Tuning.TC_DECI[t - 1], "faster and shorter-lived")
+                h.check(Tuning.HAZARD_PCT[t] >= Tuning.HAZARD_PCT[t - 1] && Tuning.DOUBLE_PCT[t] >= Tuning.DOUBLE_PCT[t - 1], "more hazards")
+                h.check(Tuning.SPACING_MIN[t] >= Tuning.SPACING_MIN[t - 1] && Tuning.DX_CAP[t] >= Tuning.DX_CAP[t - 1], "wider gaps")
+                h.check(Tuning.DRIFT_PCT[t] + Tuning.PULSE_PCT[t] <= 100, "mover chances fit")
+            }
+            for (t in 0 until Tuning.TIERS) h.check(Tuning.R0_U[t] - Tuning.RCORE_U[t] - Tuning.DELTA_U > 0, "ring has room to shrink at level ${t + 1}")
+            h.eq(Tuning.ramp(4), 100, "hazards at full base speed up to level 5")
+            h.check(Tuning.ramp(9) > Tuning.ramp(5), "later levels are faster")
+            // second hazards: never before level 6, and they do appear after
+            val two = IntArray(Tuning.TIERS)
+            for (t in 0 until Tuning.TIERS) {
+                for (seed in 1L..200L) {
+                    val s = newSim(seed = seed * 7919L, idx = Tuning.TIER_FROM[t] + 4)
+                    val perGap = HashMap<Int, Int>()
+                    for (i in 0 until Sim.HCAP) if (s.hKind[i] != Sim.H_NONE) perGap[s.hGap[i]] = (perGap[s.hGap[i]] ?: 0) + 1
+                    for ((g, c) in perGap) if (c >= 2) {
+                        var pairOnly = true
+                        var kinds = 0
+                        for (i in 0 until Sim.HCAP) if (s.hKind[i] != Sim.H_NONE && s.hGap[i] == g) { kinds++; if (s.hKind[i] != Sim.H_PAIR) pairOnly = false }
+                        if (!(pairOnly && kinds == 2)) two[Tuning.tierOf(g + 1)]++
+                    }
+                }
+            }
+            for (t in 0 until 5) h.eq(two[t], 0, "one hazard per gap in level ${t + 1}")
+            h.check(two[8] + two[9] > 0, "two hazards in a gap happen in the last levels")
         }
 
         h.test("movers: pose is a pure function of the world clock (drift, pulse, pair, single, comet)") {

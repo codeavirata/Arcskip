@@ -1,0 +1,15 @@
+# ArcSkip leaderboard Worker. See README.md for the five deployment steps.
+name = "arcskip-leaderboard"
+main = "src/worker.js"
+compatibility_date = "2025-01-15"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "arcskip-leaderboard"
+database_id = "REPLACE_WITH_THE_ID_FROM_wrangler_d1_create"
+
+[vars]
+# Simulation versions whose scores are accepted (comma separated). Must include the version in the app, see Tuning.SIM_VERSION.
+SIM_VERSIONS = "s6"
+# Words that may not appear in a pilot name (comma separated, lowercase). Add your own list.
+BLOCKED_WORDS = ""

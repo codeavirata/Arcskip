@@ -33,6 +33,7 @@ class SimSnapshot {
     @JvmField var orbY = 0
     @JvmField var prevOrbX = 0
     @JvmField var prevOrbY = 0
+    @JvmField var spin = 0
 
     @JvmField var planetCount = 0
     @JvmField val pIdx = IntArray(Sim.PCAP)
@@ -76,6 +77,7 @@ fun Sim.fill(out: SimSnapshot) {
     out.ringR0 = hostR0
     out.ringCore = hostRcore
     out.theta = theta
+    out.spin = spin
     out.sweetOn = hostSweetOn
     out.sweetCentre = hostSweetCentre
     out.orbX = orbX

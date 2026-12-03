@@ -16,6 +16,7 @@ android {
         versionCode = prop("arcskip.versionCode").toIntOrNull() ?: 4
         versionName = prop("arcskip.versionName").ifEmpty { "0.4.0" }
         buildConfigField("String", "BASE_URL", "\"${prop("arcskip.baseUrl")}\"")
+        buildConfigField("String", "LEADERBOARD_URL", "\"${prop("arcskip.leaderboardUrl")}\"")
         buildConfigField("String", "MAX_SDK_KEY", "\"${prop("arcskip.maxSdkKey")}\"")
         buildConfigField("String", "MAX_REWARDED_UNIT", "\"${prop("arcskip.maxRewardedUnit")}\"")
         buildConfigField("String", "MAX_INTERSTITIAL_UNIT", "\"${prop("arcskip.maxInterstitialUnit")}\"")

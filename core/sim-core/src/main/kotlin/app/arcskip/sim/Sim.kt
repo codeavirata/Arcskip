@@ -92,6 +92,8 @@ class Sim {
     @JvmField var prevOrbX = 0
     @JvmField var prevOrbY = 0
     @JvmField var velX = 0
+    /** s5: turn rate of the flying orb's heading in Q16 radians per tick (positive = clockwise on screen). Set at release from the orbit, decays in flight. */
+    @JvmField var spin = 0
     @JvmField var velY = 0
     @JvmField var flightTicks = 0
     @JvmField var rideTicks = 0
@@ -203,6 +205,7 @@ class Sim {
         slowmo = 0
         velX = 0
         velY = 0
+        spin = 0
         flightTicks = 0
         rideTicks = 0
         rideSlot = -1
@@ -363,6 +366,7 @@ class Sim {
         val kap = if (fever) hostKappa * Tuning.FEVER_NUM / Tuning.FEVER_DEN else hostKappa
         ringR -= fxMul(kap, timeScale)
         val d = fxMul((hostVt.toLong() * INV_TWO_PI_Q32 / ringR).toInt(), timeScale)
+        spin = 0
         theta += hostSigma * d
         placeOnRing()
         if (tapNow) release()
@@ -378,6 +382,9 @@ class Sim {
         val spd = if (sweet) Tuning.SWEET_LAUNCH_TICK else Tuning.LAUNCH_TICK
         velX = -hostSigma * mulQ30(spd, Trig.sinQ30(theta))
         velY = hostSigma * mulQ30(spd, Trig.cosQ30(theta))
+        // s5: the orbit's rotation is carried into the throw as spin. d(turns Q32) -> radians Q16 is * 2*pi*65536 / 2^32.
+        val rate = fxMul((hostVt.toLong() * INV_TWO_PI_Q32 / ringR).toInt(), timeScale) // orbit advance per tick, Q32 turns
+        spin = hostSigma * ((rate.toLong() * Tuning.SPIN_NUM / Tuning.SPIN_DEN * TWO_PI_Q16) shr 32).toInt()
         state = FLYING
         flightTicks = 0
         recordTap()
@@ -396,12 +403,46 @@ class Sim {
 
     // ---- flying -----------------------------------------------------------------------------------------------------
 
+    /** Test hook only: unit tests that measure one force in isolation switch planetary pull off. Always true in play. */
+    @JvmField var planetGravity = true
+
+    /** Test hook only: unit tests that measure gravity alone switch the spin force off. Always true in play. */
+    @JvmField var magnus = true
+
     private fun flightTick() {
         for (i in 0 until HCAP) if (hKind[i] == H_WELL) applyWell(i)
+        if (planetGravity) pull(hostX, 0)
+        var g = hostIdx + 1
+        while (planetGravity && g <= hostIdx + 4) {
+            val slot = g and (PCAP - 1)
+            if (pIdx[slot] == g) pull(pX[slot], pY[slot])
+            g++
+        }
+        if (spin != 0 && magnus) {
+            // s5: spin turns the heading (a Magnus-style force perpendicular to the velocity), then bleeds off
+            val ax = -fxMul(spin, velY)
+            val ay = fxMul(spin, velX)
+            velX += fxMul(ax, timeScale)
+            velY += fxMul(ay, timeScale)
+            spin -= spin shr Tuning.SPIN_DECAY_SHIFT
+        }
         orbX += fxMul(velX, timeScale)
         orbY += fxMul(velY, timeScale)
         clampSpeed()
         flightTicks++
+    }
+
+    /** s4: one planet's pull on the flying orb, towards (cx, cy). */
+    private fun pull(cx: Int, cy: Int) {
+        val dx = cx - orbX
+        val dy = cy - orbY
+        val d2 = lenSq(dx, dy)
+        if (d2 == 0L) return
+        val d = distFromSq(d2)
+        if (d == 0) return
+        val a = Tuning.gravMag(d2)
+        velX += fxMul((a.toLong() * dx / d).toInt(), timeScale)
+        velY += fxMul((a.toLong() * dy / d).toInt(), timeScale)
     }
 
     private fun applyWell(i: Int) {
@@ -439,6 +480,7 @@ class Sim {
         if (tapNow) {
             velX = 0
             velY = Tuning.LAUNCH_TICK
+            spin = 0
             state = FLYING
             flightTicks = 0
             recordTap()
@@ -447,6 +489,7 @@ class Sim {
         } else if (rideTicks >= Tuning.RIDE_MAX_TICKS) {
             velX = hDir[c] * hSpeed[c]
             velY = 0
+            spin = 0
             state = FLYING
             flightTicks = 0
             clearArmed()
@@ -667,6 +710,7 @@ class Sim {
     }
 
     private fun award(base: Int) {
+        if (base <= 0) return
         val pts = if (fever) base * 2 else base
         score += pts
         emit(EV_SCORE, pts, score)
@@ -768,6 +812,7 @@ class Sim {
         mix(orbX)
         mix(orbY)
         mix(velX)
+        mix(spin)
         mix(velY)
         mix(flightTicks)
         mix(rideTicks)
@@ -834,7 +879,13 @@ class Sim {
         } else {
             val spacing = r.range(Tuning.SPACING_MIN[t], Tuning.SPACING_MAX[t])
             val cap = Tuning.DX_CAP[t]
-            val dx = fx(r.range(-cap, cap))
+            // s3: a zig-zag around the middle of the corridor. The size of each sideways step is drawn first, then its direction;
+            // a planet that is already well off-centre always steps back toward the middle, so the chain cannot drift to one side.
+            val mag = r.range(cap * 35 / 100, cap)
+            var dir = r.sign()
+            val off = prevX - fx(CORRIDOR_W_U / 2)
+            if (off > fx(120)) dir = -1 else if (off < -fx(120)) dir = 1
+            val dx = fx(mag) * dir
             val margin = if (kind == M_DRIFT) driftAmp else 0
             val lo = r0 + fx(40) + margin
             val hi = fx(CORRIDOR_W_U) - r0 - fx(40) - margin
@@ -879,27 +930,40 @@ class Sim {
     }
 
     private fun spawnHazard(n: Int, t: Int, ax: Int, ay: Int, bx: Int, by: Int) {
+        val side = spawnHazardOne(n, t, ax, ay, bx, by, Tuning.SALT_HAZARD, 0)
+        if (side == 0) return
+        // s6: from level 6 a gap can hold a second hazard, on the other side of the corridor, from its own seeded draw
         val r = rng
-        r.reseed(hashN(seed, n, Tuning.SALT_HAZARD))
-        if (!r.chance(Tuning.HAZARD_PCT[t])) return
+        r.reseed(hashN(seed, n, Tuning.SALT_HAZARD2))
+        if (r.chance(Tuning.DOUBLE_PCT[t])) spawnHazardOne(n, t, ax, ay, bx, by, Tuning.SALT_HAZARD3, -side)
+    }
+
+    /** Places one hazard in the gap before planet [n]. Returns the side of the corridor it was placed on (-1 or 1), or 0 when nothing was placed. */
+    private fun spawnHazardOne(n: Int, t: Int, ax: Int, ay: Int, bx: Int, by: Int, salt: Int, forceSide: Int): Int {
+        val r = rng
+        r.reseed(hashN(seed, n, salt))
+        if (forceSide == 0 && !r.chance(Tuning.HAZARD_PCT[t])) return 0
         val roll = r.below(100)
         val kind = when (t) {
             1 -> H_SINGLE
             2 -> if (roll < 40) H_SINGLE else H_PAIR
             3 -> if (roll < 25) H_SINGLE else if (roll < 55) H_PAIR else H_WELL
-            else -> if (roll < 20) H_SINGLE else if (roll < 45) H_PAIR else if (roll < 70) H_WELL else H_COMET
+            4, 5, 6 -> if (roll < 20) H_SINGLE else if (roll < 45) H_PAIR else if (roll < 70) H_WELL else H_COMET
+            else -> if (roll < 10) H_SINGLE else if (roll < 30) H_PAIR else if (roll < 65) H_WELL else H_COMET
         }
         val frac = if (kind == H_WELL) 50 else 35 + r.below(31)
         val hy = ay + ((by - ay).toLong() * frac / 100).toInt()
         val midX = (ax + bx) / 2
-        val side = r.sign()
+        val rolledSide = r.sign()
+        val side = if (forceSide != 0) forceSide else rolledSide
         val lateral = fx(r.range(80, 240)) * side
         val i = freeHazard()
-        if (i < 0) return
+        if (i < 0) return 0
+        val ramp = Tuning.ramp(t)
         when (kind) {
             H_SINGLE -> {
                 val aU = r.range(60, 140)
-                val v = r.range(40, 90)
+                val v = r.range(40, 90) * ramp / 100
                 val radius = fx(r.range(Tuning.AST_R_MIN, Tuning.AST_R_MAX))
                 val amp = fx(aU)
                 fillHazard(i, H_SINGLE, n - 1, iclamp(midX + lateral, amp + radius + fx(60), fx(CORRIDOR_W_U) - amp - radius - fx(60)), hy)
@@ -915,10 +979,10 @@ class Sim {
                     hKind[i] = H_NONE
                     f
                 }
-                if (j < 0) return
+                if (j < 0) return 0
                 val radius = fx(r.range(Tuning.AST_R_MIN, Tuning.PAIR_R_MAX))
                 val arm = fx(Tuning.PAIR_ARM_U)
-                val mil = r.range(250, 500)
+                val mil = r.range(250, 500) * ramp / 100
                 val omega = r.sign() * ((1L shl 32) * mil / (Tuning.HZ * 1000L)).toInt()
                 val ph0 = (r.nextLong() ushr 32).toInt()
                 val cx = iclamp(midX + lateral, arm + radius + fx(60), fx(CORRIDOR_W_U) - arm - radius - fx(60))
@@ -931,10 +995,10 @@ class Sim {
                 val off = fx(r.range(-150, 150))
                 fillHazard(i, H_WELL, n - 1, iclamp(midX + off, fx(150), fx(CORRIDOR_W_U - 150)), hy)
                 hR[i] = fx(Tuning.WELL_RADIUS_U)
-                hSpeed[i] = Tuning.WELL_G_TICK2
+                hSpeed[i] = (Tuning.WELL_G_TICK2.toLong() * ramp / 100).toInt()
             }
             else -> { // comet
-                val sp = r.range(900, 1100)
+                val sp = r.range(900, 1100) * ramp / 100
                 val dir = r.sign()
                 val span = Tuning.COMET_SPAN_U
                 fillHazard(i, H_COMET, n - 1, 0, hy)
@@ -944,6 +1008,7 @@ class Sim {
                 hPh0[i] = fx(r.below(span))
             }
         }
+        return side
     }
 
     private fun fillHazard(i: Int, kind: Int, gap: Int, x: Int, y: Int) {

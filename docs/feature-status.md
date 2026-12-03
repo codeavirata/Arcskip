@@ -1,0 +1,64 @@
+# ArcSkip: what each phase planned, and what the app does today
+
+Checked against the code on 2026-12-03 (sim `s6`, after the missing-features pass). **Done** = works in the app a player can open. **Code only** = written and tested, but no screen, key or server uses it yet. **Not built** = does not exist.
+
+## Phase 1: architecture and design
+
+| Planned | Status | Note |
+| --- | --- | --- |
+| Deterministic sim, fixed-point maths, 120 Hz fixed step | Done | Every run uses it |
+| Fairness lock (sim never sees the screen; devices differ only by a view transform) | Done | Enforced by `check-adaptive-deps.sh` |
+| Tap-log replay format and canonical encoding | Done | Each run produces one |
+| Golden vectors, version gate, forbidden-API scan | Done | CI and `verify-offline.sh` |
+| Policy engines: revive, interstitial, banner | Done | Wired to screens in the UI overhaul |
+| Policy engines: extra Daily attempt, 2x Star Shards, skin trial | Done | Daily screen, Missions screen and Locker use them (rewarded video) |
+| Player profile (economy ledger, shards, missions, skins, Daily attempts, best markers) | Done, on this device | Pure `ProfileCodec` text kept in app storage. Not DataStore/Room, and no cloud merge yet |
+| Adaptive audio | Done, unheard by tests | Made from maths, no audio files: pad and bass, an arpeggio at score 10, drums at 25, a lead at 50, plus sound effects. Sound and Music switches in Settings. Checked by a signal test; the tune itself must be judged by ear |
+| OpenGL ES 3.0 neon renderer with bloom | Not built | Canvas renderer is used; it has a layered space scene, a smooth camera and skin tints. A GL rewrite is a separate, large job |
+| Compose menus | Done differently | Android views instead of Compose |
+| Backend topology (server, jobs, abuse handling) | Code only | Runs in tests; not deployed, in-memory storage |
+
+## Phase 2: core physics and escalation
+
+| Planned | Status | Note |
+| --- | --- | --- |
+| Orbit with shrinking ring, release, flight, capture | Done | |
+| Standard / skip scoring, streak, Fever | Done | `s2`: points only when you lock onto a planet |
+| Sweet Spot, Near-Miss, comet ride | Done (effects) | `s2`: no longer add points |
+| Asteroids, gravity wells, comets | Done | |
+| Drifting and pulsing planets, difficulty tiers | Done | |
+| World generation | Done | `s3`: planets zig-zag around the centre instead of drifting to one side. `s4`: planets pull the thrown orb (curved, gravity-bent flight paths). `s5`: the orbit's rotation becomes spin that keeps bending the throw, and the orb visibly spins. `s6`: ten levels (was five): harder rings and spacing, a second hazard in a gap from level 6, faster and stronger hazards, a "LEVEL n" banner; level 10 never ends |
+| Revive (one per run, shield) | Done | Continue button after a rewarded ad |
+| Hit-stop and slow-mo | Done | |
+| 72,000-tick run cap | Done | |
+| Replay recorder, golden vectors, FixedStepRunner, TapLatch | Done | |
+| Personal-best ghost marker | Done | A gold dashed ring and BEST tag on the planet where your best run ended (free play, and per Daily seed) |
+
+## Phase 3: foldables, tablets, Split-Orbit
+
+| Planned | Status | Note |
+| --- | --- | --- |
+| Posture observer, layout planner, hinge guard, view transform | Done | Cannot be exercised on a plain phone; tested in unit tests and the tablet emulator |
+| Tablet docked panels | Done | Mission panel shows today's real missions and progress; rank line shows your leaderboard rank or best score |
+| Tabletop launch pad | Done | Foldable only |
+| Split-Orbit Duel | Done | Needs a 600 dp wide window |
+| Keyboard and gamepad input | Done | |
+| Predictive back, 3-second resume countdown | Done | |
+| Left/right hand setting | Done | In Settings |
+| Menu and settings screens | Done | New in the UI overhaul |
+
+## Phase 4: ads, Play Games, anti-cheat
+
+| Planned | Status | Note |
+| --- | --- | --- |
+| Revive ad, interstitial, banner | Done | Labelled TEST ads in a debug build; real ads need the ad network keys |
+| Remove Ads and Founder's Pack (Play Billing) | Done | Real purchases need the two products in Play Console; debug build simulates them |
+| Play Games leaderboard and receipt tags | Code only | Needs the Play Games IDs; Ranks has a "Google Play Games" button once set |
+| Upload outbox | Done, idle | Needs `ARCSKIP_BASE_URL` |
+| Play Integrity client | Code only | Needs the Cloud project number |
+| Replay validator and server | Code only | Production storage and the Play sign-in exchange are not built (needs your server and credentials) |
+| Weekly league (pods, settlement) | Done (screen), needs server | Card on the Ranks screen reads `GET /v1/league/standing`; shows "not connected" until a server address is set |
+| Daily Seed and Daily attempts | Done, on this device | Daily screen: free first run, extra attempts by video, practice. The seed is derived on the phone, so Daily scores are not uploaded; the online Daily board needs the server's signed manifest (client fetch not built) |
+| Missions and Star Shards | Done | Three daily missions, claim, 2x by video; shards from runs (1 per 10 points) |
+| Skins, trails, palettes | Done | Locker: unlock with shards, equip, 3-run trial by video; Founder's items unlock with the pack. Tints change colour only, never play |
+| Global leaderboard (Today / Week / All time) | Done | Added later; Cloudflare Worker in `cloudflare/leaderboard`, needs deploying |

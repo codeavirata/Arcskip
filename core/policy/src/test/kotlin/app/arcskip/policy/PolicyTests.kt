@@ -219,6 +219,79 @@ object PolicyTests {
             }
             h.eq(log, listOf("run 1: NONE", "run 2: NONE", "run 3: SHOW", "run 4: NONE", "run 5: NONE", "run 6: SHOW", "run 7: NONE", "run 8: NONE"), "pattern")
         }
+
+        h.test("economy: missions are the same for everyone on a day and differ between days") {
+            val a = Missions.forDay("20261203")
+            h.eq(a.size, 3, "three missions")
+            h.eq(a.map { it.kind }.toSet().size, 3, "three different kinds")
+            h.eq(a.map { it.title }, Missions.forDay("20261203").map { it.title }, "pure function of the day")
+            var differ = false
+            for (d in 4..20) if (Missions.forDay("202612" + d.toString().padStart(2, '0')).map { it.title } != a.map { it.title }) differ = true
+            h.check(differ, "other days give other missions")
+            h.check(a.all { it.target > 0 && it.reward in 20..80 }, "targets and rewards in range")
+        }
+
+        h.test("economy: a run moves mission progress, pays run shards once, and a mission is claimed once") {
+            val day = "20261203"
+            val defs = Missions.forDay(day)
+            var p = Profile()
+            val o = Economy.onRunCompleted(p, day, RunKind.FREE, 25, 4, "r1")
+            p = o.profile
+            h.eq(o.shardsEarned, 2, "25 points is 2 shards")
+            h.eq(p.shards, 2L, "balance")
+            val again = Economy.onRunCompleted(p, day, RunKind.FREE, 25, 4, "r1")
+            h.eq(again.profile.shards, 2L, "the same run id pays once")
+            val d = defs.first { it.kind == MissionKind.SCORE_ONE_RUN || it.kind == MissionKind.STREAK }
+            h.check(Economy.missionDone(p, day, d), "a 25 point, 4 streak run completes the first easy mission")
+            val c1 = Economy.claim(p, day, d, boost = false)
+            h.eq(c1.shards, p.shards + d.reward, "reward paid")
+            h.eq(Economy.claim(c1, day, d, boost = true).shards, c1.shards, "no second claim, no late boost")
+            val boosted = Economy.claim(p, day, d, boost = true)
+            h.eq(boosted.shards, p.shards + d.reward * 2L, "a boosted claim pays double")
+            h.check(!Economy.claimInfo(c1, day, d).let { ShardBoostPolicy.canOffer(cfg, it) }, "no boost offer once claimed")
+            h.eq(Economy.onRunCompleted(p, day, RunKind.DUEL, 99, 9, "duel").profile.shards, p.shards, "duels earn nothing")
+            val next = Economy.onRunCompleted(p, "20261204", RunKind.FREE, 0, 0, "r2").profile
+            h.eq(next.missions!!.dayId, "20261204", "a new day starts fresh")
+            h.eq(next.missions!!.claimed, listOf(false, false, false), "nothing claimed on the new day")
+        }
+
+        h.test("economy: buying, equipping, founders and trials") {
+            var p = Profile(shards = 160)
+            h.check(!Economy.canBuy(p, "orb.nova"), "200 shards needed")
+            h.check(!Economy.canBuy(p, "orb.founder"), "a founder item is never bought with shards")
+            h.check(Economy.canBuy(p, "orb.ember"), "150 shards is enough for Ember")
+            p = Economy.buy(p, "orb.ember")
+            h.eq(p.shards, 10L, "paid")
+            h.check(Economy.buy(p, "orb.ember").shards == 10L, "cannot be bought twice")
+            p = Economy.equip(p, "orb.ember")
+            h.eq(Economy.active(p, CosmeticKind.ORB).id, "orb.ember", "equipped")
+            h.eq(Economy.active(p, CosmeticKind.TRAIL).id, "trail.default", "defaults fill the other kinds")
+            h.eq(Economy.equip(p, "orb.nova").equipped[CosmeticKind.ORB], "orb.ember", "cannot equip what you do not have")
+            val f = Economy.equip(Economy.withFounders(p, true), "trail.founder")
+            h.eq(Economy.active(f, CosmeticKind.TRAIL).id, "trail.founder", "founders items work once the pack is owned")
+            val t = Economy.equip(Economy.startTrial(p, "pal.aurora"), "pal.aurora")
+            h.eq(Economy.active(t, CosmeticKind.PALETTE).id, "pal.aurora", "a trial can be worn")
+            var q = t
+            repeat(3) { i -> q = Economy.onRunCompleted(q, "20261203", RunKind.FREE, 0, 0, "t$i").profile }
+            h.eq(Economy.active(q, CosmeticKind.PALETTE).id, "pal.default", "the trial ran out and the palette went back")
+            h.check(q.equipped[CosmeticKind.PALETTE] == null, "and was unequipped")
+            h.check(Economy.startTrial(Economy.buy(Profile(shards = 500), "pal.aurora").let { Economy.buy(it, "pal.aurora") }, "pal.aurora").trials.isEmpty(), "an owned item is never trialled")
+        }
+
+        h.test("economy: the profile text survives a round trip and a damaged text never crashes") {
+            var p = Profile(shards = 77, owned = setOf("orb.ember"), equipped = mapOf(CosmeticKind.ORB to "orb.ember"), trials = listOf(SkinTrial("pal.aurora", 2)),
+                daily = DailyState("D20261203", 2, true, 1), founders = true)
+            p = Economy.onRunCompleted(p, "20261203", RunKind.FREE, 31, 3, "z").profile
+            p = Economy.noteBestIdx(Economy.noteBestIdx(p, null, 9), "D20261203", 14)
+            val back = ProfileCodec.decode(ProfileCodec.encode(p))
+            h.eq(ProfileCodec.encode(back), ProfileCodec.encode(p), "identical after a round trip")
+            h.eq(back.bestFreeIdx, 9, "free best index")
+            h.eq(back.bestDailyIdx["D20261203"], 14, "daily best index")
+            h.eq(Economy.noteBestIdx(back, null, 3).bestFreeIdx, 9, "a lower index never replaces the best")
+            h.eq(ProfileCodec.decode("garbage").shards, 0L, "garbage is a fresh profile")
+            h.eq(ProfileCodec.decode("v=1\nshards=abc\nm=x|1,2|1|2\ndaily=a:b").shards, 0L, "a damaged field falls back")
+            h.eq(ProfileCodec.decode(null).owned.size, 0, "null is a fresh profile")
+        }
     }
 
     private fun MissionClaim.copy0(done: Boolean = this.done, claimed: Boolean = this.claimed, boosted: Boolean = this.boosted) =

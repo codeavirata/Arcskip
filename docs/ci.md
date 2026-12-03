@@ -63,6 +63,7 @@ An empty value switches that feature off in the build; it does not stop the buil
 | Name | Gradle property | Used for |
 | --- | --- | --- |
 | `ARCSKIP_BASE_URL` | `arcskip.baseUrl` | `https://` address of the ArcSkip server (uploads, sign-in) |
+| `ARCSKIP_LEADERBOARD_URL` | `arcskip.leaderboardUrl` | `https://` address of the leaderboard Worker (see `cloudflare/leaderboard/README.md`), no trailing slash; empty means the Ranks screen says it is not connected |
 | `ARCSKIP_MAX_SDK_KEY` | `arcskip.maxSdkKey` | AppLovin MAX SDK key; empty means no ads |
 | `ARCSKIP_MAX_REWARDED_UNIT`, `ARCSKIP_MAX_INTERSTITIAL_UNIT`, `ARCSKIP_MAX_BANNER_UNIT` | `arcskip.max*Unit` | MAX ad unit ids |
 | `ARCSKIP_PGS_APP_ID` | `arcskip.pgsAppId` | Play Games project id (a number). **Required for the Google Play build**; empty skips Play Games start-up |

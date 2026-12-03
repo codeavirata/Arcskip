@@ -29,6 +29,10 @@ import java.util.concurrent.atomic.AtomicReference
 class GameHost(
     private val newSeedMaterial: () -> Long,
     private val events: Events,
+    /** True: wait on the menu until [start] is called, instead of beginning a run with the first layout. */
+    startInMenu: Boolean = false,
+    /** False when the screen has its own Retry button: a tap after a death then does nothing. */
+    private val tapRestarts: Boolean = true,
 ) {
     interface Events {
         /** A solo run just ended; the host app writes the replay. */
@@ -61,6 +65,11 @@ class GameHost(
     private var wantSplit = false
     private var lastHostActive = true
     private var recorded = false
+    private var menu = startInMenu
+
+    /** True while the menu is up: nothing ticks and no run exists. Written on the game thread, readable anywhere. */
+    @Volatile var inMenu = startInMenu
+        private set
 
     /** Elapsed-realtime nanoseconds at which the current run ended; 0 while it is live. */
     var deadSinceNs = 0L
@@ -87,6 +96,51 @@ class GameHost(
 
     fun toggleMode() {
         queue.offer(Command.MODE_TOGGLE)
+    }
+
+    /**
+     * Asked on the game thread, once per death in a solo run: true holds the run open (it is not recorded yet) so the UI can offer a
+     * revive. The answer must come back through [revive] or [declineRevive]; leaving the screen also settles it.
+     */
+    @Volatile var reviveOffer: ((SoloSession) -> Boolean)? = null
+
+    /** True from the death until the offer is settled. Read by the UI to decide whether the game-over card has a Continue button. */
+    @Volatile var reviveHeld = false
+        private set
+
+    /** The rewarded ad was watched: bring the orb back at its last planet with a shield. */
+    fun revive() {
+        queue.offer(Command.REVIVE)
+    }
+
+    /** No revive: the run is recorded as it ended. */
+    fun declineRevive() {
+        queue.offer(Command.DECLINE_REVIVE)
+    }
+
+    /** A Daily Seed to play: the next run that starts is this seed in Daily mode (once; later runs are Free again). */
+    class DailyPick(val seedId: String, val seed: Long)
+
+    @Volatile private var dailyNext: DailyPick? = null
+
+    /** True when the run now on screen (or just ended) is a Daily Seed run. */
+    @Volatile var runIsDaily = false
+        private set
+
+    /** UI thread: queue [pick] and start it. */
+    fun startDaily(pick: DailyPick) {
+        dailyNext = pick
+        queue.offer(Command.START)
+    }
+
+    /** Start a fresh run: from the menu, as a retry after a death, or as a restart from the pause screen. */
+    fun start() {
+        queue.offer(Command.START)
+    }
+
+    /** Abandon the current run (it is not recorded) and go back to the menu. */
+    fun toMenu() {
+        queue.offer(Command.MENU)
     }
 
     /** Back: pauses a live run and returns true; false means there was nothing to pause and the app should handle it. */
@@ -121,13 +175,20 @@ class GameHost(
 
         gate.onFrame(frameTimeNs)
         if (gate.consumeResumed()) runner.restart() // the pause must not show up as one huge catch-up step
-        if (gate.simMayRun && !p.tooSmall) {
+        if (!menu && gate.simMayRun && !p.tooSmall) {
             runner.onFrame(frameTimeNs)
             session.clearEvents() // no audio or event consumers yet
-            if (!session.inProgress && !recorded) onRunEnded(nowNs)
+            if (!session.inProgress && !recorded && !reviveHeld) {
+                if (session === solo && reviveOffer?.invoke(solo) == true) {
+                    reviveHeld = true
+                    deadSinceNs = nowNs
+                } else {
+                    onRunEnded(nowNs)
+                }
+            }
         }
         session.fillSnapshots()
-        backConsumable = session.inProgress && (gate.phase == ResumeGate.Phase.RUNNING || gate.phase == ResumeGate.Phase.COUNTDOWN)
+        backConsumable = !menu && session.inProgress && (gate.phase == ResumeGate.Phase.RUNNING || gate.phase == ResumeGate.Phase.COUNTDOWN)
         return true
     }
 
@@ -160,18 +221,62 @@ class GameHost(
                 Command.TAP_P2 -> onTap(1, nowNs)
                 Command.PAUSE -> onPauseCommand()
                 Command.MODE_TOGGLE -> onModeToggle()
+                Command.START -> onStart(nowNs)
+                Command.MENU -> onMenu(nowNs)
+                Command.REVIVE -> onRevive(nowNs)
+                Command.DECLINE_REVIVE -> settleHold(nowNs)
             }
+        }
+    }
+
+    /** A held run (revive offer open) ends here, as recorded: the player moved on without taking the offer. */
+    private fun settleHold(nowNs: Long) {
+        if (!reviveHeld) return
+        reviveHeld = false
+        if (!recorded) onRunEnded(nowNs)
+    }
+
+    private fun onRevive(nowNs: Long) {
+        if (!reviveHeld) return
+        reviveHeld = false
+        if (session === solo && solo.sim.revive()) {
+            solo.latch.clear()
+            recorded = false
+            deadSinceNs = 0L
+            gate.reset()
+            runner.restart()
+        } else if (!recorded) {
+            onRunEnded(nowNs)
+        }
+    }
+
+    private fun onStart(nowNs: Long) {
+        if (plan == null) return
+        settleHold(nowNs)
+        menu = false
+        inMenu = false
+        startRun()
+    }
+
+    private fun onMenu(nowNs: Long) {
+        settleHold(nowNs)
+        menu = true
+        inMenu = true
+        gate.reset()
+        if (wantSplit) {
+            wantSplit = false // the next Play is a solo run unless the player asks for a duel again
+            events.onWantSplitChanged(false)
         }
     }
 
     private fun onTap(player: Int, nowNs: Long) {
         val p = plan ?: return
-        if (p.tooSmall) return
+        if (menu || p.tooSmall) return
         when (gate.phase) {
             ResumeGate.Phase.RUNNING -> {
                 if (session.inProgress) {
                     if (player < session.playerCount) session.tap(player)
-                } else if (nowNs - deadSinceNs > RESTART_AFTER_NS) {
+                } else if (tapRestarts && nowNs - deadSinceNs > RESTART_AFTER_NS) {
                     startRun() // skippable death: a tap after 120 ms starts the next run at once
                 }
             }
@@ -181,6 +286,7 @@ class GameHost(
     }
 
     private fun onPauseCommand() {
+        if (menu) return
         when (gate.phase) {
             ResumeGate.Phase.RUNNING, ResumeGate.Phase.COUNTDOWN -> gate.userPause(session.inProgress)
             ResumeGate.Phase.PAUSED_USER -> gate.userResume()
@@ -208,7 +314,7 @@ class GameHost(
         if (old == null || (session === duel) != duelNow) {
             session = if (duelNow) duel else solo
             runner = if (duelNow) duelRunner else soloRunner
-            startRun()
+            if (!menu) startRun()
             return
         }
         val tol = (LayoutTuning.SIGNIFICANT_DP * p.density).toInt()
@@ -216,9 +322,23 @@ class GameHost(
     }
 
     private fun startRun() {
-        val id = Seeds.freeId(newSeedMaterial() and ((1L shl 60) - 1))
-        val seed = Seeds.free(id) ?: error("generated seed id must resolve")
-        session.newRun(id, seed)
+        if (reviveHeld) { // a run is replaced while its revive offer is open: it still counts as it ended
+            reviveHeld = false
+            if (!recorded) onRunEnded(deadSinceNs)
+        }
+        val pick = if (session === solo) dailyNext else null
+        dailyNext = null
+        if (pick != null) {
+            solo.daily = true
+            runIsDaily = true
+            session.newRun(pick.seedId, pick.seed)
+        } else {
+            solo.daily = false
+            runIsDaily = false
+            val id = Seeds.freeId(newSeedMaterial() and ((1L shl 60) - 1))
+            val seed = Seeds.free(id) ?: error("generated seed id must resolve")
+            session.newRun(id, seed)
+        }
         runner.restart()
         gate.reset()
         recorded = false

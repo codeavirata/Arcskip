@@ -1,9 +1,12 @@
 package app.arcskip
 
 import android.app.Activity
+import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.view.KeyEvent
 import android.view.ViewGroup
@@ -16,6 +19,14 @@ import app.arcskip.adaptive.posture.PostureObserver
 import app.arcskip.adaptive.posture.WindowSetup
 import app.arcskip.engine.render.GameSurfaceView
 import app.arcskip.engine.render.RunListener
+import app.arcskip.engine.render.UiStateListener
+import app.arcskip.ui.AdPreview
+import app.arcskip.ui.BoardPage
+import app.arcskip.ui.BoardScope
+import app.arcskip.ui.ShopState
+import app.arcskip.ui.Ui
+import app.arcskip.ui.UiLayer
+import app.arcskip.ui.UiStore
 
 /**
  * One full-window game view that adapts to whatever window it gets: phone, tablet, foldable in any posture, split
@@ -26,6 +37,8 @@ class MainActivity : Activity() {
     private lateinit var game: GameSurfaceView
     private lateinit var services: Services
     private lateinit var observer: PostureObserver
+    private lateinit var ui: UiLayer
+    private lateinit var store: UiStore
     private var resumed = false
     private var focused = false
     private var backCallback: OnBackInvokedCallback? = null
@@ -35,11 +48,25 @@ class MainActivity : Activity() {
         WindowSetup.apply(this)
         auditKeyCodes()
         services = (application as ArcSkipApp).services
+        store = UiStore(this)
+        Ui.haptics = store.haptics
         game = GameSurfaceView(this)
         game.runListener = RunListener { services.onRunFinished(it) }
         // The banner (menus only, never during play) is added on top of this frame later; the game view itself is not resized by it.
         val root = FrameLayout(this)
         root.addView(game, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        ui = UiLayer(this, uiHost, store)
+        root.addView(ui, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        game.cues = services.audio
+        game.setHudData(services.hud)
+        services.onProfileChanged = { applyCosmetics() }
+        applyCosmetics()
+        game.reviveOffer = { score, end, revives -> services.shouldOfferRevive(score, end, revives) }
+        // The banner decision comes first, so the screen that is built next already knows whether it must leave room for it.
+        game.uiListener = UiStateListener { state, score, streak, outcome, score2, duel ->
+            services.onUiState(state)
+            ui.onGameState(state, score, streak, outcome, score2, duel)
+        }
         setContentView(root)
         services.onActivityCreated(this, root)
         game.requestFocus()
@@ -48,7 +75,7 @@ class MainActivity : Activity() {
         game.modeListener = { wantSplit -> observer.wantSplitOrbit = wantSplit }
         if (Build.VERSION.SDK_INT >= 33) {
             // With predictive back (default for apps targeting 35) onBackPressed is no longer called.
-            val cb = OnBackInvokedCallback { if (!game.handleBack()) finish() }
+            val cb = OnBackInvokedCallback { if (!ui.handleBack() && !game.handleBack()) finish() }
             backCallback = cb
             onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb)
         }
@@ -82,6 +109,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         game.runListener = null
+        services.onProfileChanged = null
         services.onActivityDestroyed(this)
         super.onDestroy()
     }
@@ -100,15 +128,120 @@ class MainActivity : Activity() {
 
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
+        if (ui.handleBack()) return
         if (!game.handleBack()) super.onBackPressed()
     }
 
     /** Keyboards and gamepads normally reach the focused game view; this catches the moments when focus is elsewhere. */
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean = game.onKeyDown(keyCode, event) || super.onKeyDown(keyCode, event)
 
-    /** Which side the player holds the device with. A settings screen comes later; until then it is a stored preference. */
-    private fun readHand(): Hand =
-        if (getSharedPreferences("arcskip", MODE_PRIVATE).getString("hand", "right") == "left") Hand.LEFT else Hand.RIGHT
+    /** Equipped skins to the renderer (main thread; the renderer picks them up on its next frame). */
+    private fun applyCosmetics() {
+        val t = services.tints()
+        game.setCosmetics(t[0], t[1], t[2])
+    }
+
+    /** Which side the player holds the device with; set on the settings screen. */
+    private fun readHand(): Hand = if (store.leftHand) Hand.LEFT else Hand.RIGHT
+
+    private val uiHandler = Handler(Looper.getMainLooper())
+
+    /** What the menu, pause and game-over screens can ask of the game and the app. */
+    private val uiHost = object : UiLayer.Host {
+        override fun play() { services.onFreeRunStarting(); game.setGhost(services.ghostIdx(null)); services.ads.onRunStarted(); game.play() }
+        override fun duel() { services.onFreeRunStarting(); game.setGhost(0); services.ads.onRunStarted(); game.duel() }
+        override fun resume() = game.resume()
+        override fun restart() {
+            if (game.runIsDaily) {
+                // a Daily run is not restarted for free: back to the Daily screen, where attempts are counted
+                ui.openDailyAfterMenu()
+                game.toMenu()
+                return
+            }
+            services.onFreeRunStarting()
+            game.setGhost(services.ghostIdx(null))
+            services.ads.onRunStarted()
+            game.restart()
+        }
+        override fun toMenu() = game.toMenu()
+        override fun setHand(left: Boolean) { observer.hand = if (left) Hand.LEFT else Hand.RIGHT }
+        override val duelAvailable: Boolean get() = game.duelAvailable
+
+        override var playerName: String
+            get() = store.playerName
+            set(v) { store.playerName = v }
+        override fun loadBoard(scope: BoardScope, done: (BoardPage) -> Unit) = services.loadBoard(scope, done)
+        override val playGamesAvailable: Boolean get() = services.leaderboardAvailable
+        override fun openPlayGames() = services.showLeaderboard(this@MainActivity)
+
+        override fun shopState(): ShopState = services.shopState()
+        override fun buy(removeAds: Boolean, done: (String) -> Unit) = services.buy(this@MainActivity, removeAds, done)
+        override fun restorePurchases(done: (String) -> Unit) = services.restore(done)
+        override val adPreviewAvailable: Boolean get() = services.testMode
+        override fun previewAd(kind: AdPreview) = services.previewAd(kind)
+        override val bannerSpace: Boolean get() = services.bannerShown
+
+        override fun reviveAvailable(score: Int, previousBest: Int): Boolean {
+            val held = game.reviveHeld
+            val offer = services.reviveOnOffer(held, score, previousBest)
+            // The game held the run open for an offer that cannot be made after all (no ad left, or the policy changed): let it end normally.
+            if (held && !offer) game.declineRevive()
+            return offer
+        }
+
+        override fun watchAdToContinue(done: (Boolean) -> Unit) {
+            services.watchToContinue { granted ->
+                if (granted) game.revive() else if (!services.ads.reviveFlowOpen) game.declineRevive()
+                done(granted)
+            }
+        }
+
+        override fun leaveGameOver(retry: Boolean) {
+            val wasHeld = game.reviveHeld
+            if (wasHeld) game.declineRevive()
+            services.ads.declineRevive()
+            // A held run is recorded a moment after the decline; the ad pacing must see that run before it decides about an interstitial.
+            if (wasHeld) uiHandler.postDelayed({ services.gameOverExit(retry) }, 250) else services.gameOverExit(retry)
+        }
+
+        override var soundOn: Boolean
+            get() = services.soundOn
+            set(v) { services.soundOn = v }
+        override var musicOn: Boolean
+            get() = services.musicOn
+            set(v) { services.musicOn = v }
+
+        override val runIsDaily: Boolean get() = game.runIsDaily
+        override fun dailyView() = services.dailyView()
+        override fun playDaily(practice: Boolean): Boolean {
+            val pick = services.beginDaily(practice) ?: return false
+            game.setGhost(services.ghostIdx(pick.first))
+            services.ads.onRunStarted()
+            game.playDaily(pick.first, pick.second)
+            return true
+        }
+        override fun buyDailyAttempt(done: (String) -> Unit) = services.requestDailyAttempt(done)
+
+        override val shards: Long get() = services.shards
+        override fun missions() = services.missions()
+        override fun claimMission(index: Int, boost: Boolean, done: (String) -> Unit) = services.claimMission(index, boost, done)
+        override fun runShards(score: Int): Int = services.runShards(score, game.reviveHeld)
+
+        override fun locker() = services.locker()
+        override fun lockerBuy(id: String) = services.lockerBuy(id)
+        override fun lockerEquip(id: String) = services.lockerEquip(id)
+        override fun lockerTrial(id: String, done: (String) -> Unit) = services.lockerTrial(id, done)
+
+        override fun loadLeague(done: (app.arcskip.ui.LeagueView) -> Unit) = services.loadLeague(done)
+
+        override fun testShards() = services.testShards()
+
+        override fun share(score: Int) {
+            val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_TEXT, "I scored $score in ArcSkip, the one-tap orb game. Can you beat it?")
+            startActivity(Intent.createChooser(send, "Share your score"))
+        }
+    }
 
     /** KeyCodes copies Android's key codes as plain ints so they can be tested on a JVM; this checks the copies. */
     private fun auditKeyCodes() {

@@ -19,4 +19,7 @@ class HudFrame {
 
     /** 1 right after a launch-pad tap, falling to 0: a brief flash that confirms the tap. */
     @JvmField var padFlash = 0f
+
+    /** True when the app draws its own pause, game-over and result cards as views: the HUD then leaves those texts out. */
+    @JvmField var hideEndCards = false
 }

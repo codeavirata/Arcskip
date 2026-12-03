@@ -1,0 +1,245 @@
+package app.arcskip.policy
+
+/*
+ * The player's side of the game that is not physics: Star Shards, the three daily missions, owned and equipped cosmetics, skin trials and the
+ * Daily attempt counter, as one immutable [Profile] with a plain-text codec. Pure Kotlin: the app stores the text, tests exercise every rule.
+ * Cosmetics are colours only and never reach the sim or the replay (zero pay-to-win by construction).
+ */
+
+enum class CosmeticKind { ORB, TRAIL, PALETTE }
+
+/** [argb] is the tint the renderer uses: the orb body, the trail glow, or the background nebula. [founder] items come only with the Founder's Pack. */
+class Cosmetic(val id: String, val kind: CosmeticKind, val name: String, val price: Int, val argb: Int, val founder: Boolean = false)
+
+object Catalog {
+    val all: List<Cosmetic> = listOf(
+        Cosmetic("orb.default", CosmeticKind.ORB, "Silver", 0, 0xFFDDE6FF.toInt()),
+        Cosmetic("orb.ember", CosmeticKind.ORB, "Ember", 150, 0xFFFF9A5A.toInt()),
+        Cosmetic("orb.nova", CosmeticKind.ORB, "Nova", 200, 0xFFFF6ED2.toInt()),
+        Cosmetic("orb.founder", CosmeticKind.ORB, "Founder Gold", 0, 0xFFFFD23C.toInt(), founder = true),
+        Cosmetic("trail.default", CosmeticKind.TRAIL, "Ice", 0, 0xFF6FE7FF.toInt()),
+        Cosmetic("trail.comet", CosmeticKind.TRAIL, "Comet", 120, 0xFFFFE9A8.toInt()),
+        Cosmetic("trail.violet", CosmeticKind.TRAIL, "Violet", 160, 0xFF9B7BFF.toInt()),
+        Cosmetic("trail.founder", CosmeticKind.TRAIL, "Founder Flame", 0, 0xFFFF7A3C.toInt(), founder = true),
+        Cosmetic("pal.default", CosmeticKind.PALETTE, "Deep Space", 0, 0xFF3A4BFF.toInt()),
+        Cosmetic("pal.aurora", CosmeticKind.PALETTE, "Aurora", 250, 0xFF28E0A0.toInt()),
+        Cosmetic("pal.nebula", CosmeticKind.PALETTE, "Rose Nebula", 250, 0xFFFF5FA8.toInt()),
+        Cosmetic("pal.founder", CosmeticKind.PALETTE, "Founder Dusk", 0, 0xFFFFB347.toInt(), founder = true),
+    )
+    private val byId = all.associateBy { it.id }
+    fun get(id: String): Cosmetic? = byId[id]
+    fun defaultOf(kind: CosmeticKind): Cosmetic = all.first { it.kind == kind && it.price == 0 && !it.founder }
+    fun of(kind: CosmeticKind): List<Cosmetic> = all.filter { it.kind == kind }
+}
+
+enum class MissionKind(val wire: String) { SCORE_ONE_RUN("score"), STREAK("streak"), RUNS("runs"), TOTAL_SCORE("total") }
+
+class MissionDef(val index: Int, val kind: MissionKind, val target: Int, val reward: Int, val title: String)
+
+object Missions {
+    /** Today's three missions, a pure function of the UTC day id ("yyyymmdd"), so every device shows the same ones. */
+    fun forDay(dayId: String): List<MissionDef> {
+        var h = -0x340d631b7bdddcdbL
+        for (c in dayId) h = (h xor c.code.toLong()) * 0x100000001b3L
+        val r = (h ushr 20).toInt() and 0x7fffffff
+        val skip = r % 4
+        val kinds = MissionKind.values().filter { it.ordinal != skip }
+        return kinds.mapIndexed { i, k ->
+            val pick = (r / (7 + i * 5)) % 3
+            when (k) {
+                MissionKind.SCORE_ONE_RUN -> intArrayOf(10, 15, 25)[pick].let { MissionDef(i, k, it, 30 + pick * 10, "Score $it in one run") }
+                MissionKind.STREAK -> intArrayOf(2, 3, 4)[pick].let { MissionDef(i, k, it, 30 + pick * 10, "Skip $it planets in a row") }
+                MissionKind.RUNS -> intArrayOf(3, 5, 8)[pick].let { MissionDef(i, k, it, 20 + pick * 5, "Play $it runs") }
+                MissionKind.TOTAL_SCORE -> intArrayOf(40, 70, 120)[pick].let { MissionDef(i, k, it, 35 + pick * 10, "Score $it points in total") }
+            }
+        }
+    }
+}
+
+/** One day's mission progress. [progress], [claimed] and [boosted] have one slot per mission. */
+class MissionState(val dayId: String, val progress: List<Int>, val claimed: List<Boolean>, val boosted: List<Boolean>) {
+    companion object {
+        fun fresh(dayId: String) = MissionState(dayId, listOf(0, 0, 0), listOf(false, false, false), listOf(false, false, false))
+    }
+}
+
+class Profile(
+    val shards: Long = 0,
+    val owned: Set<String> = emptySet(),
+    val equipped: Map<CosmeticKind, String> = emptyMap(),
+    val trials: List<SkinTrial> = emptyList(),
+    val daily: DailyState? = null,
+    val missions: MissionState? = null,
+    /** Economy events already applied (idempotency keys). */
+    val ledger: Set<String> = emptySet(),
+    /** Best planet index reached in a free run, and in each Daily seed (the ghost marker). */
+    val bestFreeIdx: Int = 0,
+    val bestDailyIdx: Map<String, Int> = emptyMap(),
+    val founders: Boolean = false,
+) {
+    fun copy(
+        shards: Long = this.shards, owned: Set<String> = this.owned, equipped: Map<CosmeticKind, String> = this.equipped,
+        trials: List<SkinTrial> = this.trials, daily: DailyState? = this.daily, missions: MissionState? = this.missions,
+        ledger: Set<String> = this.ledger, bestFreeIdx: Int = this.bestFreeIdx, bestDailyIdx: Map<String, Int> = this.bestDailyIdx,
+        founders: Boolean = this.founders,
+    ) = Profile(shards, owned, equipped, trials, daily, missions, ledger, bestFreeIdx, bestDailyIdx, founders)
+}
+
+class RunOutcome(val profile: Profile, val shardsEarned: Int, val expiredTrials: List<String>, val newlyDone: List<Int>)
+
+object Economy {
+    /** Shards a finished run is worth by itself: one per 10 points. */
+    fun runShards(score: Int): Int = if (score <= 0) 0 else score / 10
+
+    fun ownedOrFree(p: Profile, c: Cosmetic): Boolean = c.id in p.owned || (c.price == 0 && !c.founder) || (c.founder && p.founders)
+
+    /** Idempotent by [eventId]: the same grant applied twice adds nothing. */
+    fun grant(p: Profile, eventId: String, shards: Long): Profile =
+        if (shards <= 0 || eventId in p.ledger) p else p.copy(shards = p.shards + shards, ledger = p.ledger + eventId)
+
+    /** Makes the Founder's Pack cosmetics usable and equippable once the purchase is known. */
+    fun withFounders(p: Profile, on: Boolean): Profile = if (p.founders == on) p else p.copy(founders = on)
+
+    fun canBuy(p: Profile, id: String): Boolean {
+        val c = Catalog.get(id) ?: return false
+        return !c.founder && !ownedOrFree(p, c) && p.shards >= c.price
+    }
+
+    fun buy(p: Profile, id: String): Profile = if (!canBuy(p, id)) p else p.copy(shards = p.shards - Catalog.get(id)!!.price, owned = p.owned + id)
+
+    /** A cosmetic can be shown if it is owned, free, a Founder's item with the pack, or on an active trial. */
+    fun usable(p: Profile, id: String): Boolean {
+        val c = Catalog.get(id) ?: return false
+        return ownedOrFree(p, c) || SkinTrialPolicy.usable(emptySet(), p.trials, id)
+    }
+
+    fun equip(p: Profile, id: String): Profile {
+        val c = Catalog.get(id) ?: return p
+        if (!usable(p, id)) return p
+        return p.copy(equipped = p.equipped + (c.kind to id))
+    }
+
+    /** What the renderer should use now for [kind]: the equipped item if it is still usable, else the default. */
+    fun active(p: Profile, kind: CosmeticKind): Cosmetic {
+        val id = p.equipped[kind]
+        val c = if (id != null && usable(p, id)) Catalog.get(id) else null
+        return c ?: Catalog.defaultOf(kind)
+    }
+
+    fun missionsFor(p: Profile, dayId: String): MissionState = p.missions?.takeIf { it.dayId == dayId } ?: MissionState.fresh(dayId)
+
+    /** Apply a finished solo or Daily run: mission progress, the run's own shards and one skin-trial run. [kind] DUEL changes nothing. */
+    fun onRunCompleted(p: Profile, dayId: String, kind: RunKind, score: Int, streak: Int, runId: String): RunOutcome {
+        if (kind == RunKind.DUEL) return RunOutcome(p, 0, emptyList(), emptyList())
+        val defs = Missions.forDay(dayId)
+        val before = missionsFor(p, dayId)
+        val prog = before.progress.toMutableList()
+        val done = ArrayList<Int>()
+        for (d in defs) {
+            val old = prog[d.index]
+            val now = when (d.kind) {
+                MissionKind.SCORE_ONE_RUN -> maxOf(old, score)
+                MissionKind.STREAK -> maxOf(old, streak)
+                MissionKind.RUNS -> old + 1
+                MissionKind.TOTAL_SCORE -> old + maxOf(score, 0)
+            }
+            prog[d.index] = minOf(now, d.target)
+            if (old < d.target && prog[d.index] >= d.target) done.add(d.index)
+        }
+        val earned = runShards(score)
+        val trial = SkinTrialPolicy.onRunCompleted(p.trials, kind)
+        var q = p.copy(missions = MissionState(dayId, prog, before.claimed, before.boosted), trials = trial.trials)
+        q = grant(q, "run:$runId", earned.toLong())
+        for (id in trial.expired) {
+            val c = Catalog.get(id) ?: continue
+            if (q.equipped[c.kind] == id) q = q.copy(equipped = q.equipped - c.kind)
+        }
+        return RunOutcome(q, earned, trial.expired, done)
+    }
+
+    fun missionDone(p: Profile, dayId: String, d: MissionDef): Boolean = missionsFor(p, dayId).progress[d.index] >= d.target
+
+    /** Pay a finished mission once. [boost] adds the rewarded-video bonus on top (the ad itself is the caller's business). */
+    fun claim(p: Profile, dayId: String, d: MissionDef, boost: Boolean, cfg: PolicyConfig = PolicyConfig()): Profile {
+        val m = missionsFor(p, dayId)
+        if (!missionDone(p, dayId, d) || m.claimed[d.index]) return p
+        val claimed = m.claimed.toMutableList().also { it[d.index] = true }
+        val boosted = m.boosted.toMutableList().also { if (boost) it[d.index] = true }
+        var q = p.copy(missions = MissionState(dayId, m.progress, claimed, boosted))
+        q = grant(q, "mission:$dayId:${d.index}", d.reward.toLong())
+        if (boost) q = grant(q, ShardBoostPolicy.eventId("$dayId:${d.index}"), ShardBoostPolicy.bonus(cfg.sanitized(), d.reward))
+        return q
+    }
+
+    /** A rewarded view after the claim is not possible: the boost has to be taken with the claim, so the UI offers it before. */
+    fun claimInfo(p: Profile, dayId: String, d: MissionDef): MissionClaim {
+        val m = missionsFor(p, dayId)
+        return MissionClaim("$dayId:${d.index}", d.reward, missionDone(p, dayId, d), m.claimed[d.index], m.boosted[d.index])
+    }
+
+    fun startTrial(p: Profile, id: String, cfg: PolicyConfig = PolicyConfig()): Profile {
+        if (!SkinTrialPolicy.canOffer(p.owned, p.trials, id)) return p
+        val c = Catalog.get(id) ?: return p
+        if (ownedOrFree(p, c)) return p
+        return p.copy(trials = SkinTrialPolicy.grant(cfg.sanitized(), p.trials, id))
+    }
+
+    fun noteBestIdx(p: Profile, dailySeedId: String?, idx: Int): Profile {
+        if (dailySeedId == null) return if (idx > p.bestFreeIdx) p.copy(bestFreeIdx = idx) else p
+        val old = p.bestDailyIdx[dailySeedId] ?: 0
+        if (idx <= old) return p
+        // keep only the last few days
+        val m = (p.bestDailyIdx + (dailySeedId to idx)).entries.sortedBy { it.key }.takeLast(7).associate { it.key to it.value }
+        return p.copy(bestDailyIdx = m)
+    }
+}
+
+object ProfileCodec {
+    fun encode(p: Profile): String {
+        val sb = StringBuilder("v=1\n")
+        sb.append("shards=").append(p.shards).append('\n')
+        sb.append("owned=").append(p.owned.sorted().joinToString(",")).append('\n')
+        sb.append("eq=").append(p.equipped.entries.sortedBy { it.key.ordinal }.joinToString(",") { it.key.name + ":" + it.value }).append('\n')
+        sb.append("trials=").append(p.trials.joinToString(",") { it.cosmeticId + ":" + it.runsLeft }).append('\n')
+        p.daily?.let { sb.append("daily=").append(it.seedId).append(':').append(it.attemptsUsed).append(':').append(if (it.freeUsed) 1 else 0).append(':').append(it.adAttemptsGranted).append('\n') }
+        p.missions?.let {
+            sb.append("m=").append(it.dayId).append('|').append(it.progress.joinToString(",")).append('|')
+                .append(it.claimed.joinToString(",") { b -> if (b) "1" else "0" }).append('|').append(it.boosted.joinToString(",") { b -> if (b) "1" else "0" }).append('\n')
+        }
+        sb.append("ledger=").append(p.ledger.sorted().takeLast(400).joinToString(",")).append('\n')
+        sb.append("bestfree=").append(p.bestFreeIdx).append('\n')
+        sb.append("bestdaily=").append(p.bestDailyIdx.entries.sortedBy { it.key }.joinToString(",") { it.key + ":" + it.value }).append('\n')
+        sb.append("founders=").append(if (p.founders) 1 else 0).append('\n')
+        return sb.toString()
+    }
+
+    /** Anything unreadable gives a fresh profile for that field, never a crash: a damaged file must not lock the player out. */
+    fun decode(text: String?): Profile {
+        if (text.isNullOrEmpty()) return Profile()
+        val kv = HashMap<String, String>()
+        for (line in text.split('\n')) {
+            val i = line.indexOf('=')
+            if (i > 0) kv[line.substring(0, i)] = line.substring(i + 1)
+        }
+        if (kv["v"] != "1") return Profile()
+        fun list(k: String): List<String> = kv[k]?.split(',')?.filter { it.isNotEmpty() } ?: emptyList()
+        return try {
+            val eq = HashMap<CosmeticKind, String>()
+            for (e in list("eq")) { val j = e.indexOf(':'); if (j > 0) eq[CosmeticKind.valueOf(e.substring(0, j))] = e.substring(j + 1) }
+            val trials = list("trials").mapNotNull { val j = it.lastIndexOf(':'); if (j > 0) SkinTrial(it.substring(0, j), it.substring(j + 1).toInt()) else null }
+            val daily = kv["daily"]?.split(':')?.takeIf { it.size == 4 }?.let { DailyState(it[0], it[1].toInt(), it[2] == "1", it[3].toInt()) }
+            val missions = kv["m"]?.split('|')?.takeIf { it.size == 4 }?.let { s ->
+                val pr = s[1].split(',').map { it.toInt() }
+                if (pr.size != 3) null else MissionState(s[0], pr, s[2].split(',').map { it == "1" }, s[3].split(',').map { it == "1" })
+            }
+            val bd = list("bestdaily").mapNotNull { val j = it.lastIndexOf(':'); if (j > 0) it.substring(0, j) to it.substring(j + 1).toInt() else null }.toMap()
+            Profile(
+                shards = kv["shards"]?.toLongOrNull()?.coerceAtLeast(0) ?: 0, owned = list("owned").toSet(), equipped = eq, trials = trials,
+                daily = daily, missions = missions?.takeIf { it.claimed.size == 3 && it.boosted.size == 3 }, ledger = list("ledger").toSet(),
+                bestFreeIdx = kv["bestfree"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0, bestDailyIdx = bd, founders = kv["founders"] == "1",
+            )
+        } catch (e: Exception) {
+            Profile()
+        }
+    }
+}

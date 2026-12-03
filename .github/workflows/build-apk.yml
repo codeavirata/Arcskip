@@ -130,6 +130,7 @@ jobs:
           P_PGS_BOARD_DAILY: ${{ secrets.ARCSKIP_PGS_BOARD_DAILY || vars.ARCSKIP_PGS_BOARD_DAILY }}
           P_INTEGRITY_CLOUD_PROJECT: ${{ secrets.ARCSKIP_INTEGRITY_CLOUD_PROJECT || vars.ARCSKIP_INTEGRITY_CLOUD_PROJECT }}
           P_ADMOB_APP_ID: ${{ secrets.ARCSKIP_ADMOB_APP_ID || vars.ARCSKIP_ADMOB_APP_ID }}
+          P_LEADERBOARD_URL: ${{ secrets.ARCSKIP_LEADERBOARD_URL || vars.ARCSKIP_LEADERBOARD_URL }}
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -153,6 +154,7 @@ jobs:
           prop arcskip.pgsBoardDaily "$P_PGS_BOARD_DAILY"
           prop arcskip.integrityCloudProject "$P_INTEGRITY_CLOUD_PROJECT"
           prop arcskip.admobAppId "$P_ADMOB_APP_ID"
+          prop arcskip.leaderboardUrl "$P_LEADERBOARD_URL"
           prop arcskip.versionCode "$((100 + GITHUB_RUN_NUMBER))"
           if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
             printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
@@ -196,3 +198,69 @@ jobs:
       - name: Remove signing material
         if: always()
         run: rm -f "$RUNNER_TEMP/release.jks" ~/.gradle/gradle.properties
+
+  # Starts the debug APK in a real Android emulator and keeps screenshots and the log, so the game's screens are seen
+  # rather than assumed. It does not block anything else: an emulator that fails to boot is not a code failure.
+  emulator:
+    name: Emulator (${{ matrix.name }})
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: write # only to push the screenshots to the ci-screenshots branch
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: phone
+            profile: pixel_6
+          - name: tablet
+            profile: pixel_tablet
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: arcskip-debug-apk
+          path: apk
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run the app in the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: ${{ matrix.profile }}
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash tools/emulator-smoke.sh apk/app-debug.apk shots
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Emulator (${{ matrix.name }})"
+            echo "Verdict: $(cat shots/verdict.txt 2>/dev/null || echo 'emulator did not run')"
+            echo '```'; cat shots/info.txt 2>/dev/null; echo '```'
+            if [ -f shots/crash.txt ]; then echo '```'; cat shots/crash.txt; echo '```'; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emulator-${{ matrix.name }}
+          path: shots
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Publish screenshots to the ci-screenshots branch
+        if: always() && github.event_name != 'pull_request' || always() && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/publish-shots.sh shots "${{ matrix.name }}"
