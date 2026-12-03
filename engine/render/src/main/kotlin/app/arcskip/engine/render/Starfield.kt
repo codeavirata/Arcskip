@@ -128,7 +128,7 @@ class Starfield(private val sprites: Sprites) {
 
         val zone = scroll / ZONE_LEN
         if (NEBULAE) nebulae(c, unit, px, t, scroll, zone)
-        galaxies(c, unit, px, t, scroll)
+        if (NEBULAE) galaxies(c, unit, px, t, scroll)
         planets(c, unit, px, t, scroll, density)
         stars(c, px, t, scroll, density)
         belt(c, px, t, scroll, density)
@@ -193,14 +193,20 @@ class Starfield(private val sprites: Sprites) {
             val rad = pSize[i] * unit
             val layer = 0.07f + 0.05f * (i % 3)
             place(pFrac[i], pCross[i], rad * 2.6f, scroll * px * layer + t * (3f + i))
-            val body = pBody[i]
-            val glow = GLOW_OF_BODY[body]
-            sprites.glow(c, glow, gx, gy, rad * 2.2f, 0.16f)
-            if (pRing[i]) ring(c, gx, gy, rad, pTilt[i], density, glow, false)
-            sprites.sphere(c, body, gx, gy, rad, 0.5f)
-            // a soft terminator: the far side sinks into shadow
-            sprites.glowEllipse(c, Sprites.PAL, gx - rad * 0.35f, gy - rad * 0.4f, rad * 0.7f, rad * 0.5f, 0f, 0.05f)
-            if (pRing[i]) ring(c, gx, gy, rad, pTilt[i], density, glow, true)
+            // arcade black: a planet is a black sphere lit only by a thin warm rim on its upper left edge
+            if (pRing[i]) ring(c, gx, gy, rad, pTilt[i], density, 0, false)
+            paint.color = Color.BLACK
+            c.drawCircle(gx, gy, rad, paint)
+            val rimColor = if (i % 3 == 0) Color.rgb(255, 208, 0) else if (i % 3 == 1) Color.rgb(0, 229, 255) else Color.rgb(235, 235, 235)
+            for (k in 0 until 4) {
+                val sw = (1.5f + k * 2.2f) * density
+                line.strokeWidth = sw
+                line.color = Color.argb(150 - k * 34, Color.red(rimColor), Color.green(rimColor), Color.blue(rimColor))
+                val rr = rad - sw / 2f
+                arcRect.set(gx - rr, gy - rr, gx + rr, gy + rr)
+                c.drawArc(arcRect, 170f, 100f, false, line)
+            }
+            if (pRing[i]) ring(c, gx, gy, rad, pTilt[i], density, 0, true)
         }
     }
 

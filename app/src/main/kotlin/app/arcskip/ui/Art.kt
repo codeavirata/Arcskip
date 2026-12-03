@@ -424,9 +424,9 @@ class Poster(ctx: Context, private val title1: String, private val title2: Strin
         shape.moveTo(w * 0.62f + lean, 0f); shape.lineTo(w * 0.62f + lean + 26f * d, 0f); shape.lineTo(w * 0.62f + 26f * d, h); shape.lineTo(w * 0.62f, h); shape.close()
         fill.color = Ui.RED
         c.drawPath(shape, fill)
-        orb(c, w * 0.19f, h * 0.34f, 30f * d, Color.rgb(255, 210, 77))
-        orb(c, w * 0.40f, h * 0.55f, 21f * d, Color.rgb(255, 138, 61))
-        orb(c, w * 0.15f, h * 0.7f, 17f * d, Color.rgb(108, 123, 255))
+        orb(c, w * 0.17f, h * 0.25f, 28f * d, Color.rgb(255, 210, 77))
+        orb(c, w * 0.40f, h * 0.30f, 20f * d, Color.rgb(255, 138, 61))
+        orb(c, w * 0.29f, h * 0.14f, 11f * d, Color.rgb(108, 123, 255))
         c.restore()
         // the tag
         disp.textSize = 14f * d
