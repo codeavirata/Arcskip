@@ -4,6 +4,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.Typeface
 import app.arcskip.adaptive.HudKind
 import app.arcskip.adaptive.IRect
 import app.arcskip.adaptive.LayoutPlan
@@ -24,7 +25,7 @@ import app.arcskip.sim.SimSnapshot
 class HudRenderer(private val data: HudDataSource = PlaceholderHudData) {
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
-    private val txt = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) }
     private val buf = TextBuf(64)
     private val oval = RectF()
     private val hist = MultiplierHistory()
@@ -63,12 +64,30 @@ class HudRenderer(private val data: HudDataSource = PlaceholderHudData) {
         val w = plan.corridors[0].window
         val top = maxOf(w.top, plan.safe.top)
         val cx = w.centerX.toFloat()
-        text(c, buf.clear().add(s.score), cx, top + 8f * dp + 40f * dp, 40f * dp, WHITE, Paint.Align.CENTER, true)
+        txt.setShadowLayer(14f * dp, 0f, 0f, Color.argb(190, 90, 225, 255))
+        text(c, buf.clear().add(s.score), cx, top + 8f * dp + 44f * dp, 46f * dp, WHITE, Paint.Align.CENTER, true)
+        txt.clearShadowLayer()
+        val y = top + 8f * dp + 78f * dp
         if (s.fever) {
-            text(c, buf.clear().add("FEVER x2"), cx, top + 8f * dp + 66f * dp, 16f * dp, FEVER, Paint.Align.CENTER, true)
+            pill(c, cx, y, buf.clear().add("FEVER  x2"), FEVER)
         } else if (s.streak > 1) {
-            text(c, buf.clear().add("x").add(s.streak), cx, top + 8f * dp + 66f * dp, 16f * dp, ICE, Paint.Align.CENTER, false)
+            pill(c, cx, y, buf.clear().add("STREAK  x").add(s.streak), ICE)
         }
+    }
+
+    /** A small rounded tag with [b] inside, centred on ([cx], [cy]). */
+    private fun pill(c: Canvas, cx: Float, cy: Float, b: TextBuf, color: Int) {
+        txt.textSize = 13f * dp
+        txt.isFakeBoldText = true
+        val tw = txt.measureText(b.chars, 0, b.len)
+        val hw = tw / 2f + 14f * dp
+        val hh = 14f * dp
+        fill.color = Color.argb(60, Color.red(color), Color.green(color), Color.blue(color))
+        c.drawRoundRect(cx - hw, cy - hh, cx + hw, cy + hh, hh, hh, fill)
+        line.color = Color.argb(200, Color.red(color), Color.green(color), Color.blue(color))
+        line.strokeWidth = 1.4f * dp
+        c.drawRoundRect(cx - hw, cy - hh, cx + hw, cy + hh, hh, hh, line)
+        text(c, b, cx, cy + 4.6f * dp, 13f * dp, color, Paint.Align.CENTER, true)
     }
 
     private fun drawSideScore(c: Canvas, r: IRect, s: SimSnapshot, label: String, color: Int, align: Paint.Align) {
@@ -86,17 +105,26 @@ class HudRenderer(private val data: HudDataSource = PlaceholderHudData) {
     }
 
     private fun drawPause(c: Canvas, r: IRect, f: HudFrame) {
-        panel(c, r, 36)
         val cx = r.centerX.toFloat()
         val cy = r.centerY.toFloat()
-        val h = r.height * 0.18f
+        val rad = minOf(r.width, r.height) * 0.5f
+        fill.color = Color.argb(48, 140, 165, 255)
+        c.drawCircle(cx, cy, rad, fill)
+        line.color = Color.argb(130, 160, 205, 255)
+        line.strokeWidth = 1.6f * dp
+        c.drawCircle(cx, cy, rad - dp, line)
+        val h = r.height * 0.17f
         fill.color = if (f.phase == ResumeGate.Phase.PAUSED_USER) ICE else WHITE
         c.drawRoundRect(cx - h * 0.9f, cy - h, cx - h * 0.2f, cy + h, 2f * dp, 2f * dp, fill)
         c.drawRoundRect(cx + h * 0.2f, cy - h, cx + h * 0.9f, cy + h, 2f * dp, 2f * dp, fill)
     }
 
     private fun drawModeToggle(c: Canvas, r: IRect, duel: Boolean) {
-        panel(c, r, 36)
+        fill.color = Color.argb(48, 140, 165, 255)
+        c.drawRoundRect(r.left.toFloat(), r.top.toFloat(), r.right.toFloat(), r.bottom.toFloat(), r.height * 0.5f, r.height * 0.5f, fill)
+        line.color = Color.argb(130, 160, 205, 255)
+        line.strokeWidth = 1.6f * dp
+        c.drawRoundRect(r.left + dp, r.top + dp, r.right - dp, r.bottom - dp, r.height * 0.5f, r.height * 0.5f, line)
         text(c, buf.clear().add(if (duel) "1P" else "1v1"), r.centerX.toFloat(), r.centerY + 5f * dp, 14f * dp, WHITE, Paint.Align.CENTER, true)
     }
 
@@ -252,14 +280,14 @@ class HudRenderer(private val data: HudDataSource = PlaceholderHudData) {
                 line.strokeWidth = 6f * dp
                 c.drawArc(oval, -90f, 360f * f.fractionLeft, false, line)
             }
-            ResumeGate.Phase.PAUSED_USER, ResumeGate.Phase.PAUSED_HOST -> for (i in 0 until corridors.size) {
+            ResumeGate.Phase.PAUSED_USER, ResumeGate.Phase.PAUSED_HOST -> if (!f.hideEndCards || f.phase == ResumeGate.Phase.PAUSED_HOST) for (i in 0 until corridors.size) {
                 val w = corridors[i].window
                 scrim(c, w, 170)
                 text(c, buf.clear().add("PAUSED"), w.centerX.toFloat(), w.centerY.toFloat(), 40f * dp, WHITE, Paint.Align.CENTER, true)
                 text(c, buf.clear().add("tap to resume"), w.centerX.toFloat(), w.centerY + 32f * dp, 16f * dp, DIM_TEXT, Paint.Align.CENTER, false)
             }
             ResumeGate.Phase.RUNNING -> {
-                if (duel) drawDuelStatus(c, plan, f, s0, s1) else if (s0.state == Sim.DEAD) drawGameOver(c, plan, f, s0)
+                if (duel) drawDuelStatus(c, plan, f, s0, s1) else if (s0.state == Sim.DEAD && !f.hideEndCards) drawGameOver(c, plan, f, s0)
             }
         }
     }
@@ -279,7 +307,7 @@ class HudRenderer(private val data: HudDataSource = PlaceholderHudData) {
         if (corridors.size < 2) return
         if (s0.state == Sim.DEAD) drawOut(c, corridors[0].window)
         if (s1.state == Sim.DEAD) drawOut(c, corridors[1].window)
-        if (f.outcome == 0) return
+        if (f.outcome == 0 || f.hideEndCards) return
         val cx = if (plan.splitMid < 0) plan.safe.centerX.toFloat() else plan.splitMid.toFloat()
         val cy = plan.safe.centerY.toFloat()
         val rad = 150f * dp

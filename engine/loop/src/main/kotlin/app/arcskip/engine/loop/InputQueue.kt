@@ -9,6 +9,12 @@ object Command {
     const val TAP_P2 = 1
     const val PAUSE = 2
     const val MODE_TOGGLE = 3
+
+    /** Leave the menu (or restart a run in progress, or retry after a death) with a fresh run. */
+    const val START = 4
+
+    /** Abandon the run, if any, and go back to the menu. */
+    const val MENU = 5
 }
 
 /**

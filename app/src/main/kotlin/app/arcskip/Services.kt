@@ -7,6 +7,8 @@ import android.content.SharedPreferences
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.widget.Toast
+import com.google.android.gms.games.PlayGames
 import android.util.Log
 import android.widget.FrameLayout
 import app.arcskip.boards.ClientInfo
@@ -102,6 +104,18 @@ class Services(private val app: Application) {
         else MaxAdProvider(MaxAdUnits(BuildConfig.MAX_REWARDED_UNIT, BuildConfig.MAX_INTERSTITIAL_UNIT, BuildConfig.MAX_BANNER_UNIT), { bannerHost })
     val ads = AdCoordinator(PolicyConfig(), adProvider, PrefsAdGate(prefs), { purchases.current }, clock)
 
+    // ---- screens ---------------------------------------------------------------------------------------------
+    /** The Ranks button needs Play Games to be configured (its app id and the all-time board id). */
+    val leaderboardAvailable: Boolean get() = BuildConfig.PGS_APP_ID.isNotEmpty() && BuildConfig.PGS_BOARD_ALL_TIME.isNotEmpty()
+
+    /** Opens Google's own leaderboard screen for the all-time board. */
+    fun showLeaderboard(a: Activity) {
+        if (!leaderboardAvailable) return
+        PlayGames.getLeaderboardsClient(a).getLeaderboardIntent(BuildConfig.PGS_BOARD_ALL_TIME)
+            .addOnSuccessListener { intent -> a.startActivityForResult(intent, RC_LEADERBOARD) }
+            .addOnFailureListener { Toast.makeText(a, "Sign in to Google Play Games to see the ranks.", Toast.LENGTH_LONG).show() }
+    }
+
     // ---- Activity lifecycle (main thread) -------------------------------------------------------------------
     fun onActivityCreated(a: Activity, host: FrameLayout) {
         bannerHost = host
@@ -172,6 +186,7 @@ class Services(private val app: Application) {
     private companion object {
         const val TAG = "ArcSkip"
         const val PUMP_EVERY_MS = 5L * 60_000
+        const val RC_LEADERBOARD = 9004
     }
 }
 

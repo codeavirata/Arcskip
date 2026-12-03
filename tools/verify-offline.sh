@@ -70,9 +70,9 @@ kc "$OUT/servertest"    "$SRVCP"                                   $(src backend
 [ $fail -eq 0 ] && echo "compiled 32 source sets"
 
 if [ "${1:-}" = "--android-typecheck" ]; then
-  step "android shell type-check (against hand-written stubs, not the real SDK)"
+  step "android adapters type-check (against hand-written stubs; the drawing code, screens and app are compiled for real by the Gradle build)"
   kc "$OUT/android" "$OUT/sim:$OUT/replay:$OUT/loop:$OUT/layout:$OUT/hudcore:$OUT/duel:$OUT/host:$OUT/policy:$OUT/mon:$OUT/wire:$OUT/integ:$OUT/boards" $(src tools/android-stubs) \
-    $(src adaptive/posture/src feature/hud/src engine/render/src monetization/android/src integrity/android/src boards/android/src app/src) || fail=1
+    $(src adaptive/posture/src monetization/android/src integrity/android/src boards/android/src) || fail=1
   [ $fail -eq 0 ] && echo "ok"
 fi
 

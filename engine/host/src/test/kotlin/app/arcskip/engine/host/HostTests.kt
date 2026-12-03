@@ -39,10 +39,10 @@ object HostTests {
         override fun onWantSplitChanged(want: Boolean) { wants.add(want) }
     }
 
-    private class Rig(first: LayoutPlan? = null) {
+    private class Rig(first: LayoutPlan? = null, menu: Boolean = false, tapRestarts: Boolean = true) {
         val rec = Rec()
         private var n = 0L
-        val host = GameHost({ n++ * 7919L + 0x1234_5678L }, rec)
+        val host = GameHost({ n++ * 7919L + 0x1234_5678L }, rec, menu, tapRestarts)
         var t = 1_000_000_000L
 
         init { if (first != null) host.submitPlan(first) }
@@ -263,6 +263,84 @@ object HostTests {
             h.check(r.host.solo.seedId != seed1, "new seed")
             h.check(r.sim.tick < 5, "fresh sim")
             h.eq(r.phase, ResumeGate.Phase.RUNNING, "no countdown for a restart")
+        }
+
+        h.test("menu: nothing runs until Play; Play starts a fresh run; Menu stops it and Back leaves the app") {
+            val r = Rig(phone, menu = true)
+            r.frames(120)
+            h.check(r.host.inMenu, "starts in the menu")
+            h.eq(r.sim.tick, 0, "the sim does not tick in the menu")
+            h.eq(r.rec.soloEnded, 0, "no run ended")
+            r.host.tap(0)
+            r.host.pause()
+            r.frames(5)
+            h.eq(r.sim.tapCount, 0, "taps are ignored in the menu")
+            h.eq(r.phase, ResumeGate.Phase.RUNNING, "pause does nothing in the menu")
+            r.host.start()
+            r.frames(30)
+            h.check(!r.host.inMenu, "left the menu")
+            h.check(r.sim.tick > 0 && r.host.session.inProgress, "a run is live")
+            h.check(r.host.handleBack(), "Back pauses a live run")
+            r.frames(3)
+            h.eq(r.phase, ResumeGate.Phase.PAUSED_USER, "paused")
+            r.host.toMenu()
+            r.frames(3)
+            h.check(r.host.inMenu, "back on the menu")
+            val tick = r.sim.tick
+            r.frames(60)
+            h.eq(r.sim.tick, tick, "frozen")
+            h.check(!r.host.handleBack(), "Back on the menu leaves the app")
+            h.eq(r.rec.soloEnded, 0, "an abandoned run is not recorded")
+            r.host.start()
+            r.frames(5)
+            h.check(r.host.session.inProgress && r.sim.tick in 1..20, "Play again gives a fresh run")
+            h.eq(r.phase, ResumeGate.Phase.RUNNING, "and no countdown")
+        }
+
+        h.test("menu: Start while a run is live restarts it with a new seed (the pause screen's Restart)") {
+            val r = Rig(phone, menu = true)
+            r.host.start()
+            r.frames(40)
+            val seed = r.host.solo.seedId
+            r.host.start()
+            r.frames(2)
+            h.check(r.host.solo.seedId != seed, "new seed")
+            h.check(r.sim.tick < 5, "fresh sim")
+        }
+
+        h.test("menu: a duel is chosen from the menu, and Menu returns to solo") {
+            val r = Rig(tablet, menu = true)
+            r.frames(10)
+            r.host.toggleMode()
+            r.frame()
+            h.eq(r.rec.wants.toList(), listOf(true), "wish announced")
+            r.host.submitPlan(tabletSplit)
+            r.frame()
+            h.check(r.host.session === r.host.duel, "duel session is selected")
+            h.check(r.host.inMenu, "but still on the menu")
+            h.eq(r.host.duel.match.a.tick, 0, "and nothing ticks")
+            r.host.start()
+            r.frames(20)
+            h.check(!r.host.inMenu && r.host.duel.inProgress && r.host.duel.match.a.tick > 0, "the duel is live")
+            r.host.toMenu()
+            r.frame()
+            h.eq(r.rec.wants.toList(), listOf(true, false), "the wish is dropped")
+            r.host.submitPlan(tablet)
+            r.frame()
+            h.check(r.host.session === r.host.solo && r.host.inMenu, "solo again, still on the menu")
+        }
+
+        h.test("a screen with its own Retry button: tapping after death does not restart") {
+            val r = Rig(phone, tapRestarts = false)
+            r.until(6000) { !r.host.session.inProgress }
+            h.check(!r.host.session.inProgress, "the run ended on its own")
+            r.frames(20)
+            r.host.tap(0)
+            r.frames(3)
+            h.check(!r.host.session.inProgress, "a tap does not restart")
+            r.host.start()
+            r.frames(2)
+            h.check(r.host.session.inProgress, "the Retry button does")
         }
 
         h.test("a window that is too small does not run the sim and ignores taps") {

@@ -13,6 +13,8 @@ import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import app.arcskip.adaptive.LayoutPlan
+import app.arcskip.adaptive.Mode
+import app.arcskip.adaptive.ResumeGate
 import app.arcskip.adaptive.posture.InputBridge
 import app.arcskip.adaptive.posture.InputSink
 import app.arcskip.duel.DuelSession
@@ -57,9 +59,12 @@ class GameSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.Ca
                 post { modeListener?.invoke(want) }
             }
         },
+        startInMenu = true,
+        tapRestarts = false, // the game-over card has its own Retry button
     )
-    private val world = WorldRenderer()
-    private val stars = Starfield()
+    private val sprites = Sprites()
+    private val world = WorldRenderer(sprites)
+    private val stars = Starfield(sprites)
     private val hud = HudRenderer()
     private val frame = HudFrame()
     private val bridge = InputBridge({ uiPlan }, this)
@@ -78,8 +83,14 @@ class GameSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.Ca
     /** Told on the game thread when a solo run ends. Duels are never reported. */
     @Volatile var runListener: RunListener? = null
 
+    /** Told on the UI thread when the game moves between menu, play, pause and game over. */
+    @Volatile var uiListener: UiStateListener? = null
+
     /** Told on the UI thread when the player toggles a 1v1 (or the layout cancels it): true means "wants Split-Orbit". */
     var modeListener: ((Boolean) -> Unit)? = null
+
+    private var lastUi = -1
+    private val menuBackdrop = MenuBackdrop(stars, sprites)
 
     private var thread: HandlerThread? = null
     private var handler: Handler? = null
@@ -98,6 +109,27 @@ class GameSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.Ca
         uiPlan = p
         host.submitPlan(p)
     }
+
+    /** True when the current window can host a 1v1 (a tablet, an unfolded foldable, a wide split). */
+    val duelAvailable: Boolean get() = uiPlan?.splitOrbitAvailable == true
+
+    /** Menu Play: a fresh solo run. */
+    fun play() = host.start()
+
+    /** Menu Duel: ask for Split-Orbit and start it. Only call when [duelAvailable]. */
+    fun duel() {
+        host.toggleMode()
+        host.start()
+    }
+
+    /** Pause card Resume: the same toggle the pause button uses (it counts down 3 seconds first). */
+    fun resume() = host.pause()
+
+    /** Retry and Restart: a fresh run now. */
+    fun restart() = host.start()
+
+    /** Abandon whatever is on screen and show the menu. */
+    fun toMenu() = host.toMenu()
 
     /** Back gesture or key: pauses a live run and returns true; false means "nothing to pause, let the app handle it". */
     fun handleBack(): Boolean = host.handleBack()
@@ -154,16 +186,43 @@ class GameSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.Ca
         if (!running) return
         val now = SystemClock.elapsedRealtimeNanos()
         if (host.onFrame(frameTimeNanos, now)) host.plan?.let { render(it, now) }
+        publishUiState(now)
         choreographer?.postFrameCallback(this)
+    }
+
+    /** Game thread: works out which screen should be showing and, when that changes, tells the UI thread once. */
+    private fun publishUiState(now: Long) {
+        val p = host.plan ?: return
+        val session = host.session
+        val state = when {
+            host.inMenu -> UiState.MENU
+            host.gate.phase == ResumeGate.Phase.PAUSED_USER -> UiState.PAUSED
+            !session.inProgress && host.sinceDeathMs(now) >= END_CARD_DELAY_MS -> UiState.OVER
+            else -> UiState.PLAYING
+        }
+        if (state == lastUi) return
+        lastUi = state
+        val s0 = session.snapshot(0)
+        val s1 = session.snapshot(session.playerCount - 1)
+        val score = s0.score
+        val streak = s0.maxStreak
+        val outcome = host.outcomeCode()
+        val score2 = s1.score
+        val duel = p.mode == Mode.SPLIT_ORBIT
+        post { uiListener?.onUiState(state, score, streak, outcome, score2, duel) }
     }
 
     private fun render(p: LayoutPlan, now: Long) {
         val canvas = holder.lockHardwareCanvas() ?: return
         try {
+            if (host.inMenu) {
+                menuBackdrop.draw(canvas, p, now)
+                return
+            }
             val session = host.session
             stars.draw(canvas, p.windowW, p.windowH, now, p.corridors[0].transform.rotation, p.density)
             for (i in 0 until p.corridors.size) {
-                world.draw(canvas, p.corridors[i], session.snapshot(if (i < session.playerCount) i else 0), host.runner.alpha)
+                world.draw(canvas, p.corridors[i], i, session.snapshot(if (i < session.playerCount) i else 0), host.runner.alpha, now)
             }
             frame.phase = host.gate.phase
             frame.secondsLeft = host.gate.secondsLeft
@@ -172,6 +231,7 @@ class GameSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.Ca
             frame.sinceDeathMs = host.sinceDeathMs(now)
             frame.outcome = host.outcomeCode()
             val sincePad = (now - padTapNs).toFloat() / PAD_FLASH_NS
+            frame.hideEndCards = uiListener != null
             frame.padFlash = if (padTapNs == 0L || sincePad >= 1f) 0f else 1f - sincePad
             hud.draw(canvas, p, frame, session.snapshot(0), session.snapshot(session.playerCount - 1))
         } finally {
@@ -193,5 +253,6 @@ class GameSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.Ca
     private companion object {
         const val TAG = "Arcskip"
         const val PAD_FLASH_NS = 160_000_000f
+        const val END_CARD_DELAY_MS = 650L
     }
 }

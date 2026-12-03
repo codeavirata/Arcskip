@@ -29,6 +29,10 @@ import java.util.concurrent.atomic.AtomicReference
 class GameHost(
     private val newSeedMaterial: () -> Long,
     private val events: Events,
+    /** True: wait on the menu until [start] is called, instead of beginning a run with the first layout. */
+    startInMenu: Boolean = false,
+    /** False when the screen has its own Retry button: a tap after a death then does nothing. */
+    private val tapRestarts: Boolean = true,
 ) {
     interface Events {
         /** A solo run just ended; the host app writes the replay. */
@@ -61,6 +65,11 @@ class GameHost(
     private var wantSplit = false
     private var lastHostActive = true
     private var recorded = false
+    private var menu = startInMenu
+
+    /** True while the menu is up: nothing ticks and no run exists. Written on the game thread, readable anywhere. */
+    @Volatile var inMenu = startInMenu
+        private set
 
     /** Elapsed-realtime nanoseconds at which the current run ended; 0 while it is live. */
     var deadSinceNs = 0L
@@ -87,6 +96,16 @@ class GameHost(
 
     fun toggleMode() {
         queue.offer(Command.MODE_TOGGLE)
+    }
+
+    /** Start a fresh run: from the menu, as a retry after a death, or as a restart from the pause screen. */
+    fun start() {
+        queue.offer(Command.START)
+    }
+
+    /** Abandon the current run (it is not recorded) and go back to the menu. */
+    fun toMenu() {
+        queue.offer(Command.MENU)
     }
 
     /** Back: pauses a live run and returns true; false means there was nothing to pause and the app should handle it. */
@@ -121,13 +140,13 @@ class GameHost(
 
         gate.onFrame(frameTimeNs)
         if (gate.consumeResumed()) runner.restart() // the pause must not show up as one huge catch-up step
-        if (gate.simMayRun && !p.tooSmall) {
+        if (!menu && gate.simMayRun && !p.tooSmall) {
             runner.onFrame(frameTimeNs)
             session.clearEvents() // no audio or event consumers yet
             if (!session.inProgress && !recorded) onRunEnded(nowNs)
         }
         session.fillSnapshots()
-        backConsumable = session.inProgress && (gate.phase == ResumeGate.Phase.RUNNING || gate.phase == ResumeGate.Phase.COUNTDOWN)
+        backConsumable = !menu && session.inProgress && (gate.phase == ResumeGate.Phase.RUNNING || gate.phase == ResumeGate.Phase.COUNTDOWN)
         return true
     }
 
@@ -160,18 +179,37 @@ class GameHost(
                 Command.TAP_P2 -> onTap(1, nowNs)
                 Command.PAUSE -> onPauseCommand()
                 Command.MODE_TOGGLE -> onModeToggle()
+                Command.START -> onStart()
+                Command.MENU -> onMenu()
             }
+        }
+    }
+
+    private fun onStart() {
+        if (plan == null) return
+        menu = false
+        inMenu = false
+        startRun()
+    }
+
+    private fun onMenu() {
+        menu = true
+        inMenu = true
+        gate.reset()
+        if (wantSplit) {
+            wantSplit = false // the next Play is a solo run unless the player asks for a duel again
+            events.onWantSplitChanged(false)
         }
     }
 
     private fun onTap(player: Int, nowNs: Long) {
         val p = plan ?: return
-        if (p.tooSmall) return
+        if (menu || p.tooSmall) return
         when (gate.phase) {
             ResumeGate.Phase.RUNNING -> {
                 if (session.inProgress) {
                     if (player < session.playerCount) session.tap(player)
-                } else if (nowNs - deadSinceNs > RESTART_AFTER_NS) {
+                } else if (tapRestarts && nowNs - deadSinceNs > RESTART_AFTER_NS) {
                     startRun() // skippable death: a tap after 120 ms starts the next run at once
                 }
             }
@@ -181,6 +219,7 @@ class GameHost(
     }
 
     private fun onPauseCommand() {
+        if (menu) return
         when (gate.phase) {
             ResumeGate.Phase.RUNNING, ResumeGate.Phase.COUNTDOWN -> gate.userPause(session.inProgress)
             ResumeGate.Phase.PAUSED_USER -> gate.userResume()
@@ -208,7 +247,7 @@ class GameHost(
         if (old == null || (session === duel) != duelNow) {
             session = if (duelNow) duel else solo
             runner = if (duelNow) duelRunner else soloRunner
-            startRun()
+            if (!menu) startRun()
             return
         }
         val tol = (LayoutTuning.SIGNIFICANT_DP * p.density).toInt()
