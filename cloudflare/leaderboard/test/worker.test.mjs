@@ -24,9 +24,9 @@ function fakeD1() {
 }
 
 const T = Date.UTC(2026, 11, 3, 10, 0, 0); // Thursday 3 Dec 2026
-const env = () => ({ DB: fakeD1(), SIM_VERSIONS: 's5', BLOCKED_WORDS: 'badword' });
+const env = () => ({ DB: fakeD1(), SIM_VERSIONS: 's6', BLOCKED_WORDS: 'badword' });
 const pid = (n) => 'player-' + String(n).padStart(12, '0');
-const body = (o = {}) => ({ player: pid(1), name: 'Nova', score: 20, streak: 4, ticks: 3000, sim: 's5', seed: 'Gabc123', build: 5, replay: '{"v":1}', ...o });
+const body = (o = {}) => ({ player: pid(1), name: 'Nova', score: 20, streak: 4, ticks: 3000, sim: 's6', seed: 'Gabc123', build: 5, replay: '{"v":1}', ...o });
 const post = (e, o, now = T, ip = '1.1.1.1') =>
   handle(new Request('https://x/api/score', { method: 'POST', body: JSON.stringify(o), headers: { 'cf-connecting-ip': ip } }), e, now);
 const get = (e, q, now = T, ip = '1.1.1.1') => handle(new Request('https://x/api/leaderboard?' + q, { headers: { 'cf-connecting-ip': ip } }), e, now);
@@ -47,7 +47,7 @@ test('names are cleaned and blocked words refused', () => {
 });
 
 test('submission checks: shape, sim version and plausibility', () => {
-  const e = { SIM_VERSIONS: 's5' };
+  const e = { SIM_VERSIONS: 's6' };
   assert.equal(checkSubmission(body(), e), null);
   assert.equal(checkSubmission(body({ score: 0 }), e), 'bad score');
   assert.equal(checkSubmission(body({ streak: 99 }), e), 'bad streak');

@@ -71,6 +71,11 @@ class WorldRenderer(private val sprites: Sprites) {
     private val trailAt = LongArray(2)
     // visual spin of the orb, per corridor: angle in radians, advanced by wall clock from the sim's spin (heading turn rate)
     private val orbAng = FloatArray(2)
+    // level banner: the tier last seen, when it went up, per corridor
+    private val lastTier = intArrayOf(-1, -1)
+    private val bannerAt = LongArray(2)
+    private val bannerLv = IntArray(2)
+    private val bannerText = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; textSize = 64f; isFakeBoldText = true; style = Paint.Style.FILL }
     private val orbAngAt = LongArray(2)
 
     // per-corridor memory used only to notice a lock or a crash
@@ -163,7 +168,23 @@ class WorldRenderer(private val sprites: Sprites) {
         drawHazards(c, s, a)
         drawOrb(c, ci, s, a, nowNs)
         drawEffects(c, ci, nowNs)
+        drawLevelBanner(c, ci, nowNs)
         remember(ci, s, a)
+        c.restore()
+    }
+
+    /** "LEVEL n" for about two seconds after the run climbs to a new tier, drawn in screen-fixed logical space. */
+    private fun drawLevelBanner(c: Canvas, ci: Int, nowNs: Long) {
+        val age = (nowNs - bannerAt[ci]) * 1e-9f
+        if (bannerAt[ci] == 0L || age < 0f || age > 2.2f) return
+        val fadeIn = (age / 0.25f).coerceIn(0f, 1f)
+        val fadeOut = ((2.2f - age) / 0.6f).coerceIn(0f, 1f)
+        val k = minOf(fadeIn, fadeOut)
+        c.save()
+        c.translate(0f, -camY[ci])
+        val rise = (1f - fadeIn) * 30f
+        bannerText.color = Color.argb((255 * k).toInt(), 255, 236, 170)
+        c.drawText("LEVEL " + bannerLv[ci], Logical.W / 2f, Logical.H * 0.30f + rise, bannerText)
         c.restore()
     }
 
@@ -443,6 +464,8 @@ class WorldRenderer(private val sprites: Sprites) {
         if (s.tick < lastTick[ci] || (s.tick <= 1 && lastState[ci] == Sim.DEAD)) {
             // a new run: forget the old trail and effects
             trailN[ci] = 0
+            lastTier[ci] = -1
+            bannerAt[ci] = 0L
             lastHost[ci] = -1
             lastState[ci] = -1
             camY[ci] = 0f
@@ -454,6 +477,8 @@ class WorldRenderer(private val sprites: Sprites) {
             if (ci == 0) cues?.runStarted()
         }
         lastTick[ci] = s.tick
+        if (lastTier[ci] >= 0 && s.tier > lastTier[ci]) { bannerAt[ci] = nowNs; bannerLv[ci] = s.tier + 1 }
+        lastTier[ci] = s.tier
         if (ci == 0 && s.score != lastScore) { lastScore = s.score; cues?.score(s.score) }
         if (ci == 0 && lastState[ci] == Sim.ORBITING && s.state == Sim.FLYING) cues?.launched()
         if (lastHost[ci] != -1 && s.hostIdx > lastHost[ci]) {

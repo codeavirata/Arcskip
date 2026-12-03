@@ -930,27 +930,40 @@ class Sim {
     }
 
     private fun spawnHazard(n: Int, t: Int, ax: Int, ay: Int, bx: Int, by: Int) {
+        val side = spawnHazardOne(n, t, ax, ay, bx, by, Tuning.SALT_HAZARD, 0)
+        if (side == 0) return
+        // s6: from level 6 a gap can hold a second hazard, on the other side of the corridor, from its own seeded draw
         val r = rng
-        r.reseed(hashN(seed, n, Tuning.SALT_HAZARD))
-        if (!r.chance(Tuning.HAZARD_PCT[t])) return
+        r.reseed(hashN(seed, n, Tuning.SALT_HAZARD2))
+        if (r.chance(Tuning.DOUBLE_PCT[t])) spawnHazardOne(n, t, ax, ay, bx, by, Tuning.SALT_HAZARD3, -side)
+    }
+
+    /** Places one hazard in the gap before planet [n]. Returns the side of the corridor it was placed on (-1 or 1), or 0 when nothing was placed. */
+    private fun spawnHazardOne(n: Int, t: Int, ax: Int, ay: Int, bx: Int, by: Int, salt: Int, forceSide: Int): Int {
+        val r = rng
+        r.reseed(hashN(seed, n, salt))
+        if (forceSide == 0 && !r.chance(Tuning.HAZARD_PCT[t])) return 0
         val roll = r.below(100)
         val kind = when (t) {
             1 -> H_SINGLE
             2 -> if (roll < 40) H_SINGLE else H_PAIR
             3 -> if (roll < 25) H_SINGLE else if (roll < 55) H_PAIR else H_WELL
-            else -> if (roll < 20) H_SINGLE else if (roll < 45) H_PAIR else if (roll < 70) H_WELL else H_COMET
+            4, 5, 6 -> if (roll < 20) H_SINGLE else if (roll < 45) H_PAIR else if (roll < 70) H_WELL else H_COMET
+            else -> if (roll < 10) H_SINGLE else if (roll < 30) H_PAIR else if (roll < 65) H_WELL else H_COMET
         }
         val frac = if (kind == H_WELL) 50 else 35 + r.below(31)
         val hy = ay + ((by - ay).toLong() * frac / 100).toInt()
         val midX = (ax + bx) / 2
-        val side = r.sign()
+        val rolledSide = r.sign()
+        val side = if (forceSide != 0) forceSide else rolledSide
         val lateral = fx(r.range(80, 240)) * side
         val i = freeHazard()
-        if (i < 0) return
+        if (i < 0) return 0
+        val ramp = Tuning.ramp(t)
         when (kind) {
             H_SINGLE -> {
                 val aU = r.range(60, 140)
-                val v = r.range(40, 90)
+                val v = r.range(40, 90) * ramp / 100
                 val radius = fx(r.range(Tuning.AST_R_MIN, Tuning.AST_R_MAX))
                 val amp = fx(aU)
                 fillHazard(i, H_SINGLE, n - 1, iclamp(midX + lateral, amp + radius + fx(60), fx(CORRIDOR_W_U) - amp - radius - fx(60)), hy)
@@ -966,10 +979,10 @@ class Sim {
                     hKind[i] = H_NONE
                     f
                 }
-                if (j < 0) return
+                if (j < 0) return 0
                 val radius = fx(r.range(Tuning.AST_R_MIN, Tuning.PAIR_R_MAX))
                 val arm = fx(Tuning.PAIR_ARM_U)
-                val mil = r.range(250, 500)
+                val mil = r.range(250, 500) * ramp / 100
                 val omega = r.sign() * ((1L shl 32) * mil / (Tuning.HZ * 1000L)).toInt()
                 val ph0 = (r.nextLong() ushr 32).toInt()
                 val cx = iclamp(midX + lateral, arm + radius + fx(60), fx(CORRIDOR_W_U) - arm - radius - fx(60))
@@ -982,10 +995,10 @@ class Sim {
                 val off = fx(r.range(-150, 150))
                 fillHazard(i, H_WELL, n - 1, iclamp(midX + off, fx(150), fx(CORRIDOR_W_U - 150)), hy)
                 hR[i] = fx(Tuning.WELL_RADIUS_U)
-                hSpeed[i] = Tuning.WELL_G_TICK2
+                hSpeed[i] = (Tuning.WELL_G_TICK2.toLong() * ramp / 100).toInt()
             }
             else -> { // comet
-                val sp = r.range(900, 1100)
+                val sp = r.range(900, 1100) * ramp / 100
                 val dir = r.sign()
                 val span = Tuning.COMET_SPAN_U
                 fillHazard(i, H_COMET, n - 1, 0, hy)
@@ -995,6 +1008,7 @@ class Sim {
                 hPh0[i] = fx(r.below(span))
             }
         }
+        return side
     }
 
     private fun fillHazard(i: Int, kind: Int, gap: Int, x: Int, y: Int) {

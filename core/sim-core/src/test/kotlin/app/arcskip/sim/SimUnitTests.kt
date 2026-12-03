@@ -162,9 +162,12 @@ object SimUnitTests {
         }
 
         h.test("orbit: with no tap the ring collapses at each tier's T_collapse") {
-            val starts = intArrayOf(0, 10, 25, 50, 80)
-            for (t in 0 until 5) {
-                val s = newSim(idx = starts[t])
+            val starts = Tuning.TIER_FROM
+            for (t in 0 until Tuning.TIERS) {
+                // a pulsing start planet starts with a ring that is bigger or smaller than the tier's, so use the first seed with the plain size
+                var seed = 1234567L
+                while (newSim(seed = seed, idx = starts[t]).hostR0 != Tuning.r0(t)) seed++
+                val s = newSim(seed = seed, idx = starts[t])
                 h.eq(s.tier, t, "tier at start index ${starts[t]}")
                 var n = 0
                 while (s.state != Sim.DEAD && n < 2000) { s.step(false); n++ }
@@ -445,7 +448,7 @@ object SimUnitTests {
 
         h.test("asteroid: no tunnelling at the fastest closing speed for any minimum-radius asteroid") {
             // closing speed = orb cap + comet maximum, per tick; must stay below the smallest hit radius
-            val closing = Tuning.SPEED_CLAMP_TICK + fx(1100) / Tuning.HZ
+            val closing = Tuning.SPEED_CLAMP_TICK + fx(1100 * Tuning.ramp(Tuning.TIERS - 1) / 100) / Tuning.HZ
             val minHit = Tuning.ORB_R + fx(Tuning.AST_R_MIN)
             h.check(closing < minHit, "closing ${closing / 65536.0} u/tick < min hit radius ${minHit / 65536.0}")
             // brute force: sweep an orb across a stationary asteroid at the cap speed from many offsets
@@ -682,7 +685,7 @@ object SimUnitTests {
         }
 
         h.test("generation: spacing, lateral steps and corridor limits hold for every tier") {
-            for (t in 0 until 5) {
+            for (t in 0 until Tuning.TIERS) {
                 for (seed in 1L..40L) {
                     val s = newSim(seed = seed * 104729L, idx = Tuning.TIER_FROM[t])
                     // walk the host forward with synthetic catches to read generated planets
@@ -853,8 +856,8 @@ object SimUnitTests {
         }
 
         h.test("hazards: each kind appears at its tier and never earlier") {
-            val seen = Array(5) { IntArray(5) }
-            for (t in 0 until 5) {
+            val seen = Array(Tuning.TIERS) { IntArray(5) }
+            for (t in 0 until Tuning.TIERS) {
                 for (seed in 1L..300L) {
                     val s = newSim(seed = seed * 2654435761L, idx = Tuning.TIER_FROM[t] + 4)
                     for (i in 0 until Sim.HCAP) {
@@ -873,6 +876,42 @@ object SimUnitTests {
             h.check(seen[3][Sim.H_WELL] > 0, "wells in tier 3")
             h.eq(seen[3][Sim.H_COMET], 0, "no comets before tier 4")
             h.check(seen[4][Sim.H_COMET] > 0, "comets in tier 4")
+            for (t in 5 until Tuning.TIERS) h.check(seen[t][Sim.H_WELL] > 0 && seen[t][Sim.H_COMET] > 0 && seen[t][Sim.H_PAIR] > 0, "every kind except singles-only appears in level ${t + 1}")
+        }
+
+        h.test("levels: ten tiers, the table only gets harder, and the last level is endless") {
+            h.eq(Tuning.TIERS, 10, "ten levels")
+            h.eq(Tuning.tierOf(399), 8, "score 399 is level 9")
+            h.eq(Tuning.tierOf(400), 9, "score 400 starts level 10")
+            h.eq(Tuning.tierOf(1_000_000), 9, "the last level never ends")
+            for (t in 1 until Tuning.TIERS) {
+                h.check(Tuning.TIER_FROM[t] > Tuning.TIER_FROM[t - 1], "level $t starts later")
+                h.check(Tuning.R0_U[t] <= Tuning.R0_U[t - 1] && Tuning.RCORE_U[t] <= Tuning.RCORE_U[t - 1], "rings never get bigger")
+                h.check(Tuning.VT_U[t] >= Tuning.VT_U[t - 1] && Tuning.TC_DECI[t] <= Tuning.TC_DECI[t - 1], "faster and shorter-lived")
+                h.check(Tuning.HAZARD_PCT[t] >= Tuning.HAZARD_PCT[t - 1] && Tuning.DOUBLE_PCT[t] >= Tuning.DOUBLE_PCT[t - 1], "more hazards")
+                h.check(Tuning.SPACING_MIN[t] >= Tuning.SPACING_MIN[t - 1] && Tuning.DX_CAP[t] >= Tuning.DX_CAP[t - 1], "wider gaps")
+                h.check(Tuning.DRIFT_PCT[t] + Tuning.PULSE_PCT[t] <= 100, "mover chances fit")
+            }
+            for (t in 0 until Tuning.TIERS) h.check(Tuning.R0_U[t] - Tuning.RCORE_U[t] - Tuning.DELTA_U > 0, "ring has room to shrink at level ${t + 1}")
+            h.eq(Tuning.ramp(4), 100, "hazards at full base speed up to level 5")
+            h.check(Tuning.ramp(9) > Tuning.ramp(5), "later levels are faster")
+            // second hazards: never before level 6, and they do appear after
+            val two = IntArray(Tuning.TIERS)
+            for (t in 0 until Tuning.TIERS) {
+                for (seed in 1L..200L) {
+                    val s = newSim(seed = seed * 7919L, idx = Tuning.TIER_FROM[t] + 4)
+                    val perGap = HashMap<Int, Int>()
+                    for (i in 0 until Sim.HCAP) if (s.hKind[i] != Sim.H_NONE) perGap[s.hGap[i]] = (perGap[s.hGap[i]] ?: 0) + 1
+                    for ((g, c) in perGap) if (c >= 2) {
+                        var pairOnly = true
+                        var kinds = 0
+                        for (i in 0 until Sim.HCAP) if (s.hKind[i] != Sim.H_NONE && s.hGap[i] == g) { kinds++; if (s.hKind[i] != Sim.H_PAIR) pairOnly = false }
+                        if (!(pairOnly && kinds == 2)) two[Tuning.tierOf(g + 1)]++
+                    }
+                }
+            }
+            for (t in 0 until 5) h.eq(two[t], 0, "one hazard per gap in level ${t + 1}")
+            h.check(two[8] + two[9] > 0, "two hazards in a gap happen in the last levels")
         }
 
         h.test("movers: pose is a pure function of the world clock (drift, pulse, pair, single, comet)") {
