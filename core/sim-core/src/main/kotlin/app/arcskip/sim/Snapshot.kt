@@ -1,0 +1,115 @@
+package app.arcskip.sim
+
+import app.arcskip.sim.fx.ONE
+
+/**
+ * Read-only view of the simulation for renderers, audio and the HUD. Filled in place by [Sim.fill], so
+ * publishing a frame allocates nothing. Positions are Q16.16 sim units; the renderer interpolates between
+ * the previous and current pose with the runner's alpha.
+ */
+class SimSnapshot {
+    @JvmField var tick = 0
+    @JvmField var state = Sim.ORBITING
+    @JvmField var endWhy = Sim.WHY_NONE
+    @JvmField var score = 0
+    @JvmField var streak = 0
+    @JvmField var maxStreak = 0
+    @JvmField var fever = false
+    @JvmField var shield = 0
+    @JvmField var tier = 0
+    @JvmField var timeScale = ONE
+    @JvmField var slowmo = 0
+    @JvmField var hitStop = 0
+    @JvmField var reviveCount = 0
+    @JvmField var hostIdx = 0
+    @JvmField var hostX = 0
+    @JvmField var ringR = 0
+    @JvmField var ringR0 = 0
+    @JvmField var ringCore = 0
+    @JvmField var theta = 0
+    @JvmField var sweetOn = false
+    @JvmField var sweetCentre = 0
+    @JvmField var orbX = 0
+    @JvmField var orbY = 0
+    @JvmField var prevOrbX = 0
+    @JvmField var prevOrbY = 0
+
+    @JvmField var planetCount = 0
+    @JvmField val pIdx = IntArray(Sim.PCAP)
+    @JvmField val pX = IntArray(Sim.PCAP)
+    @JvmField val pY = IntArray(Sim.PCAP)
+    @JvmField val pPrevX = IntArray(Sim.PCAP)
+    @JvmField val pPrevY = IntArray(Sim.PCAP)
+    @JvmField val pRg = IntArray(Sim.PCAP)
+    @JvmField val pCore = IntArray(Sim.PCAP)
+    @JvmField val pRev = IntArray(Sim.PCAP)
+    @JvmField val pKind = IntArray(Sim.PCAP)
+
+    @JvmField var hazardCount = 0
+    @JvmField val hKind = IntArray(Sim.HCAP)
+    @JvmField val hX = IntArray(Sim.HCAP)
+    @JvmField val hY = IntArray(Sim.HCAP)
+    @JvmField val hPrevX = IntArray(Sim.HCAP)
+    @JvmField val hPrevY = IntArray(Sim.HCAP)
+    @JvmField val hR = IntArray(Sim.HCAP)
+    @JvmField val hUsed = IntArray(Sim.HCAP)
+}
+
+/** Copy the visible state into [out]. Allocation-free. */
+fun Sim.fill(out: SimSnapshot) {
+    out.tick = tick
+    out.state = state
+    out.endWhy = endWhy
+    out.score = score
+    out.streak = streak
+    out.maxStreak = maxStreak
+    out.fever = fever
+    out.shield = shield
+    out.tier = tier
+    out.timeScale = timeScale
+    out.slowmo = slowmo
+    out.hitStop = hitStop
+    out.reviveCount = reviveCount
+    out.hostIdx = hostIdx
+    out.hostX = hostX
+    out.ringR = ringR
+    out.ringR0 = hostR0
+    out.ringCore = hostRcore
+    out.theta = theta
+    out.sweetOn = hostSweetOn
+    out.sweetCentre = hostSweetCentre
+    out.orbX = orbX
+    out.orbY = orbY
+    out.prevOrbX = prevOrbX
+    out.prevOrbY = prevOrbY
+
+    var n = 0
+    for (i in 0 until Sim.PCAP) {
+        if (pIdx[i] < 0) continue
+        out.pIdx[n] = pIdx[i]
+        out.pX[n] = pX[i]
+        out.pY[n] = pY[i]
+        out.pPrevX[n] = pPrevX[i]
+        out.pPrevY[n] = pPrevY[i]
+        out.pRg[n] = pRg[i]
+        out.pCore[n] = pRcore[i]
+        out.pRev[n] = pRev[i]
+        out.pKind[n] = pKind[i]
+        n++
+    }
+    out.planetCount = n
+
+    var m = 0
+    for (i in 0 until Sim.HCAP) {
+        if (hKind[i] == Sim.H_NONE) continue
+        out.hKind[m] = hKind[i]
+        out.hX[m] = hX[i]
+        out.hY[m] = hY[i]
+        out.hPrevX[m] = hPrevX[i]
+        out.hPrevY[m] = hPrevY[i]
+        out.hR[m] = hR[i]
+        out.hUsed[m] = if (hState[i] == 2) 1 else 0
+        m++
+    }
+    out.hazardCount = m
+}

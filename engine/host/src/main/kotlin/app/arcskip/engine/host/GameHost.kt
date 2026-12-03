@@ -1,0 +1,237 @@
+package app.arcskip.engine.host
+
+import app.arcskip.adaptive.LayoutPlan
+import app.arcskip.adaptive.LayoutTuning
+import app.arcskip.adaptive.Mode
+import app.arcskip.adaptive.ResumeGate
+import app.arcskip.duel.DuelSession
+import app.arcskip.duel.Outcome
+import app.arcskip.engine.loop.Command
+import app.arcskip.engine.loop.FixedStepRunner
+import app.arcskip.engine.loop.GameSession
+import app.arcskip.engine.loop.InputQueue
+import app.arcskip.engine.loop.SoloSession
+import app.arcskip.replay.Seeds
+import java.util.concurrent.atomic.AtomicReference
+
+/**
+ * Everything the game thread decides, with the drawing taken out. One [onFrame] call per display frame: it drains the
+ * UI thread's commands, swaps in the newest layout plan, runs the pause/countdown state machine, ticks the sim(s) and
+ * notices when a run ends.
+ *
+ * Two threads touch it, with a strict split:
+ *  - the UI thread only calls [submitPlan], [tap], [pause], [toggleMode], [handleBack] and sets [hostActive];
+ *  - the game thread calls everything else, and is the only one that reads or writes the sims and the gate.
+ * So the sim, the gate and the runners need no locks, and a fold or rotation never touches the sim: it only produces
+ * a plan, and a significant plan change just stops ticking for a 3-second countdown (the tick count, and therefore
+ * the replay, does not move while it runs).
+ */
+class GameHost(
+    private val newSeedMaterial: () -> Long,
+    private val events: Events,
+) {
+    interface Events {
+        /** A solo run just ended; the host app writes the replay. */
+        fun onSoloRunEnded(solo: SoloSession)
+
+        /** A duel just ended (both dead). Never uploaded. */
+        fun onDuelRunEnded(duel: DuelSession)
+
+        /** The wish for Split-Orbit changed here (toggle button, or the window can no longer host one). Called on the game thread. */
+        fun onWantSplitChanged(want: Boolean)
+    }
+
+    val solo = SoloSession()
+    val duel = DuelSession()
+    private val soloRunner = FixedStepRunner(solo.stepper)
+    private val duelRunner = FixedStepRunner(duel.stepper)
+
+    var session: GameSession = solo
+        private set
+    var runner: FixedStepRunner = soloRunner
+        private set
+    val gate = ResumeGate()
+
+    /** The plan in force on the game thread. Null until the first plan arrives; nothing runs before that. */
+    var plan: LayoutPlan? = null
+        private set
+
+    private val queue = InputQueue()
+    private val pending = AtomicReference<LayoutPlan?>(null)
+    private var wantSplit = false
+    private var lastHostActive = true
+    private var recorded = false
+
+    /** Elapsed-realtime nanoseconds at which the current run ended; 0 while it is live. */
+    var deadSinceNs = 0L
+        private set
+
+    /** False while the Activity is paused or has no window focus. Set from the UI thread. */
+    @Volatile var hostActive = true
+
+    /** True while Back would pause a live run (as opposed to leaving the app). Published for the UI thread. */
+    @Volatile var backConsumable = false
+        private set
+
+    // ---- UI thread -----------------------------------------------------------------------------------------------
+
+    fun submitPlan(p: LayoutPlan) = pending.set(p)
+
+    fun tap(player: Int) {
+        queue.offer(if (player == 0) Command.TAP_P1 else Command.TAP_P2)
+    }
+
+    fun pause() {
+        queue.offer(Command.PAUSE)
+    }
+
+    fun toggleMode() {
+        queue.offer(Command.MODE_TOGGLE)
+    }
+
+    /** Back: pauses a live run and returns true; false means there was nothing to pause and the app should handle it. */
+    fun handleBack(): Boolean {
+        if (!backConsumable) return false
+        queue.offer(Command.PAUSE)
+        return true
+    }
+
+    // ---- game thread --------------------------------------------------------------------------------------------------
+
+    /** The game thread is (re)starting after a surface came back: drop the clock so the gap is not caught up. */
+    fun onThreadStart() = runner.restart()
+
+    /** The surface is gone and the game thread has stopped: that counts as leaving the screen. */
+    fun onSurfaceLost() {
+        if (lastHostActive) {
+            lastHostActive = false
+            gate.onHostStopped(session.inProgress)
+        }
+    }
+
+    /**
+     * One display frame. [frameTimeNs] is the Choreographer clock (drives the sim and the countdown); [nowNs] is
+     * elapsed real time (drives the 120 ms death-skip rule). Returns true when there is a plan to draw.
+     */
+    fun onFrame(frameTimeNs: Long, nowNs: Long): Boolean {
+        syncHost()
+        drainCommands(nowNs)
+        applyPendingPlan()
+        val p = plan ?: return false
+
+        gate.onFrame(frameTimeNs)
+        if (gate.consumeResumed()) runner.restart() // the pause must not show up as one huge catch-up step
+        if (gate.simMayRun && !p.tooSmall) {
+            runner.onFrame(frameTimeNs)
+            session.clearEvents() // no audio or event consumers yet
+            if (!session.inProgress && !recorded) onRunEnded(nowNs)
+        }
+        session.fillSnapshots()
+        backConsumable = session.inProgress && (gate.phase == ResumeGate.Phase.RUNNING || gate.phase == ResumeGate.Phase.COUNTDOWN)
+        return true
+    }
+
+    fun sinceDeathMs(nowNs: Long): Long = if (deadSinceNs == 0L) 0L else (nowNs - deadSinceNs) / 1_000_000L
+
+    /** Split-Orbit result for the HUD: 0 undecided or solo, 1 P1, 2 P2, 3 draw. */
+    fun outcomeCode(): Int {
+        if (session !== duel || duel.inProgress) return 0
+        return when (duel.outcome()) {
+            Outcome.P1_WINS -> 1
+            Outcome.P2_WINS -> 2
+            Outcome.DRAW -> 3
+            Outcome.ONGOING -> 0
+        }
+    }
+
+    private fun syncHost() {
+        val a = hostActive
+        if (a == lastHostActive) return
+        lastHostActive = a
+        if (a) gate.onHostStarted() else gate.onHostStopped(session.inProgress)
+    }
+
+    private fun drainCommands(nowNs: Long) {
+        while (true) {
+            val cmd = queue.poll()
+            if (cmd == InputQueue.EMPTY) return
+            when (cmd) {
+                Command.TAP_P1 -> onTap(0, nowNs)
+                Command.TAP_P2 -> onTap(1, nowNs)
+                Command.PAUSE -> onPauseCommand()
+                Command.MODE_TOGGLE -> onModeToggle()
+            }
+        }
+    }
+
+    private fun onTap(player: Int, nowNs: Long) {
+        val p = plan ?: return
+        if (p.tooSmall) return
+        when (gate.phase) {
+            ResumeGate.Phase.RUNNING -> {
+                if (session.inProgress) {
+                    if (player < session.playerCount) session.tap(player)
+                } else if (nowNs - deadSinceNs > RESTART_AFTER_NS) {
+                    startRun() // skippable death: a tap after 120 ms starts the next run at once
+                }
+            }
+            ResumeGate.Phase.PAUSED_USER -> gate.userResume()
+            ResumeGate.Phase.COUNTDOWN, ResumeGate.Phase.PAUSED_HOST -> {}
+        }
+    }
+
+    private fun onPauseCommand() {
+        when (gate.phase) {
+            ResumeGate.Phase.RUNNING, ResumeGate.Phase.COUNTDOWN -> gate.userPause(session.inProgress)
+            ResumeGate.Phase.PAUSED_USER -> gate.userResume()
+            ResumeGate.Phase.PAUSED_HOST -> {}
+        }
+    }
+
+    private fun onModeToggle() {
+        val p = plan ?: return
+        if (!wantSplit && !p.splitOrbitAvailable) return
+        wantSplit = !wantSplit
+        events.onWantSplitChanged(wantSplit)
+    }
+
+    /** Swap in the newest plan at a frame boundary. A mode change starts a new run; any other significant change counts down. */
+    private fun applyPendingPlan() {
+        val p = pending.getAndSet(null) ?: return
+        val old = plan
+        plan = p
+        if (wantSplit && p.mode == Mode.SOLO && !p.splitOrbitAvailable) {
+            wantSplit = false // the window can no longer host a duel (folded, shrunk): forget the request
+            events.onWantSplitChanged(false)
+        }
+        val duelNow = p.mode == Mode.SPLIT_ORBIT
+        if (old == null || (session === duel) != duelNow) {
+            session = if (duelNow) duel else solo
+            runner = if (duelNow) duelRunner else soloRunner
+            startRun()
+            return
+        }
+        val tol = (LayoutTuning.SIGNIFICANT_DP * p.density).toInt()
+        gate.onLayoutChanged(p.differsSignificantly(old, tol), session.inProgress)
+    }
+
+    private fun startRun() {
+        val id = Seeds.freeId(newSeedMaterial() and ((1L shl 60) - 1))
+        val seed = Seeds.free(id) ?: error("generated seed id must resolve")
+        session.newRun(id, seed)
+        runner.restart()
+        gate.reset()
+        recorded = false
+        deadSinceNs = 0L
+    }
+
+    private fun onRunEnded(nowNs: Long) {
+        recorded = true
+        deadSinceNs = nowNs
+        if (session === solo) events.onSoloRunEnded(solo) else events.onDuelRunEnded(duel)
+    }
+
+    companion object {
+        const val RESTART_AFTER_NS = 120_000_000L
+    }
+}

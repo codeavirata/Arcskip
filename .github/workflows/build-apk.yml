@@ -1,0 +1,154 @@
+name: Build APK
+
+# Builds an installable APK of ArcSkip on every push to main and on pull requests, and on demand.
+#   - Debug APK: always. Signed with the runner's debug key, so it installs on any phone for testing.
+#   - Signed release APK: only when you start the workflow by hand with "signed_release" ticked and the keystore secrets exist.
+# The checks job runs in parallel and does not block the APK, so you still get a file when a test fails.
+# Secrets, variables and first-run notes: docs/ci.md
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      signed_release:
+        description: "Also build a signed release APK (needs the ANDROID_KEYSTORE_* secrets)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  checks:
+    name: Tests and module walls
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # tools/verify-offline.sh borrows the Kotlin compiler jars that ship inside a Gradle 8.14 distribution.
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+
+      - name: Run every JVM suite, both wall scanners and the Android type-check
+        run: bash tools/verify-offline.sh --android-typecheck 2>&1 | tee verify.log
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: verify-log
+          path: verify.log
+          if-no-files-found: ignore
+          retention-days: 30
+
+  apk:
+    name: APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          validate-wrappers: true
+
+      - name: Write Gradle properties (ids, version code and, if present, signing)
+        env:
+          P_BASE_URL: ${{ secrets.ARCSKIP_BASE_URL || vars.ARCSKIP_BASE_URL }}
+          P_MAX_SDK_KEY: ${{ secrets.ARCSKIP_MAX_SDK_KEY || vars.ARCSKIP_MAX_SDK_KEY }}
+          P_MAX_REWARDED_UNIT: ${{ secrets.ARCSKIP_MAX_REWARDED_UNIT || vars.ARCSKIP_MAX_REWARDED_UNIT }}
+          P_MAX_INTERSTITIAL_UNIT: ${{ secrets.ARCSKIP_MAX_INTERSTITIAL_UNIT || vars.ARCSKIP_MAX_INTERSTITIAL_UNIT }}
+          P_MAX_BANNER_UNIT: ${{ secrets.ARCSKIP_MAX_BANNER_UNIT || vars.ARCSKIP_MAX_BANNER_UNIT }}
+          P_PGS_APP_ID: ${{ secrets.ARCSKIP_PGS_APP_ID || vars.ARCSKIP_PGS_APP_ID }}
+          P_PGS_SERVER_CLIENT_ID: ${{ secrets.ARCSKIP_PGS_SERVER_CLIENT_ID || vars.ARCSKIP_PGS_SERVER_CLIENT_ID }}
+          P_PGS_BOARD_ALL_TIME: ${{ secrets.ARCSKIP_PGS_BOARD_ALL_TIME || vars.ARCSKIP_PGS_BOARD_ALL_TIME }}
+          P_PGS_BOARD_DAILY: ${{ secrets.ARCSKIP_PGS_BOARD_DAILY || vars.ARCSKIP_PGS_BOARD_DAILY }}
+          P_INTEGRITY_CLOUD_PROJECT: ${{ secrets.ARCSKIP_INTEGRITY_CLOUD_PROJECT || vars.ARCSKIP_INTEGRITY_CLOUD_PROJECT }}
+          P_ADMOB_APP_ID: ${{ secrets.ARCSKIP_ADMOB_APP_ID || vars.ARCSKIP_ADMOB_APP_ID }}
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          WANT_RELEASE: ${{ inputs.signed_release }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.gradle
+          out=~/.gradle/gradle.properties
+          : > "$out"
+          # .properties files treat a backslash as an escape, so double any that a value contains.
+          prop() { printf '%s=%s\n' "$1" "${2//\\/\\\\}" >> "$out"; }
+          prop arcskip.baseUrl "$P_BASE_URL"
+          prop arcskip.maxSdkKey "$P_MAX_SDK_KEY"
+          prop arcskip.maxRewardedUnit "$P_MAX_REWARDED_UNIT"
+          prop arcskip.maxInterstitialUnit "$P_MAX_INTERSTITIAL_UNIT"
+          prop arcskip.maxBannerUnit "$P_MAX_BANNER_UNIT"
+          prop arcskip.pgsAppId "$P_PGS_APP_ID"
+          prop arcskip.pgsServerClientId "$P_PGS_SERVER_CLIENT_ID"
+          prop arcskip.pgsBoardAllTime "$P_PGS_BOARD_ALL_TIME"
+          prop arcskip.pgsBoardDaily "$P_PGS_BOARD_DAILY"
+          prop arcskip.integrityCloudProject "$P_INTEGRITY_CLOUD_PROJECT"
+          prop arcskip.admobAppId "$P_ADMOB_APP_ID"
+          prop arcskip.versionCode "$((100 + GITHUB_RUN_NUMBER))"
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            prop arcskip.keystoreFile "$RUNNER_TEMP/release.jks"
+            prop arcskip.keystorePassword "$KEYSTORE_PASSWORD"
+            prop arcskip.keyAlias "$KEY_ALIAS"
+            prop arcskip.keyPassword "$KEY_PASSWORD"
+            echo "Signing configured."
+          elif [ "$WANT_RELEASE" = "true" ]; then
+            echo "::error title=Signed release needs the keystore::Set ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD (see docs/ci.md)."
+            exit 1
+          fi
+          if [ -z "$P_PGS_APP_ID" ]; then
+            echo "::notice title=Play Games not configured::ARCSKIP_PGS_APP_ID is empty, so this build skips Play Games start-up. Ads, boards and uploads that need ids stay off."
+          fi
+
+      - name: Build debug APK
+        run: ./gradlew --no-daemon :app:assembleDebug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arcskip-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Build signed release APK
+        if: ${{ inputs.signed_release }}
+        run: ./gradlew --no-daemon :app:assembleRelease
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ inputs.signed_release }}
+        with:
+          name: arcskip-release-apk
+          path: |
+            app/build/outputs/apk/release/*.apk
+            app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Remove signing material
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks" ~/.gradle/gradle.properties

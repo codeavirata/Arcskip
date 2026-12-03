@@ -1,0 +1,383 @@
+package app.arcskip.boards
+
+import app.arcskip.integrity.IntegrityTokens
+import app.arcskip.integrity.TokenResult
+import app.arcskip.testkit.Harness
+import app.arcskip.wire.Json
+import app.arcskip.wire.PgsScore
+import app.arcskip.wire.ReceiptTag
+import app.arcskip.wire.RequestHash
+import app.arcskip.wire.UploadReply
+import app.arcskip.wire.UploadStatus
+import java.io.File
+import java.nio.file.Files
+
+fun main(): Unit = kotlin.system.exitProcess(BoardsTests.run())
+
+object BoardsTests {
+    private val h = Harness("boards tests")
+    private val secret = ByteArray(32) { it.toByte() }
+    private const val T0 = 1_800_000_000_000L
+    private const val PAYLOAD = "{\"end\":{\"score\":42},\"mode\":\"DAILY\",\"v\":1}"
+
+    private fun tag(rid: Int = 1, exp: Long = (T0 / 1000) + 86_400, score: Int = 42, streak: Int = 5) =
+        ReceiptTag.issue(secret, ByteArray(8) { rid.toByte() }, exp, PgsScore.pack(score, streak), "p1")
+
+    private fun ranked(id: String, score: Int = 42, streak: Int = 5, exp: Long = (T0 / 1000) + 86_400) =
+        TransportReply(200, UploadReply(id, UploadStatus.RANKED, score, streak, tag(1, exp, score, streak), exp).toJson())
+
+    private fun status(id: String, s: UploadStatus, retryAfter: Int? = null) =
+        TransportReply(200, UploadReply(id, s, 42, 5, retryAfterSec = retryAfter).toJson())
+
+    private class FakeTransport : UploadTransport {
+        val replies = ArrayDeque<TransportReply>()
+        val refresh = ArrayDeque<TransportReply>()
+        val envelopes = ArrayList<String>()
+        var refreshCalls = 0
+        override fun upload(runId: String, envelopeJson: String): TransportReply { envelopes.add(envelopeJson); return replies.removeFirstOrNull() ?: TransportReply(0, null) }
+        override fun refreshReceipt(runId: String): TransportReply { refreshCalls++; return refresh.removeFirstOrNull() ?: TransportReply(0, null) }
+    }
+
+    private class FakePgs : PgsPort {
+        val calls = ArrayList<Triple<String, Long, String>>()
+        val failBoards = HashSet<String>()
+        override fun submit(boardId: String, packedScore: Long, scoreTag: String): Boolean {
+            calls.add(Triple(boardId, packedScore, scoreTag))
+            return boardId !in failBoards
+        }
+    }
+
+    private class Rig(val store: OutboxStore = InMemoryOutboxStore(), token: TokenResult = TokenResult.Token("integrity-token-abc")) {
+        val transport = FakeTransport()
+        val pgs = FakePgs()
+        val hashes = ArrayList<String>()
+        val tokens = IntegrityTokens { hh -> hashes.add(hh); token }
+        val worker = OutboxWorker(store, transport, tokens, pgs, PgsBoards("lb_alltime", "lb_daily"), ClientInfo("1.0.3", 10003, "arm64-v8a", "phone"))
+    }
+
+    private fun entry(r: Rig, id: String = "run-00000001") = r.store.get(id)!!
+
+    init {
+        h.test("enqueue is idempotent and refuses anything the server could not accept") {
+            val r = Rig()
+            h.check(r.worker.enqueue("run-00000001", "DAILY", PAYLOAD, 42, 5, T0), "first enqueue")
+            h.check(!r.worker.enqueue("run-00000001", "DAILY", PAYLOAD, 42, 5, T0 + 1), "same run id again is ignored")
+            h.eq(r.store.all().size, 1, "one entry")
+            h.check(!r.worker.enqueue("../bad", "DAILY", PAYLOAD, 1, 1, T0), "bad id")
+            h.check(!r.worker.enqueue("run-00000002", "DUEL", PAYLOAD, 1, 1, T0), "duels are never uploaded")
+            h.check(!r.worker.enqueue("run-00000003", "FREE", "x".repeat(5000), 1, 1, T0), "over the 4 KB cap")
+            h.check(!r.worker.enqueue("run-00000004", "FREE", "", 1, 1, T0), "empty payload")
+        }
+
+        h.test("happy path: envelope is canonical and byte-exact, token bound to the payload hash, receipt goes to both boards") {
+            val r = Rig()
+            r.worker.enqueue("run-00000001", "DAILY", PAYLOAD, 42, 5, T0)
+            r.transport.replies.add(ranked("run-00000001"))
+            val rep = r.worker.pump(T0 + 10)
+            h.check(rep.attempted == 1 && rep.ranked == 1 && rep.pgsSubmitted == 2, "report ${rep.attempted}/${rep.ranked}/${rep.pgsSubmitted}")
+            val env = r.transport.envelopes.single()
+            val p = Json.parseObject(env)
+            h.eq(p.raw(env, "replay"), PAYLOAD, "the replay is sent byte for byte, so the server hashes what the phone hashed")
+            h.eq(p.root["run_id"], "run-00000001", "run id")
+            h.eq((p.root["integrity"] as Map<*, *>)["token"], "integrity-token-abc", "token")
+            val client = p.root["client"] as Map<*, *>
+            h.check(client["app"] == "1.0.3" && client["build"] == 10003L && client["abi"] == "arm64-v8a" && client["form"] == "phone", "client block")
+            h.eq(r.hashes.single(), RequestHash.of(PAYLOAD), "the token was requested for this payload's hash")
+            h.check(env.indexOf("\"client\"") < env.indexOf("\"integrity\"") && env.indexOf("\"integrity\"") < env.indexOf("\"replay\"") && env.indexOf("\"replay\"") < env.indexOf("\"run_id\""), "keys sorted")
+            val e = entry(r)
+            h.check(e.state == EntryState.DONE && e.outcome == Outcome.RANKED && e.pgsAllTime && e.pgsDaily, "done and ranked")
+            h.eq(r.pgs.calls.map { it.first }, listOf("lb_alltime", "lb_daily"), "both boards")
+            h.check(r.pgs.calls.all { it.second == 42_005L && ReceiptTag.isValidScoreTag(it.third) && it.third.length <= 64 }, "packed score and a legal score tag")
+        }
+
+        h.test("a free-play run goes to the all-time board only") {
+            val r = Rig()
+            r.worker.enqueue("run-00000005", "FREE", PAYLOAD, 42, 5, T0)
+            r.transport.replies.add(ranked("run-00000005"))
+            r.worker.pump(T0)
+            h.eq(r.pgs.calls.map { it.first }, listOf("lb_alltime"), "all-time only")
+            h.eq(entry(r, "run-00000005").state, EntryState.DONE, "done")
+        }
+
+        h.test("offline: back-off steps 30 s, 2 min, 10 min ...; nothing is sent before the retry time; gives up after 72 h") {
+            val r = Rig()
+            r.worker.enqueue("run-00000001", "DAILY", PAYLOAD, 42, 5, T0)
+            var now = T0
+            val waits = longArrayOf(30_000, 120_000, 600_000, 1_800_000, 7_200_000, 21_600_000, 21_600_000)
+            for ((i, w) in waits.withIndex()) {
+                r.worker.pump(now)
+                h.eq(r.transport.envelopes.size, i + 1, "attempt ${i + 1} sent")
+                h.eq(entry(r).nextTryUtc, now + w, "wait after attempt ${i + 1}")
+                r.worker.pump(now + w - 1)
+                h.eq(r.transport.envelopes.size, i + 1, "not sent before the retry time")
+                now += w
+            }
+            h.eq(entry(r).state, EntryState.QUEUED, "still queued")
+            r.worker.pump(T0 + 72L * 3_600_000 + 1_000)
+            h.check(entry(r).state == EntryState.DEAD && entry(r).outcome == Outcome.EXPIRED, "expired after 72 hours")
+        }
+
+        h.test("HTTP codes: throttling and server errors retry, bad requests are final, Retry-After is honoured") {
+            val r = Rig()
+            r.worker.enqueue("run-00000001", "DAILY", PAYLOAD, 42, 5, T0)
+            r.transport.replies.add(TransportReply(429, null, 900))
+            r.worker.pump(T0)
+            h.eq(entry(r).nextTryUtc, T0 + 900_000, "429 with Retry-After 900 s")
+            r.transport.replies.add(TransportReply(503, null))
+            r.worker.pump(T0 + 900_000)
+            h.eq(entry(r).state, EntryState.QUEUED, "503 retries")
+            r.transport.replies.add(TransportReply(401, null))
+            r.worker.pump(entry(r).nextTryUtc)
+            h.eq(entry(r).state, EntryState.QUEUED, "401 retries (the transport refreshes the login)")
+            r.transport.replies.add(TransportReply(400, "bad"))
+            r.worker.pump(entry(r).nextTryUtc)
+            h.check(entry(r).state == EntryState.DEAD && entry(r).outcome == Outcome.REJECTED, "400 is final")
+            val before = r.transport.envelopes.size
+            r.worker.pump(T0 + 10_000_000)
+            h.eq(r.transport.envelopes.size, before, "dead entries are never sent again")
+            val r2 = Rig()
+            r2.worker.enqueue("run-00000001", "DAILY", PAYLOAD, 42, 5, T0)
+            r2.transport.replies.add(TransportReply(200, "<html>captive portal</html>"))
+            r2.worker.pump(T0)
+            h.eq(r2.store.get("run-00000001")!!.state, EntryState.QUEUED, "an unreadable 200 is retried, not trusted")
+            r2.transport.replies.add(TransportReply(200, UploadReply("some-other-run", UploadStatus.RANKED, 1, 1, tag(), 1).toJson()))
+            r2.worker.pump(r2.store.get("run-00000001")!!.nextTryUtc)
+            h.eq(r2.store.get("run-00000001")!!.state, EntryState.QUEUED, "a reply for another run is not accepted")
+        }
+
+        h.test("final server answers other than RANKED end the entry and never touch Play Games") {
+            for ((i, st) in listOf(UploadStatus.SAVED to Outcome.SAVED, UploadStatus.UNVERIFIED to Outcome.UNVERIFIED, UploadStatus.INVALID to Outcome.INVALID).withIndex()) {
+                val r = Rig()
+                val id = "run-1000000$i"
+                r.worker.enqueue(id, "DAILY", PAYLOAD, 42, 5, T0)
+                r.transport.replies.add(status(id, st.first))
+                r.worker.pump(T0)
+                h.check(entry(r, id).state == EntryState.DONE && entry(r, id).outcome == st.second, "${st.first}")
+                h.eq(r.pgs.calls.size, 0, "no Play Games call for ${st.first}")
+            }
+            val r = Rig()
+            r.worker.enqueue("run-00000001", "DAILY", PAYLOAD, 42, 5, T0)
+            r.transport.replies.add(TransportReply(200, UploadReply("run-00000001", UploadStatus.RANKED, 42, 5).toJson()))
+            r.worker.pump(T0)
+            h.eq(entry(r).state, EntryState.QUEUED, "RANKED without a receipt is treated as a protocol error")
+            h.eq(r.pgs.calls.size, 0, "and submits nothing")
+        }
+
+        h.test("extra-attempt pending: waits for the grant, honours retry_after, stops after 48 hours") {
+            val r = Rig()
+            r.worker.enqueue("run-00000001", "DAILY", PAYLOAD, 42, 5, T0)
+            r.transport.replies.add(status("run-00000001", UploadStatus.LIMIT_PENDING, 600))
+            r.worker.pump(T0)
+            h.check(entry(r).state == EntryState.QUEUED && entry(r).nextTryUtc == T0 + 600_000, "retry in 10 minutes")
+            r.transport.replies.add(ranked("run-00000001"))
+            r.worker.pump(T0 + 600_000)
+            h.eq(entry(r).outcome, Outcome.RANKED, "accepted once the grant arrived")
+            val r2 = Rig()
+            r2.worker.enqueue("run-00000001", "DAILY", PAYLOAD, 42, 5, T0)
+            r2.transport.replies.add(status("run-00000001", UploadStatus.LIMIT_PENDING))
+            r2.worker.pump(T0 + 49L * 3_600_000)
+            h.check(r2.store.get("run-00000001")!!.state == EntryState.DEAD && r2.store.get("run-00000001")!!.outcome == Outcome.EXPIRED, "expired")
+        }
+
+        h.test("no integrity token: the run still uploads, with the reason in the envelope so the server can quarantine it") {
+            val r = Rig(token = TokenResult.Unavailable("API_NOT_AVAILABLE", false))
+            r.worker.enqueue("run-00000001", "DAILY", PAYLOAD, 42, 5, T0)
+            r.transport.replies.add(status("run-00000001", UploadStatus.RANKED).let { ranked("run-00000001") })
+            r.worker.pump(T0)
+            val env = r.transport.envelopes.single()
+            val integ = Json.parseObject(env).root["integrity"] as Map<*, *>
+            h.check(integ["token"] == null && integ["error"] == "API_NOT_AVAILABLE", "error recorded, no token")
+            val r2 = Rig()
+            val w2 = OutboxWorker(r2.store, r2.transport, IntegrityTokens { error("boom") }, r2.pgs, PgsBoards("a", "b"), ClientInfo("1", 1, "x", "phone"))
+            w2.enqueue("run-00000001", "DAILY", PAYLOAD, 1, 1, T0)
+            r2.transport.replies.add(ranked("run-00000001", 1, 1))
+            w2.pump(T0)
+            h.eq(r2.transport.envelopes.size, 1, "a throwing token source does not stop the upload")
+        }
+
+        h.test("Play Games trouble: the run stays UPLOADED, only the missing board is retried, nothing is sent twice") {
+            val r = Rig()
+            r.worker.enqueue("run-00000001", "DAILY", PAYLOAD, 42, 5, T0)
+            r.transport.replies.add(ranked("run-00000001"))
+            r.pgs.failBoards.add("lb_daily")
+            r.worker.pump(T0)
+            var e = entry(r)
+            h.check(e.state == EntryState.UPLOADED && e.pgsAllTime && !e.pgsDaily, "all-time done, daily pending")
+            h.eq(r.transport.envelopes.size, 1, "one upload")
+            r.pgs.failBoards.clear(); r.pgs.calls.clear()
+            r.worker.pump(e.nextTryUtc)
+            e = entry(r)
+            h.eq(r.pgs.calls.map { it.first }, listOf("lb_daily"), "only the missing board is resubmitted")
+            h.check(e.state == EntryState.DONE && e.outcome == Outcome.RANKED, "complete")
+            h.eq(r.transport.envelopes.size, 1, "the run was never uploaded again")
+            val r2 = Rig()
+            r2.worker.enqueue("run-00000001", "FREE", PAYLOAD, 42, 5, T0)
+            r2.transport.replies.add(ranked("run-00000001"))
+            r2.pgs.failBoards.add("lb_alltime")
+            r2.worker.pump(T0)
+            r2.worker.pump(T0 + 80L * 3_600_000)
+            h.check(r2.store.get("run-00000001")!!.state == EntryState.DONE && r2.store.get("run-00000001")!!.note.contains("skipped"), "closed as ranked after 72 hours without Play Games")
+        }
+
+        h.test("an expired receipt is refreshed from the server before it is submitted") {
+            val r = Rig()
+            r.worker.enqueue("run-00000001", "FREE", PAYLOAD, 42, 5, T0)
+            r.transport.replies.add(ranked("run-00000001", exp = (T0 / 1000) + 10))
+            r.pgs.failBoards.add("lb_alltime")
+            r.worker.pump(T0)
+            val old = entry(r).receiptTag
+            r.pgs.failBoards.clear(); r.pgs.calls.clear()
+            val fresh = tag(9, (T0 / 1000) + 999_999)
+            r.transport.refresh.add(TransportReply(200, UploadReply("run-00000001", UploadStatus.RANKED, 42, 5, fresh, (T0 / 1000) + 999_999).toJson()))
+            r.worker.pump(T0 + 3_600_000)
+            h.eq(r.transport.refreshCalls, 1, "refreshed once")
+            h.eq(r.pgs.calls.single().third, fresh, "the new receipt is the one submitted")
+            h.check(fresh != old, "different tag")
+            val r2 = Rig()
+            r2.worker.enqueue("run-00000001", "FREE", PAYLOAD, 42, 5, T0)
+            r2.transport.replies.add(ranked("run-00000001", exp = (T0 / 1000) + 10))
+            r2.pgs.failBoards.add("lb_alltime")
+            r2.worker.pump(T0)
+            r2.pgs.failBoards.clear(); r2.pgs.calls.clear()
+            r2.worker.pump(T0 + 3_600_000)
+            h.eq(r2.pgs.calls.size, 0, "if the refresh fails nothing is submitted with a stale receipt")
+        }
+
+        h.test("finished entries are pruned after a week; pending ones never are") {
+            val r = Rig()
+            r.worker.enqueue("run-00000001", "FREE", PAYLOAD, 42, 5, T0)
+            r.transport.replies.add(status("run-00000001", UploadStatus.SAVED))
+            r.worker.pump(T0)
+            r.worker.enqueue("run-00000002", "FREE", PAYLOAD, 42, 5, T0)
+            r.worker.pump(T0 + 6L * 86_400_000)
+            h.check(r.store.get("run-00000001") != null, "kept for a week")
+            r.worker.pump(T0 + 8L * 86_400_000)
+            h.check(r.store.get("run-00000001") == null, "pruned")
+            h.check(r.store.get("run-00000002") != null, "the pending one is still there")
+        }
+
+        h.test("file store: round trip with awkward text, idempotent insert, survives a restart, ignores torn and corrupt files") {
+            val dir = Files.createTempDirectory("outbox").toFile()
+            try {
+                val s = FileOutboxStore(dir)
+                val nasty = "line1\nline2\\n=\r\nend\n=x"
+                val e = OutboxEntry("run-00000001", "DAILY", PAYLOAD, 42, 5, T0, note = nasty, receiptTag = tag())
+                h.check(s.insertIfAbsent(e), "insert")
+                h.check(!s.insertIfAbsent(e.copy(score = 1)), "second insert refused")
+                h.eq(s.get("run-00000001"), e, "exact round trip, newlines and backslashes included")
+                val e2 = e.copy(state = EntryState.UPLOADED, outcome = Outcome.RANKED, attempts = 3, pgsAllTime = true)
+                s.update(e2)
+                h.eq(FileOutboxStore(dir).get("run-00000001"), e2, "a new store instance (app restart) sees the update")
+                s.update(e2.copy(runId = "run-00000009"))
+                h.eq(s.get("run-00000009"), null, "update never creates")
+                File(dir, "run-00000002.run").writeText("arcskip-outbox 1\nrunId=run-00000002\nmode=FREE\n")
+                File(dir, "run-00000003.run").writeText("garbage")
+                File(dir, "run-00000004.tmp").writeText("half written")
+                h.eq(s.all().map { it.runId }, listOf("run-00000001"), "torn and corrupt files are skipped, tmp files ignored")
+                h.eq(s.get("../../etc/passwd"), null, "path tricks do nothing")
+                val enc = FileOutboxStore.encode(e)
+                var torn = false
+                try { FileOutboxStore.decode(enc.substring(0, enc.length - 6)) } catch (x: IllegalArgumentException) { torn = true }
+                h.check(torn, "a file cut short is rejected")
+                s.delete("run-00000001")
+                h.eq(s.all().size, 0, "delete")
+                // a worker resumes where the last process stopped
+                val r = Rig(FileOutboxStore(dir))
+                r.worker.enqueue("run-00000011", "FREE", PAYLOAD, 42, 5, T0)
+                r.transport.replies.add(TransportReply(503, null))
+                r.worker.pump(T0)
+                val r2 = Rig(FileOutboxStore(dir))
+                r2.transport.replies.add(ranked("run-00000011"))
+                r2.worker.pump(T0 + 30_000)
+                h.eq(r2.store.get("run-00000011")!!.outcome, Outcome.RANKED, "the second process finished the job")
+            } finally {
+                dir.deleteRecursively()
+            }
+        }
+
+        h.test("upload planner and percentile label") {
+            h.check(UploadPlanner.shouldUpload("DAILY", 1, 999, 99), "every Daily run goes up")
+            h.check(!UploadPlanner.shouldUpload("DAILY", 0, 0, 0), "a zero score is not worth sending")
+            h.check(UploadPlanner.shouldUpload("FREE", 30, 30, 0), "ties the best")
+            h.check(!UploadPlanner.shouldUpload("FREE", 29, 30, 0), "below the best")
+            h.check(!UploadPlanner.shouldUpload("FREE", 99, 30, UploadPlanner.MAX_FREE_PER_DAY), "daily free cap")
+            h.check(!UploadPlanner.shouldUpload("DUEL", 99, 0, 0), "duel never")
+            h.eq(Percentile.label(33, 1000), "Top 3.4%", "rank 34 of 1000")
+            h.eq(Percentile.label(0, 1000), "Top 0.1%", "first of 1000 rounds up to 0.1")
+            h.eq(Percentile.label(0, 1), "Top 100%", "alone")
+            h.eq(Percentile.label(99, 1000), "Top 10%", "ten percent")
+            h.eq(Percentile.label(104, 1000), "Top 11%", "10.5 rounds up")
+            h.eq(Percentile.label(5, 0), "", "empty board")
+            h.eq(Percentile.label(5000, 1000), "Top 100%", "rank beyond the total is capped")
+        }
+
+        h.test("session manager: caches, refreshes near expiry, survives a server outage, forgets on invalidate, parses replies strictly") {
+            var now = 1_000_000L
+            var logins = 0
+            var serverUp = true
+            var codeOk = true
+            val login: (String) -> LoginReply? = { c -> logins++; if (serverUp) LoginReply("tok-$c-$logins", 10 * 86_400L) else null }
+            val store = InMemorySessionStore()
+            val m = SessionManager({ if (codeOk) "code" else null }, login, store, { now })
+            h.eq(m.token(), "tok-code-1", "first sign-in"); h.eq(m.token(), "tok-code-1", "cached"); h.eq(logins, 1, "one login")
+            now += 8 * 86_400L
+            h.eq(m.token(), "tok-code-1", "two days left: used as is"); h.eq(logins, 1, "no login yet")
+            now += 86_400L + 1
+            h.eq(m.token(), "tok-code-2", "under a day left: replaced"); h.eq(logins, 2, "second login")
+            now += 9 * 86_400L + 100
+            serverUp = false
+            h.eq(m.token(), "tok-code-2", "server down, token still valid for a few hours: kept"); 
+            now += 86_400L
+            h.eq(m.token(), null, "server down and the token has expired: signed out")
+            serverUp = true; codeOk = false
+            h.eq(m.token(), null, "no Play Games auth code: nothing to log in with")
+            codeOk = true
+            h.eq(m.token(), "tok-code-5", "signed in again once possible (logins 3 and 4 were refused while the server was down)")
+            m.invalidate(); h.eq(store.load(), null, "invalidate forgets the token")
+            h.eq(SessionManager({ throw IllegalStateException("x") }, login, InMemorySessionStore(), { now }).token(), null, "a throwing code source is 'not signed in'")
+            h.eq(SessionManager({ "c" }, { throw IllegalStateException("x") }, InMemorySessionStore(), { now }).token(), null, "a throwing login is 'not signed in'")
+            h.check(LoginParser.parse("{\"expires_in\":5,\"token\":\"t\"}") != null, "good reply")
+            h.eq(LoginParser.parse("{\"expires_in\":5,\"player_id\":\"p9\",\"token\":\"t\"}")!!.playerId, "p9", "player id carried")
+            h.eq(LoginParser.parse("{\"expires_in\":5,\"player_id\":\"\",\"token\":\"t\"}")!!.playerId, null, "empty player id ignored")
+            val withId = SessionManager({ "c" }, { LoginReply("t", 10 * 86_400L, "p9") }, InMemorySessionStore(), { now })
+            withId.token(); h.eq(withId.playerId(), "p9", "the manager remembers whose session it is")
+            for (bad in listOf(null, "", "{", "{}", "{\"token\":\"t\"}", "{\"token\":\"\",\"expires_in\":5}", "{\"token\":\"t\",\"expires_in\":0}", "{\"token\":3,\"expires_in\":5}"))
+                h.check(LoginParser.parse(bad) == null, "rejects ${bad ?: "null"}")
+        }
+
+        h.test("http transport: refuses cleartext and trailing slashes, and never sends a bad run id to the server") {
+            val none = object : SessionSource { override fun token(): String? = null; override fun invalidate() {} }
+            h.check(runCatching { HttpUploadTransport("http://x.test", none) }.isFailure, "cleartext")
+            h.check(runCatching { HttpUploadTransport("https://x.test/", none) }.isFailure, "trailing slash")
+            h.check(runCatching { HttpLogin("http://x.test") }.isFailure, "cleartext login")
+            h.eq(HttpUploadTransport("https://x.test", none).refreshReceipt("../x").code, 400, "path-like run id")
+            h.eq(HttpUploadTransport("https://x.test", none).upload("a-run-0001", "{}").code, 401, "no session")
+        }
+
+        h.test("run recorder: Daily always uploads, free play only at or above the personal best and at most 20 a day, ids are made once") {
+            val store = InMemoryOutboxStore()
+            val worker = OutboxWorker(store, FakeTransport(), IntegrityTokens { TokenResult.Unavailable("none", false) }, object : PgsPort { override fun submit(boardId: String, packedScore: Long, scoreTag: String) = true }, PgsBoards("A", "D"), ClientInfo("app.arcskip", 1, "x", "phone"))
+            var n = 0
+            val stats = InMemoryUploadStatsStore()
+            val rec = RunRecorder(worker, stats, { "run-%06d".format(++n) })
+            val day = 86_400_000L * 20_000
+            fun free(score: Int, t: Long = day) = rec.onRunFinished("FREE", score, 3, PAYLOAD, t)
+            h.eq(free(10), "run-000001", "first free run uploads"); h.eq(stats.stats.bestFree, 10, "best remembered")
+            h.eq(free(7), null, "below the best: not uploaded"); h.eq(free(10), "run-000002", "a tie uploads"); h.eq(free(12), "run-000003", "a new best uploads")
+            h.eq(free(0), null, "score 0 never uploads"); h.eq(rec.onRunFinished("DAILY", 0, 0, PAYLOAD, day), null, "daily score 0")
+            h.eq(rec.onRunFinished("DAILY", 4, 1, PAYLOAD, day), "run-000004", "daily runs always upload, even a bad one")
+            h.eq(rec.onRunFinished("DUEL", 50, 5, PAYLOAD, day), null, "unknown mode")
+            var up = 4
+            for (i in 1..30) { val id = free(13 + i); if (id != null) up++ }
+            h.eq(stats.stats.freeToday, UploadPlanner.MAX_FREE_PER_DAY, "the day's free uploads are capped"); h.eq(store.all().count { it.mode == "FREE" }, UploadPlanner.MAX_FREE_PER_DAY, "queued free runs")
+            h.eq(free(999), null, "over the cap even for a record"); h.eq(stats.stats.bestFree, 999, "the record is still remembered")
+            h.eq(free(1000, day + 86_400_000L), "run-%06d".format(n), "the next UTC day starts a new count"); h.eq(stats.stats.freeToday, 1, "count restarted")
+            h.eq(rec.onRunFinished("FREE", 2000, 1, "x".repeat(5000), day + 86_400_000L), null, "an oversized replay is refused and not counted"); h.eq(stats.stats.freeToday, 1, "not counted")
+            h.check(store.all().all { app.arcskip.wire.RunIds.isValid(it.runId) }, "every id is valid on the wire")
+            h.eq(store.all().map { it.runId }.toSet().size, store.all().size, "ids are unique")
+            h.check(app.arcskip.wire.RunIds.isValid(RunRecorder(worker, InMemoryUploadStatsStore()).let { r -> r.onRunFinished("DAILY", 1, 0, PAYLOAD, 5L)!! }), "the default id generator makes valid ids")
+        }
+    }
+
+    fun run(): Int = h.run()
+}

@@ -1,0 +1,221 @@
+name: Build for Google Play
+
+# Builds a signed release App Bundle (.aab) for Google Play. It runs only when you ask for it:
+#   - by hand (Actions, "Build for Google Play", Run workflow), or
+#   - when you push a tag that starts with v, for example v0.4.1 (the tag becomes the version name).
+# The bundle is built only after every test and both module-wall scanners pass. It is checked for a real (non-debug) signature, kept as
+# a workflow artifact, and uploaded to Google Play only when you tick "publish" or push a tag. A tag upload goes to the internal track
+# as a draft. Secrets, the one-time Play Console setup and first-run notes: docs/ci.md
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Upload the bundle to Google Play (otherwise build and keep it as an artifact only)"
+        type: boolean
+        default: false
+      track:
+        description: "Play track to upload to"
+        type: choice
+        options: [internal, alpha, beta, production]
+        default: internal
+      status:
+        description: "Release status (draft needs a manual roll-out in Play Console)"
+        type: choice
+        options: [draft, completed, inProgress]
+        default: draft
+      user_fraction:
+        description: "Share of users for an inProgress roll-out, 0 to 1 (ignored otherwise)"
+        type: string
+        default: "0.1"
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: google-play
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  checks:
+    name: Tests and module walls
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # tools/verify-offline.sh borrows the Kotlin compiler jars that ship inside a Gradle 8.14 distribution.
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+
+      - name: Run every JVM suite, both wall scanners and the Android type-check
+        run: bash tools/verify-offline.sh --android-typecheck 2>&1 | tee verify.log
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: verify-log
+          path: verify.log
+          if-no-files-found: ignore
+          retention-days: 30
+
+  bundle:
+    name: Signed App Bundle
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      PACKAGE_NAME: app.arcskip
+      PUBLISH: ${{ inputs.publish == true || github.ref_type == 'tag' }}
+      TRACK: ${{ inputs.track || 'internal' }}
+      STATUS: ${{ inputs.status || 'draft' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          validate-wrappers: true
+
+      - name: Check the signing secrets before doing any work
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          PLAY_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          P_PGS_APP_ID: ${{ secrets.ARCSKIP_PGS_APP_ID || vars.ARCSKIP_PGS_APP_ID }}
+          P_BASE_URL: ${{ secrets.ARCSKIP_BASE_URL || vars.ARCSKIP_BASE_URL }}
+          P_MAX_SDK_KEY: ${{ secrets.ARCSKIP_MAX_SDK_KEY || vars.ARCSKIP_MAX_SDK_KEY }}
+          P_PGS_SERVER_CLIENT_ID: ${{ secrets.ARCSKIP_PGS_SERVER_CLIENT_ID || vars.ARCSKIP_PGS_SERVER_CLIENT_ID }}
+          P_INTEGRITY_CLOUD_PROJECT: ${{ secrets.ARCSKIP_INTEGRITY_CLOUD_PROJECT || vars.ARCSKIP_INTEGRITY_CLOUD_PROJECT }}
+        run: |
+          missing=""
+          [ -n "$KEYSTORE_B64" ] || missing="$missing ANDROID_KEYSTORE_BASE64"
+          [ -n "$KEYSTORE_PASSWORD" ] || missing="$missing ANDROID_KEYSTORE_PASSWORD"
+          [ -n "$KEY_ALIAS" ] || missing="$missing ANDROID_KEY_ALIAS"
+          [ -n "$KEY_PASSWORD" ] || missing="$missing ANDROID_KEY_PASSWORD"
+          if [ "$PUBLISH" = "true" ]; then [ -n "$PLAY_JSON" ] || missing="$missing PLAY_SERVICE_ACCOUNT_JSON"; fi
+          # A Play build without these would start with Play Games, uploads, ads or Play Integrity switched off, so refuse it.
+          [ -n "$P_PGS_APP_ID" ] || missing="$missing ARCSKIP_PGS_APP_ID"
+          if [ -n "$missing" ]; then
+            echo "::error title=Missing secrets::Add these as repository secrets (Settings, Secrets and variables, Actions):$missing. See docs/ci.md."
+            exit 1
+          fi
+          for pair in "ARCSKIP_BASE_URL:$P_BASE_URL" "ARCSKIP_MAX_SDK_KEY:$P_MAX_SDK_KEY" "ARCSKIP_PGS_SERVER_CLIENT_ID:$P_PGS_SERVER_CLIENT_ID" "ARCSKIP_INTEGRITY_CLOUD_PROJECT:$P_INTEGRITY_CLOUD_PROJECT"; do
+            [ -n "${pair#*:}" ] || echo "::warning title=${pair%%:*} is empty::The matching feature (server uploads, ads, server sign-in or Play Integrity) is switched off in this bundle."
+          done
+
+      - name: Write Gradle properties and the keystore
+        env:
+          P_BASE_URL: ${{ secrets.ARCSKIP_BASE_URL || vars.ARCSKIP_BASE_URL }}
+          P_MAX_SDK_KEY: ${{ secrets.ARCSKIP_MAX_SDK_KEY || vars.ARCSKIP_MAX_SDK_KEY }}
+          P_MAX_REWARDED_UNIT: ${{ secrets.ARCSKIP_MAX_REWARDED_UNIT || vars.ARCSKIP_MAX_REWARDED_UNIT }}
+          P_MAX_INTERSTITIAL_UNIT: ${{ secrets.ARCSKIP_MAX_INTERSTITIAL_UNIT || vars.ARCSKIP_MAX_INTERSTITIAL_UNIT }}
+          P_MAX_BANNER_UNIT: ${{ secrets.ARCSKIP_MAX_BANNER_UNIT || vars.ARCSKIP_MAX_BANNER_UNIT }}
+          P_PGS_APP_ID: ${{ secrets.ARCSKIP_PGS_APP_ID || vars.ARCSKIP_PGS_APP_ID }}
+          P_PGS_SERVER_CLIENT_ID: ${{ secrets.ARCSKIP_PGS_SERVER_CLIENT_ID || vars.ARCSKIP_PGS_SERVER_CLIENT_ID }}
+          P_PGS_BOARD_ALL_TIME: ${{ secrets.ARCSKIP_PGS_BOARD_ALL_TIME || vars.ARCSKIP_PGS_BOARD_ALL_TIME }}
+          P_PGS_BOARD_DAILY: ${{ secrets.ARCSKIP_PGS_BOARD_DAILY || vars.ARCSKIP_PGS_BOARD_DAILY }}
+          P_INTEGRITY_CLOUD_PROJECT: ${{ secrets.ARCSKIP_INTEGRITY_CLOUD_PROJECT || vars.ARCSKIP_INTEGRITY_CLOUD_PROJECT }}
+          P_ADMOB_APP_ID: ${{ secrets.ARCSKIP_ADMOB_APP_ID || vars.ARCSKIP_ADMOB_APP_ID }}
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.gradle
+          out=~/.gradle/gradle.properties
+          : > "$out"
+          # .properties files treat a backslash as an escape, so double any that a value contains.
+          prop() { printf '%s=%s\n' "$1" "${2//\\/\\\\}" >> "$out"; }
+          prop arcskip.baseUrl "$P_BASE_URL"
+          prop arcskip.maxSdkKey "$P_MAX_SDK_KEY"
+          prop arcskip.maxRewardedUnit "$P_MAX_REWARDED_UNIT"
+          prop arcskip.maxInterstitialUnit "$P_MAX_INTERSTITIAL_UNIT"
+          prop arcskip.maxBannerUnit "$P_MAX_BANNER_UNIT"
+          prop arcskip.pgsAppId "$P_PGS_APP_ID"
+          prop arcskip.pgsServerClientId "$P_PGS_SERVER_CLIENT_ID"
+          prop arcskip.pgsBoardAllTime "$P_PGS_BOARD_ALL_TIME"
+          prop arcskip.pgsBoardDaily "$P_PGS_BOARD_DAILY"
+          prop arcskip.integrityCloudProject "$P_INTEGRITY_CLOUD_PROJECT"
+          prop arcskip.admobAppId "$P_ADMOB_APP_ID"
+          # Google Play rejects a version code it has seen. The run number only grows; raise the 100 if you ever uploaded a higher code by hand.
+          prop arcskip.versionCode "$((100 + GITHUB_RUN_NUMBER))"
+          if [ "$REF_TYPE" = "tag" ]; then prop arcskip.versionName "${REF_NAME#v}"; fi
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          prop arcskip.keystoreFile "$RUNNER_TEMP/release.jks"
+          prop arcskip.keystorePassword "$KEYSTORE_PASSWORD"
+          prop arcskip.keyAlias "$KEY_ALIAS"
+          prop arcskip.keyPassword "$KEY_PASSWORD"
+
+      - name: Build the release bundle
+        run: ./gradlew --no-daemon :app:bundleRelease
+
+      - name: Check the bundle is signed with your key, not a debug key
+        run: |
+          set -euo pipefail
+          aab=$(ls app/build/outputs/bundle/release/*.aab)
+          echo "Bundle: $aab ($(du -h "$aab" | cut -f1))"
+          # jarsigner exits 0 even for an unsigned file, so look for its "jar verified" line.
+          verdict=$(jarsigner -verify "$aab" 2>&1 || true)
+          if ! grep -q "jar verified" <<<"$verdict"; then
+            echo "::error title=Unsigned bundle::jarsigner did not verify a signature on the bundle: $(head -1 <<<"$verdict")"
+            exit 1
+          fi
+          echo "jar verified."
+          # Read the certificate into a variable first: grep -q ending a pipe early would make keytool fail with SIGPIPE under pipefail.
+          cert=$(keytool -printcert -jarfile "$aab" 2>&1 || true)
+          if ! grep -q "Owner:" <<<"$cert"; then
+            echo "::error title=Unsigned bundle::keytool found no signer certificate in the bundle."
+            exit 1
+          fi
+          if grep -qi "Android Debug" <<<"$cert"; then
+            echo "::error title=Debug signature::The bundle is signed with an Android debug certificate."
+            exit 1
+          fi
+          grep -m2 -E "Owner:|SHA256:" <<<"$cert" || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arcskip-release-aab
+          path: |
+            app/build/outputs/bundle/release/*.aab
+            app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload to Google Play
+        if: ${{ env.PUBLISH == 'true' }}
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: ${{ env.PACKAGE_NAME }}
+          releaseFiles: app/build/outputs/bundle/release/*.aab
+          mappingFile: app/build/outputs/mapping/release/mapping.txt
+          track: ${{ env.TRACK }}
+          status: ${{ env.STATUS }}
+          userFraction: ${{ env.STATUS == 'inProgress' && inputs.user_fraction || '' }}
+
+      - name: Remove signing material
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks" ~/.gradle/gradle.properties

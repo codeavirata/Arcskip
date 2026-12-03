@@ -1,0 +1,197 @@
+package app.arcskip.engine.render
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.SystemClock
+import android.util.Log
+import android.view.Choreographer
+import android.view.HapticFeedbackConstants
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import app.arcskip.adaptive.LayoutPlan
+import app.arcskip.adaptive.posture.InputBridge
+import app.arcskip.adaptive.posture.InputSink
+import app.arcskip.duel.DuelSession
+import app.arcskip.engine.host.GameHost
+import app.arcskip.engine.loop.SoloSession
+import app.arcskip.hud.draw.HudFrame
+import app.arcskip.hud.draw.HudRenderer
+import app.arcskip.replay.ReplayCodec
+import app.arcskip.replay.ReplayData
+import app.arcskip.sim.Sim
+import java.security.SecureRandom
+
+/** A finished solo run as plain data, so the code that uploads it never sees the sim. [replayJson] is the canonical replay exactly as it will be hashed and sent. */
+class FinishedRun(val mode: String, val seedId: String, val score: Int, val streak: Int, val ticks: Int, val replayJson: String)
+
+fun interface RunListener { fun onRunFinished(run: FinishedRun) }
+
+/**
+ * The Android half of the game: a SurfaceView, a game thread paced by Choreographer, and the renderers. All decisions
+ * (commands, plan swaps, pause and countdown, run lifecycle, Solo/Split-Orbit) live in the pure-JVM [GameHost], which
+ * is what the tests exercise; this class feeds it input and frames and draws what it says.
+ *
+ * Threads. The UI thread routes touches and keys through [InputBridge] into the host's queue, publishes layout plans
+ * and the host-active flag; the game thread runs [GameHost.onFrame] and draws. Nothing else crosses.
+ *
+ * Fairness. The sim is never told anything about the screen. The plan only changes where the fixed logical window is
+ * drawn and what is docked around it.
+ */
+class GameSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.Callback, Choreographer.FrameCallback, InputSink {
+    private val random = SecureRandom()
+    private val host = GameHost(
+        newSeedMaterial = { random.nextLong() },
+        events = object : GameHost.Events {
+            override fun onSoloRunEnded(solo: SoloSession) = writeReplay(solo)
+
+            override fun onDuelRunEnded(duel: DuelSession) {
+                // A duel is never uploaded and has no replay file; each side's tap log is still a valid solo replay.
+                Log.i(TAG, "duel ended: ${duel.outcome()} p1=${duel.match.a.score} p2=${duel.match.b.score}")
+            }
+
+            override fun onWantSplitChanged(want: Boolean) {
+                post { modeListener?.invoke(want) }
+            }
+        },
+    )
+    private val world = WorldRenderer()
+    private val stars = Starfield()
+    private val hud = HudRenderer()
+    private val frame = HudFrame()
+    private val bridge = InputBridge({ uiPlan }, this)
+
+    @Volatile private var uiPlan: LayoutPlan? = null
+    @Volatile private var running = false
+    @Volatile private var padTapNs = 0L
+
+    /** False while the Activity is paused or without window focus; the game thread turns it into a countdown on return. */
+    var hostActive: Boolean
+        get() = host.hostActive
+        set(value) {
+            host.hostActive = value
+        }
+
+    /** Told on the game thread when a solo run ends. Duels are never reported. */
+    @Volatile var runListener: RunListener? = null
+
+    /** Told on the UI thread when the player toggles a 1v1 (or the layout cancels it): true means "wants Split-Orbit". */
+    var modeListener: ((Boolean) -> Unit)? = null
+
+    private var thread: HandlerThread? = null
+    private var handler: Handler? = null
+    private var choreographer: Choreographer? = null
+
+    init {
+        holder.addCallback(this)
+        isFocusable = true
+        isFocusableInTouchMode = true
+    }
+
+    // ---- UI thread API ---------------------------------------------------------------------------------------------
+
+    /** A new layout from the posture observer. Replaces any plan the game thread has not picked up yet. */
+    fun submitPlan(p: LayoutPlan) {
+        uiPlan = p
+        host.submitPlan(p)
+    }
+
+    /** Back gesture or key: pauses a live run and returns true; false means "nothing to pause, let the app handle it". */
+    fun handleBack(): Boolean = host.handleBack()
+
+    // ---- surface lifecycle (UI thread) --------------------------------------------------------------------------------
+
+    override fun surfaceCreated(h: SurfaceHolder) {
+        val t = HandlerThread("arcskip-game").also { it.start() }
+        thread = t
+        handler = Handler(t.looper).also { hd ->
+            hd.post {
+                choreographer = Choreographer.getInstance() // must be fetched on the thread that owns the looper
+                host.onThreadStart()
+                running = true
+                choreographer?.postFrameCallback(this)
+            }
+        }
+    }
+
+    override fun surfaceChanged(h: SurfaceHolder, format: Int, w: Int, hh: Int) {}
+
+    override fun surfaceDestroyed(h: SurfaceHolder) {
+        running = false
+        handler?.post { choreographer?.removeFrameCallback(this) }
+        thread?.quitSafely()
+        thread?.join()
+        thread = null
+        handler = null
+        host.onSurfaceLost() // the game thread is gone, so this is safe: the run waits and counts down on return
+    }
+
+    // ---- input (UI thread) -----------------------------------------------------------------------------------------------
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: MotionEvent): Boolean = bridge.onTouch(e)
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean = bridge.onKeyDown(keyCode, event) || super.onKeyDown(keyCode, event)
+
+    override fun tap(player: Int, onPad: Boolean) {
+        host.tap(player)
+        if (onPad) {
+            padTapNs = SystemClock.elapsedRealtimeNanos()
+            performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        }
+    }
+
+    override fun pause() = host.pause()
+
+    override fun toggleMode() = host.toggleMode()
+
+    // ---- game thread --------------------------------------------------------------------------------------------------------
+
+    override fun doFrame(frameTimeNanos: Long) {
+        if (!running) return
+        val now = SystemClock.elapsedRealtimeNanos()
+        if (host.onFrame(frameTimeNanos, now)) host.plan?.let { render(it, now) }
+        choreographer?.postFrameCallback(this)
+    }
+
+    private fun render(p: LayoutPlan, now: Long) {
+        val canvas = holder.lockHardwareCanvas() ?: return
+        try {
+            val session = host.session
+            stars.draw(canvas, p.windowW, p.windowH, now, p.corridors[0].transform.rotation, p.density)
+            for (i in 0 until p.corridors.size) {
+                world.draw(canvas, p.corridors[i], session.snapshot(if (i < session.playerCount) i else 0), host.runner.alpha)
+            }
+            frame.phase = host.gate.phase
+            frame.secondsLeft = host.gate.secondsLeft
+            frame.fractionLeft = host.gate.fractionLeft
+            frame.inProgress = session.inProgress
+            frame.sinceDeathMs = host.sinceDeathMs(now)
+            frame.outcome = host.outcomeCode()
+            val sincePad = (now - padTapNs).toFloat() / PAD_FLASH_NS
+            frame.padFlash = if (padTapNs == 0L || sincePad >= 1f) 0f else 1f - sincePad
+            hud.draw(canvas, p, frame, session.snapshot(0), session.snapshot(session.playerCount - 1))
+        } finally {
+            holder.unlockCanvasAndPost(canvas)
+        }
+    }
+
+    /**
+     * A solo run just ended (game thread). Builds the canonical replay once and hands it to [runListener]; the listener must
+     * return quickly (the app queues the work on its own IO thread). Nothing here touches the disk or the network.
+     */
+    private fun writeReplay(solo: SoloSession) {
+        val r = ReplayData.fromSim(solo.sim, solo.seedId)
+        val json = ReplayCodec.encode(r)
+        Log.i(TAG, "run ended: score=${solo.sim.score} ticks=${solo.sim.tick} why=${Sim.whyName(solo.sim.endWhy)} bytes=${json.length}")
+        runListener?.onRunFinished(FinishedRun(r.mode, r.seedId, r.endScore, r.endStreak, r.endTick, json))
+    }
+
+    private companion object {
+        const val TAG = "Arcskip"
+        const val PAD_FLASH_NS = 160_000_000f
+    }
+}

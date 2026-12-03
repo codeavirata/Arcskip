@@ -1,0 +1,108 @@
+package app.arcskip.sim
+
+import app.arcskip.sim.fx.fx
+import app.arcskip.sim.fx.perTickFx
+
+/**
+ * Every gameplay constant of the simulation. Authored in units and units/second as integers and converted
+ * once, at class load, with truncating integer division, so all devices derive identical values.
+ * Changing anything here (or any table or sim source) requires a new SIM_VERSION.
+ */
+object Tuning {
+    const val SIM_VERSION = "s1"
+    const val HZ = 120
+    const val TICK_NS = 8_333_333L
+    const val RUN_CAP_TICKS = 72_000
+
+    // ---- tiers (section 4.9) -------------------------------------------------------------------------
+    const val TIERS = 5
+    @JvmField val TIER_FROM = intArrayOf(0, 10, 25, 50, 80)
+    @JvmField val SPACING_MIN = intArrayOf(380, 400, 420, 440, 460)
+    @JvmField val SPACING_MAX = intArrayOf(460, 500, 540, 560, 580)
+    @JvmField val DX_CAP = intArrayOf(260, 300, 340, 380, 420)
+    @JvmField val R0_U = intArrayOf(150, 140, 130, 120, 110)
+    @JvmField val RCORE_U = intArrayOf(56, 52, 48, 44, 40)
+    @JvmField val VT_U = intArrayOf(440, 470, 500, 540, 580)
+    /** Collapse time in tenths of a second. */
+    @JvmField val TC_DECI = intArrayOf(60, 52, 45, 39, 34)
+    /** Percent chance of a hazard in the gap in front of a planet, per tier. */
+    @JvmField val HAZARD_PCT = intArrayOf(0, 40, 50, 50, 60)
+    @JvmField val REVERSE_PCT = intArrayOf(0, 30, 30, 35, 40)
+    @JvmField val DRIFT_PCT = intArrayOf(0, 0, 25, 20, 25)
+    @JvmField val PULSE_PCT = intArrayOf(0, 0, 0, 20, 25)
+
+    /** Distance between the orbit ring and the planet core at which the ring is considered collapsed. */
+    const val DELTA_U = 4
+    const val CORRIDOR_W_U = 1080
+
+    // ---- orb and flight ---------------------------------------------------------------------------------
+    const val ORB_R_U = 14
+    @JvmField val ORB_R = fx(ORB_R_U)
+    @JvmField val LAUNCH_TICK = perTickFx(760, HZ)
+    @JvmField val SWEET_LAUNCH_TICK = LAUNCH_TICK / 4 * 5
+    @JvmField val SPEED_CLAMP_TICK = perTickFx(1200, HZ)
+    const val FEVER_NUM = 13
+    const val FEVER_DEN = 10
+    const val FLIGHT_MAX_TICKS = 480
+
+    // ---- sweet spot -------------------------------------------------------------------------------------
+    /** Half of the 20 degree arc, in Brad. */
+    const val SWEET_HALF: Long = 119_304_647L
+    /** 35 degrees of seeded jitter on the arc centre, in Brad. */
+    const val SWEET_JITTER: Int = 417_566_265
+    const val SWEET_MIN_TIER = 2
+
+    // ---- drift limits (corridor x is absolute, y is relative to the host) -------------------------------------
+    @JvmField val DRIFT_X_MIN = fx(-160)
+    @JvmField val DRIFT_X_MAX = fx(1240)
+    @JvmField val DRIFT_Y_MIN = fx(-700)
+    @JvmField val DRIFT_Y_MAX = fx(1500)
+
+    // ---- hazards ------------------------------------------------------------------------------------------
+    const val AST_R_MIN = 22
+    const val AST_R_MAX = 40
+    const val PAIR_R_MAX = 32
+    const val PAIR_ARM_U = 90
+    const val NEAR_BAND_AST = 18
+    const val NEAR_BAND_RING = 24
+    const val WELL_RADIUS_U = 220
+    @JvmField val WELL_G_TICK2 = fx(1400) / (HZ * HZ)
+    const val COMET_R_U = 26
+    const val COMET_SPAN_U = 1400
+    const val RIDE_MAX_TICKS = 60
+    const val DRIFT_AMP_U = 120
+    const val PULSE_DEPTH_U = 30
+
+    // ---- time scale -----------------------------------------------------------------------------------------
+    const val HIT_STOP_TICKS = 5
+    const val SLOWMO_EASE = 6
+    const val SLOWMO_HOLD = 36
+    const val SLOWMO_TOTAL = SLOWMO_EASE + SLOWMO_HOLD + SLOWMO_EASE
+
+    // ---- scoring ---------------------------------------------------------------------------------------------
+    const val PTS_STANDARD = 1
+    const val PTS_SKIP = 3
+    const val PTS_SWEET = 2
+    const val PTS_NEAR = 2
+    const val PTS_COMET = 2
+    const val FEVER_STREAK = 5
+
+    // ---- salts for counter-based generation -----------------------------------------------------------------
+    const val SALT_PLANET = 1
+    const val SALT_HAZARD = 2
+    const val SALT_START = 3
+
+    /** Tier for a planet index (Daily/league) or a running score (free play). */
+    fun tierOf(v: Int): Int {
+        var t = 0
+        while (t + 1 < TIERS && v >= TIER_FROM[t + 1]) t++
+        return t
+    }
+
+    fun r0(t: Int): Int = fx(R0_U[t])
+    fun rcore(t: Int): Int = fx(RCORE_U[t])
+    fun vtTick(t: Int): Int = perTickFx(VT_U[t], HZ)
+
+    /** Ring shrink per tick: reaches RCORE + DELTA exactly at the tier's collapse time. */
+    fun kappaTick(t: Int): Int = fx(R0_U[t] - RCORE_U[t] - DELTA_U) / (HZ * TC_DECI[t] / 10)
+}

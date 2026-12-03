@@ -1,0 +1,5 @@
+# The version gate hashes sim-core sources and the golden vectors byte for byte, so line endings must never change on checkout.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.jar binary
+*.golden -text
