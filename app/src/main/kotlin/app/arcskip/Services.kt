@@ -329,7 +329,7 @@ class Services(private val app: Application) {
         val pending = prefs.getInt("board_pending_score", 0)
         if (run.score <= sent || run.score <= pending) return
         val replay = if (run.replayJson.length <= 40_000) run.replayJson else ""
-        val body = PublicBoardClient.scoreBody(store.playerId, store.playerName, run.score, run.streak, run.ticks, run.sim.ifEmpty { "s8" }, run.seedId, BuildConfig.VERSION_CODE, replay, run.revives)
+        val body = PublicBoardClient.scoreBody(store.playerId, store.playerName, run.score, run.streak, run.ticks, run.sim.ifEmpty { "s9" }, run.seedId, BuildConfig.VERSION_CODE, replay, run.revives)
         prefs.edit().putInt("board_pending_score", run.score).apply()
         store.pendingBoardBody = body
         io.execute { flushBoard() }

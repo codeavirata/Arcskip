@@ -9,7 +9,7 @@ import app.arcskip.sim.fx.perTickFx
  * Changing anything here (or any table or sim source) requires a new SIM_VERSION.
  */
 object Tuning {
-    const val SIM_VERSION = "s8"
+    const val SIM_VERSION = "s9"
     const val HZ = 120
     const val TICK_NS = 8_333_333L
     /** s8: 45 minutes, so the deep sectors (score in the thousands) are reachable by a perfect run. */
@@ -43,13 +43,17 @@ object Tuning {
 
     private fun startOf(t: Int): Int = if (t < 10) B_FROM[t] else 400 + 30 * (t - 9) + 7 * (t - 9) * (t - 9) / 10
 
-    private val B_SPACING_MIN = intArrayOf(380, 400, 420, 440, 460, 470, 480, 490, 500, 510)
-    private val B_SPACING_MAX = intArrayOf(460, 500, 540, 560, 580, 590, 600, 610, 620, 630)
-    private val B_DX_CAP = intArrayOf(260, 300, 340, 380, 420, 440, 460, 480, 500, 520)
-    private val B_R0 = intArrayOf(150, 140, 130, 120, 110, 104, 98, 92, 86, 80)
+    // s9: planets sit closer together from sector 3 on. The tap window (the stretch of an orbit in which a release still captures the
+    // next planet) is set by the gap between planets, and with the wide s8 gaps it fell from 340 ms in sector 1 to 50 ms by sector 11,
+    // which no player can hit run after run. Now it falls from about 350 ms to about 130 ms in sector 30 and stays above 100 ms; the
+    // sectors still get harder through smaller rings, faster orbits, shorter-lived rings and more hazards.
+    private val B_SPACING_MIN = intArrayOf(380, 360, 320, 300, 290, 290, 290, 290, 290, 290)
+    private val B_SPACING_MAX = intArrayOf(460, 460, 440, 420, 410, 410, 410, 410, 410, 410)
+    private val B_DX_CAP = intArrayOf(260, 285, 250, 255, 262, 263, 270, 281, 288, 294)
+    private val B_R0 = intArrayOf(150, 140, 130, 120, 112, 108, 104, 100, 96, 92)
     private val B_RCORE = intArrayOf(56, 52, 48, 44, 40, 38, 36, 34, 32, 30)
     private val B_VT = intArrayOf(440, 470, 500, 540, 580, 610, 640, 665, 690, 710)
-    private val B_TC = intArrayOf(60, 52, 45, 39, 34, 31, 28, 26, 24, 22)
+    private val B_TC = intArrayOf(60, 52, 45, 39, 36, 34, 32, 30, 28, 27)
     private val B_HAZARD = intArrayOf(0, 40, 50, 50, 60, 65, 70, 75, 80, 85)
     private val B_REVERSE = intArrayOf(0, 30, 30, 35, 40, 45, 45, 50, 50, 50)
     private val B_DRIFT = intArrayOf(0, 0, 25, 20, 25, 25, 30, 30, 30, 30)
@@ -59,21 +63,21 @@ object Tuning {
 
     /** Score at which each sector starts. Sector 50 starts at 2,720 points; a run is capped at 45 minutes. */
     @JvmField val TIER_FROM = starts()
-    @JvmField val SPACING_MIN = table(B_SPACING_MIN, 580)
-    @JvmField val SPACING_MAX = table(B_SPACING_MAX, 720)
-    @JvmField val DX_CAP = table(B_DX_CAP, 600)
-    @JvmField val R0_U = table(B_R0, 60)
+    @JvmField val SPACING_MIN = table(B_SPACING_MIN, 310)
+    @JvmField val SPACING_MAX = table(B_SPACING_MAX, 430)
+    @JvmField val DX_CAP = table(B_DX_CAP, 305)
+    @JvmField val R0_U = table(B_R0, 76)
     @JvmField val RCORE_U = table(B_RCORE, 24)
     @JvmField val VT_U = table(B_VT, 880)
     /** Collapse time in tenths of a second. */
-    @JvmField val TC_DECI = table(B_TC, 14)
+    @JvmField val TC_DECI = table(B_TC, 18)
     /** Percent chance of a hazard in the gap in front of a planet, per tier. */
-    @JvmField val HAZARD_PCT = table(B_HAZARD, 98)
+    @JvmField val HAZARD_PCT = table(B_HAZARD, 90)
     @JvmField val REVERSE_PCT = table(B_REVERSE, 50)
     @JvmField val DRIFT_PCT = table(B_DRIFT, 40)
     @JvmField val PULSE_PCT = table(B_PULSE, 50)
     /** s6: percent chance of a second hazard in the same gap (levels 6 to 10). */
-    @JvmField val DOUBLE_PCT = table(B_DOUBLE, 85)
+    @JvmField val DOUBLE_PCT = table(B_DOUBLE, 70)
     /** s6: hazards and wells get faster and stronger beyond level 5, by this many percent per level. */
     const val HAZARD_RAMP_PCT = 8
 

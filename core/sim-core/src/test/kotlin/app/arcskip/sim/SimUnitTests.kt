@@ -894,7 +894,7 @@ object SimUnitTests {
                 h.check(Tuning.R0_U[t] <= Tuning.R0_U[t - 1] && Tuning.RCORE_U[t] <= Tuning.RCORE_U[t - 1], "rings never get bigger")
                 h.check(Tuning.VT_U[t] >= Tuning.VT_U[t - 1] && Tuning.TC_DECI[t] <= Tuning.TC_DECI[t - 1], "faster and shorter-lived")
                 h.check(Tuning.HAZARD_PCT[t] >= Tuning.HAZARD_PCT[t - 1] && Tuning.DOUBLE_PCT[t] >= Tuning.DOUBLE_PCT[t - 1], "more hazards")
-                h.check(Tuning.SPACING_MIN[t] >= Tuning.SPACING_MIN[t - 1] && Tuning.DX_CAP[t] >= Tuning.DX_CAP[t - 1], "wider gaps")
+                h.check(Tuning.SPACING_MIN[t] <= Tuning.SPACING_MAX[t] && Tuning.SPACING_MIN[t] in 280..400 && Tuning.DX_CAP[t] in 240..320, "gaps stay in the band that keeps the tap window above 100 ms (s9)")
                 h.check(Tuning.DRIFT_PCT[t] + Tuning.PULSE_PCT[t] <= 100, "mover chances fit")
             }
             for (t in 0 until Tuning.TIERS) h.check(Tuning.R0_U[t] - Tuning.RCORE_U[t] - Tuning.DELTA_U > 0, "ring has room to shrink at level ${t + 1}")

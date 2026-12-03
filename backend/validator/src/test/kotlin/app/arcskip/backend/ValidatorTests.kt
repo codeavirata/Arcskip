@@ -346,7 +346,8 @@ object ValidatorTests {
             val r = fx.bot(fx.today)
             val mid = r.taps.size / 2
             val cases = LinkedHashMap<String, ReplayData>()
-            cases["tap moved"] = mod(r, taps = r.taps.copyOf().also { it[mid] += 1 })
+            // s9: the tap window is wide enough that a one-tick shift can still reproduce, so the edit must be a real one
+            cases["tap moved"] = mod(r, taps = r.taps.copyOf().also { it[mid] += 60 })
             cases["tap dropped"] = mod(r, taps = r.taps.filterIndexed { i, _ -> i != mid }.toIntArray())
             cases["tap added"] = mod(r, taps = (r.taps.toList() + ((r.taps[mid] + r.taps[mid + 1]) / 2)).sorted().toIntArray())
             cases["score +1"] = mod(r, score = r.endScore + 1)
@@ -674,7 +675,7 @@ object ValidatorTests {
             h.eq(pub.publishDue(T0 + 5), signed, "a retry returns the stored manifest")
             h.eq(pub.publish(today), signed, "publishing the same day again changes nothing")
             h.check(app.arcskip.wire.ManifestCodec.verify(signed, app.arcskip.wire.ManifestCodec.newKeyPair().public) == null, "another key does not verify")
-            h.check(app.arcskip.wire.ManifestCodec.verify(signed.replace("\"sim\\\":\\\"" + app.arcskip.sim.Tuning.SIM_VERSION, "\"sim\\\":\\\"s9"), kp.public) == null, "an edited body does not verify")
+            h.check(app.arcskip.wire.ManifestCodec.verify(signed.replace("\"sim\\\":\\\"" + app.arcskip.sim.Tuning.SIM_VERSION, "\"sim\\\":\\\"s0"), kp.public) == null, "an edited body does not verify")
             h.eq(pub.fetch(m.seedId, T0), signed, "served today")
             val tomorrow = ServerSeeds.dailyId(today.plusDays(1))
             pub.publish(today.plusDays(1))
