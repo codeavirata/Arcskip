@@ -140,7 +140,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
     }
 
     private fun dimBackground(on: Boolean) {
-        scrim.setBackgroundColor(if (on) Color.argb(190, 4, 6, 20) else Color.TRANSPARENT)
+        scrim.setBackgroundColor(if (on) Color.argb(if (kind == OVER) 226 else 190, 4, 6, 20) else Color.TRANSPARENT)
     }
 
     /** Back gesture. True when the layer used it. */

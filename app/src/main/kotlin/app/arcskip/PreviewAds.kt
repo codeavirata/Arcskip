@@ -104,20 +104,21 @@ class PreviewAdProvider(private val rootView: () -> FrameLayout?) : AdProvider {
         init {
             view.isClickable = true
             view.background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.rgb(16, 22, 60), Color.rgb(60, 26, 100)))
-            val col = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
-            col.addView(Ui.text(ctx, "TEST AD", 12f, Ui.NAVY, bold = true, spacing = 0.2f).also {
+            val col = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+            fun LinearLayout.put(v: View) = addView(v, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.gravity = Gravity.CENTER_HORIZONTAL })
+            col.put(Ui.text(ctx, "TEST AD", 12f, Ui.NAVY, bold = true, spacing = 0.2f).also {
                 it.setPadding(Ui.dp(ctx, 12f), Ui.dp(ctx, 5f), Ui.dp(ctx, 12f), Ui.dp(ctx, 5f))
                 it.background = GradientDrawable().apply { cornerRadius = Ui.dp(ctx, 12f).toFloat(); setColor(Ui.GOLD) }
             })
             col.addView(Ui.gap(ctx, 20f))
-            col.addView(Ui.text(ctx, if (rewarded) "A short video would play here" else "A full-screen ad would show here", 22f, Ui.TEXT, bold = true))
+            col.put(Ui.text(ctx, if (rewarded) "A short video would play here" else "A full-screen ad would show here", 22f, Ui.TEXT, bold = true))
             col.addView(Ui.gap(ctx, 8f))
-            col.addView(Ui.text(ctx, if (rewarded) "Watch to the end to earn your reward." else "Real ads come from your ad network once its keys are added.", 13f, Ui.DIM).also { it.setPadding(Ui.dp(ctx, 32f), 0, Ui.dp(ctx, 32f), 0) })
+            col.put(Ui.text(ctx, if (rewarded) "Watch to the end to earn your reward." else "Real ads come from your ad network once its keys are added.", 13f, Ui.DIM).also { it.setPadding(Ui.dp(ctx, 32f), 0, Ui.dp(ctx, 32f), 0) })
             col.addView(Ui.gap(ctx, 28f))
-            col.addView(status)
+            col.put(status)
             col.addView(Ui.gap(ctx, 12f))
             bar.background = GradientDrawable().apply { cornerRadius = Ui.dp(ctx, 3f).toFloat(); setColor(Ui.CYAN) }
-            col.addView(bar, LinearLayout.LayoutParams(Ui.dp(ctx, 220f), Ui.dp(ctx, 6f)))
+            col.addView(bar, LinearLayout.LayoutParams(Ui.dp(ctx, 220f), Ui.dp(ctx, 6f)).also { it.gravity = Gravity.CENTER_HORIZONTAL })
             view.addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
             close.alpha = 0f
             close.visibility = View.INVISIBLE
