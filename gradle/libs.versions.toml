@@ -1,8 +1,10 @@
 [versions]
 kotlin = "2.0.21"
 agp = "8.7.3"
-androidx-window = "1.5.1"
-androidx-core = "1.19.1"
+# AndroidX is pinned to what Android Gradle plugin 8.7.3 and compileSdk 35 accept: androidx.core 1.19 and window 1.5 need AGP 9.1 and
+# compileSdk 37 (the third GitHub Actions run said so). Move all three together when the build moves to AGP 9.
+androidx-window = "1.3.0"
+androidx-core = "1.15.0"
 # Phase 4 SDKs. Billing 8.0.0 is the version the Play migration guide names (a 9.x line exists now; move to it before 8 is retired).
 # The other three are placeholders to be set to the current releases from each vendor's release notes: NOT checked in this repository.
 play-billing = "8.0.0"
