@@ -102,6 +102,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
     private var boardScope = BoardScope.ALL
     private var panelWidth = 0
     private var logoMaxH = 0
+    private var compact = false // a short window (small phone, landscape, split screen): smaller logo and tiles so the Home screen fits without scrolling
     private var logo: ImageView? = null
     private var counter: ValueAnimator? = null
     private var openAfterMenu: Screen? = null // a screen to land on when the game reports the menu (set by Game Over's Ranks button)
@@ -121,6 +122,11 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         setOnApplyWindowInsetsListener { _, insets -> applyInsets(insets); insets }
     }
 
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        requestApplyInsets() // the first screen is built before the insets arrive; this makes sure it is laid out inside them
+    }
+
     @Suppress("DEPRECATION")
     private fun applyInsets(i: WindowInsets) {
         val l = maxOf(i.systemWindowInsetLeft, Ui.dp(context, 16f))
@@ -133,7 +139,11 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
         super.onSizeChanged(w, h, ow, oh)
         panelWidth = minOf(w - Ui.dp(context, 40f), Ui.dp(context, 400f))
-        logoMaxH = (h * 0.22f).toInt()
+        val hDp = h / resources.displayMetrics.density
+        val wasCompact = compact
+        compact = hDp < 700f
+        logoMaxH = (h * (if (compact) 0.13f else 0.2f)).toInt()
+        if (compact != wasCompact && visibility == VISIBLE && kind == MENU && screen == Screen.HOME) goto(Screen.HOME)
         for (i in 0 until holder.childCount) {
             val c = holder.getChildAt(i)
             (c.layoutParams as LayoutParams).width = panelWidth
@@ -263,6 +273,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
 
     private fun buildHome(): LinearLayout {
         val c = column()
+        val tileH = if (compact) 74f else 92f
         // top bar: the best score on the left, help and settings on the right
         val top = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val best = store.best
@@ -291,29 +302,31 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         }
         logo = img
         c.addView(img, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.topMargin = Ui.dp(context, 12f) })
-        c.addView(Ui.label(context, "Leap  ·  Orbit  ·  Survive", Ui.DIM, Ui.LABEL))
-        c.addView(Ui.gap(context, 28f))
+        if (!compact) c.addView(Ui.label(context, "Leap  ·  Orbit  ·  Survive", Ui.DIM, Ui.LABEL))
+        c.addView(Ui.gap(context, if (compact) 12f else 28f))
 
         c.addView(full(GlowButton(context, "PLAY", GlowButton.Kind.PRIMARY, Icon.PLAY).also { it.setOnClickListener { host.play() } }))
         c.addView(Ui.gap(context, 6f))
         val rowA = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-        rowA.addView(weighted(Tile(context, Icon.CALENDAR, "DAILY", Ui.GREEN).also { it.setOnClickListener { goto(Screen.DAILY) } }, 0f, 4f))
-        rowA.addView(weighted(Tile(context, Icon.TARGET, "MISSIONS", Ui.VIOLET).also { it.setOnClickListener { goto(Screen.MISSIONS) } }, 4f, 4f))
-        rowA.addView(weighted(Tile(context, Icon.GEM, "LOCKER", Ui.PINK).also { it.setOnClickListener { goto(Screen.LOCKER) } }, 4f, 0f))
+        rowA.addView(weighted(Tile(context, Icon.CALENDAR, "DAILY", Ui.GREEN, tileH).also { it.setOnClickListener { goto(Screen.DAILY) } }, 0f, 4f))
+        rowA.addView(weighted(Tile(context, Icon.TARGET, "MISSIONS", Ui.VIOLET, tileH).also { it.setOnClickListener { goto(Screen.MISSIONS) } }, 4f, 4f))
+        rowA.addView(weighted(Tile(context, Icon.GEM, "LOCKER", Ui.PINK, tileH).also { it.setOnClickListener { goto(Screen.LOCKER) } }, 4f, 0f))
         c.addView(full(rowA))
         val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-        row.addView(weighted(Tile(context, Icon.TROPHY, "RANKS", Ui.GOLD).also { it.setOnClickListener { goto(Screen.RANKS) } }, 0f, 4f))
-        row.addView(weighted(Tile(context, Icon.DUEL, "DUEL", Ui.PINK).also { t ->
+        row.addView(weighted(Tile(context, Icon.TROPHY, "RANKS", Ui.GOLD, tileH).also { it.setOnClickListener { goto(Screen.RANKS) } }, 0f, 4f))
+        row.addView(weighted(Tile(context, Icon.DUEL, "DUEL", Ui.PINK, tileH).also { t ->
             t.dimmed = !host.duelAvailable
             t.setOnClickListener {
                 if (host.duelAvailable) host.duel()
                 else Toast.makeText(context, "Duels need a wide screen: unfold your phone or use a tablet.", Toast.LENGTH_LONG).show()
             }
         }, 4f, 4f))
-        row.addView(weighted(Tile(context, Icon.BAG, "SHOP", Ui.CYAN).also { it.setOnClickListener { goto(Screen.SHOP) } }, 4f, 0f))
+        row.addView(weighted(Tile(context, Icon.BAG, "SHOP", Ui.CYAN, tileH).also { it.setOnClickListener { goto(Screen.SHOP) } }, 4f, 0f))
         c.addView(full(row))
-        c.addView(Ui.gap(context, 14f))
-        c.addView(Ui.text(context, "v" + BuildConfig.VERSION_NAME, Ui.MICRO, Ui.FAINT))
+        if (!compact) {
+            c.addView(Ui.gap(context, 14f))
+            c.addView(Ui.text(context, "v" + BuildConfig.VERSION_NAME, Ui.MICRO, Ui.FAINT))
+        }
         bannerPad(c)
         return c
     }

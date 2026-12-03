@@ -81,7 +81,7 @@ class RoundButton(ctx: Context, private val icon: Icon, private val sizeDp: Floa
 }
 
 /** A glass tile with an icon over a caption: the three entry points on the home screen. */
-class Tile(ctx: Context, private val icon: Icon, private val caption: String, private val accent: Int) : View(ctx) {
+class Tile(ctx: Context, private val icon: Icon, private val caption: String, private val accent: Int, private val heightDp: Float = 92f) : View(ctx) {
     var dimmed = false
         set(v) { field = v; invalidate() }
     private val d = ctx.resources.displayMetrics.density
@@ -103,7 +103,7 @@ class Tile(ctx: Context, private val icon: Icon, private val caption: String, pr
     }
 
     override fun onMeasure(wSpec: Int, hSpec: Int) {
-        setMeasuredDimension(resolveSize(suggestedMinimumWidth, wSpec), (92f * d).toInt())
+        setMeasuredDimension(resolveSize(suggestedMinimumWidth, wSpec), (heightDp * d).toInt())
     }
 
     override fun setPressed(pressed: Boolean) {

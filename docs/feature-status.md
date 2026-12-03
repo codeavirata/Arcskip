@@ -1,6 +1,6 @@
 # ArcSkip: what each phase planned, and what the app does today
 
-Checked against the code on 2026-12-03 (sim `s3`, after the missing-features pass). **Done** = works in the app a player can open. **Code only** = written and tested, but no screen, key or server uses it yet. **Not built** = does not exist.
+Checked against the code on 2026-12-03 (sim `s4`, after the missing-features pass). **Done** = works in the app a player can open. **Code only** = written and tested, but no screen, key or server uses it yet. **Not built** = does not exist.
 
 ## Phase 1: architecture and design
 
@@ -27,7 +27,7 @@ Checked against the code on 2026-12-03 (sim `s3`, after the missing-features pas
 | Sweet Spot, Near-Miss, comet ride | Done (effects) | `s2`: no longer add points |
 | Asteroids, gravity wells, comets | Done | |
 | Drifting and pulsing planets, difficulty tiers | Done | |
-| World generation | Done | `s3`: planets zig-zag around the centre instead of drifting to one side |
+| World generation | Done | `s3`: planets zig-zag around the centre instead of drifting to one side. `s4`: planets pull the thrown orb (curved, gravity-bent flight paths) |
 | Revive (one per run, shield) | Done | Continue button after a rewarded ad |
 | Hit-stop and slow-mo | Done | |
 | 72,000-tick run cap | Done | |

@@ -674,7 +674,7 @@ object ValidatorTests {
             h.eq(pub.publishDue(T0 + 5), signed, "a retry returns the stored manifest")
             h.eq(pub.publish(today), signed, "publishing the same day again changes nothing")
             h.check(app.arcskip.wire.ManifestCodec.verify(signed, app.arcskip.wire.ManifestCodec.newKeyPair().public) == null, "another key does not verify")
-            h.check(app.arcskip.wire.ManifestCodec.verify(signed.replace("\"sim\\\":\\\"s3", "\"sim\\\":\\\"s9"), kp.public) == null, "an edited body does not verify")
+            h.check(app.arcskip.wire.ManifestCodec.verify(signed.replace("\"sim\\\":\\\"" + app.arcskip.sim.Tuning.SIM_VERSION, "\"sim\\\":\\\"s9"), kp.public) == null, "an edited body does not verify")
             h.eq(pub.fetch(m.seedId, T0), signed, "served today")
             val tomorrow = ServerSeeds.dailyId(today.plusDays(1))
             pub.publish(today.plusDays(1))

@@ -431,12 +431,12 @@ object SimUnitTests {
         h.test("asteroid: hit radius is exactly orb + asteroid radius") {
             val rad = fx(30)
             val hitD = Tuning.ORB_R + rad
-            val s = newSim(); isolate(s)
+            val s = newSim(); isolate(s); s.planetGravity = false
             fly(s, fx(540), fx(300), 0, 0)
             addHazard(s, Sim.H_SINGLE, fx(540) + hitD, fx(300), rad)
             s.step(false)
             h.eq(s.state, Sim.DEAD, "touching counts as a hit")
-            val t = newSim(); isolate(t)
+            val t = newSim(); isolate(t); t.planetGravity = false
             fly(t, fx(540), fx(300), 0, 0)
             addHazard(t, Sim.H_SINGLE, fx(540) + hitD + 1, fx(300), rad)
             t.step(false)
@@ -520,7 +520,7 @@ object SimUnitTests {
         }
 
         h.test("gravity well: pull follows a(d) = G (1 - d/Rw)^2 and is zero outside the radius") {
-            val s = newSim(); isolate(s)
+            val s = newSim(); isolate(s); s.planetGravity = false
             fly(s, fx(540), fx(300), 0, 0)
             val w = addHazard(s, Sim.H_WELL, fx(540) + fx(110), fx(300), fx(Tuning.WELL_RADIUS_U))
             s.hSpeed[w] = Tuning.WELL_G_TICK2
@@ -528,7 +528,7 @@ object SimUnitTests {
             val half = Tuning.WELL_G_TICK2 / 4
             h.near(s.velX.toLong(), half.toLong(), 3L, "pull at half radius is G/4 toward the well")
             h.eq(s.velY, 0, "no sideways pull")
-            val t = newSim(); isolate(t)
+            val t = newSim(); isolate(t); t.planetGravity = false
             fly(t, fx(540), fx(300), 0, 0)
             val w2 = addHazard(t, Sim.H_WELL, fx(540) + fx(230), fx(300), fx(Tuning.WELL_RADIUS_U))
             t.hSpeed[w2] = Tuning.WELL_G_TICK2
@@ -539,6 +539,24 @@ object SimUnitTests {
             fly(u, fx(540), fx(300), fx(500) / 120 * 3, 0)
             u.step(false)
             h.check(isqrt(speedSq(u)) <= Tuning.SPEED_CLAMP_TICK.toLong(), "clamped to 1200 u/s")
+        }
+
+        h.test("s4 gravity: the host planet bends a thrown orb's path and pulls it towards its centre") {
+            val s = newSim(); isolate(s)
+            val hx = s.hostX
+            // sideways throw well outside the ring: velocity must acquire a component towards the planet
+            fly(s, hx + fx(300), fx(300), 0, -fx(240) / 120)
+            val vx0 = s.velX
+            for (i in 0 until 30) s.step(false)
+            h.check(s.velX < vx0, "pulled towards the host (vx fell from $vx0 to ${s.velX})")
+            // a straight line keeps a constant heading; a bent one does not
+            val t = newSim(); isolate(t); t.planetGravity = false
+            fly(t, hx + fx(300), fx(300), 0, -fx(240) / 120)
+            for (i in 0 until 30) t.step(false)
+            h.eq(t.velX, 0, "without planetary pull the path is a straight line")
+            h.check(s.orbX < t.orbX, "path with gravity ends closer to the host than the straight one")
+            // nearer planets pull harder (inverse-square-like, softened)
+            h.check(Tuning.gravMag(fx(150).toLong() * fx(150)) > Tuning.gravMag(fx(400).toLong() * fx(400)), "nearer pulls harder")
         }
 
         h.test("comet: boarding scores +2, a tap launches straight up, no tap flings it along the comet") {

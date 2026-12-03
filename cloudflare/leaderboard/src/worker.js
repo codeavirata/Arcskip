@@ -69,7 +69,7 @@ export function checkSubmission(b, env) {
   if (!isInt(b.score, 1, MAX_SCORE)) return 'bad score';
   if (!isInt(b.streak, 0, b.score)) return 'bad streak';
   if (!isInt(b.ticks, 1, RUN_CAP_TICKS)) return 'bad ticks';
-  if (typeof b.sim !== 'string' || !(env.SIM_VERSIONS || 's3').split(',').map((s) => s.trim()).includes(b.sim)) return 'unsupported sim';
+  if (typeof b.sim !== 'string' || !(env.SIM_VERSIONS || 's4').split(',').map((s) => s.trim()).includes(b.sim)) return 'unsupported sim';
   if (typeof b.seed !== 'string' || !/^[A-Za-z0-9]{1,40}$/.test(b.seed)) return 'bad seed';
   if (!isInt(b.build, 0, 10_000_000)) return 'bad build';
   if (b.replay !== undefined && (typeof b.replay !== 'string' || b.replay.length > 64 * 1024)) return 'bad replay';

@@ -396,12 +396,35 @@ class Sim {
 
     // ---- flying -----------------------------------------------------------------------------------------------------
 
+    /** Test hook only: unit tests that measure one force in isolation switch planetary pull off. Always true in play. */
+    @JvmField var planetGravity = true
+
     private fun flightTick() {
         for (i in 0 until HCAP) if (hKind[i] == H_WELL) applyWell(i)
+        if (planetGravity) pull(hostX, 0)
+        var g = hostIdx + 1
+        while (planetGravity && g <= hostIdx + 4) {
+            val slot = g and (PCAP - 1)
+            if (pIdx[slot] == g) pull(pX[slot], pY[slot])
+            g++
+        }
         orbX += fxMul(velX, timeScale)
         orbY += fxMul(velY, timeScale)
         clampSpeed()
         flightTicks++
+    }
+
+    /** s4: one planet's pull on the flying orb, towards (cx, cy). */
+    private fun pull(cx: Int, cy: Int) {
+        val dx = cx - orbX
+        val dy = cy - orbY
+        val d2 = lenSq(dx, dy)
+        if (d2 == 0L) return
+        val d = distFromSq(d2)
+        if (d == 0) return
+        val a = Tuning.gravMag(d2)
+        velX += fxMul((a.toLong() * dx / d).toInt(), timeScale)
+        velY += fxMul((a.toLong() * dy / d).toInt(), timeScale)
     }
 
     private fun applyWell(i: Int) {
