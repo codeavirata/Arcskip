@@ -204,6 +204,8 @@ jobs:
     needs: apk
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    permissions:
+      contents: write # only to push the screenshots to the ci-screenshots branch
     strategy:
       fail-fast: false
       matrix:
@@ -254,3 +256,9 @@ jobs:
           path: shots
           if-no-files-found: warn
           retention-days: 14
+
+      - name: Publish screenshots to the ci-screenshots branch
+        if: always() && github.event_name != 'pull_request' || always() && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/publish-shots.sh shots "${{ matrix.name }}"
