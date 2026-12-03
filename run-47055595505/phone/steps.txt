@@ -1,0 +1,11 @@
+tap 'Help' at 813 633
+tap 'Gear' at 969 587
+tap 'REWARD' at 869 1496
+tap 'CONTINUE' at 540 2206
+tap 'FULL' at 539 1496
+NOT FOUND 'CLOSE'
+tap 'CONTINUE' at 540 2206
+tap 'RANKS' at 207 1579
+tap 'SHOP' at 871 1579
+tap 'PLAY' at 539 1359
+NOT FOUND 'PLAY AGAIN'
