@@ -4,7 +4,7 @@ Native Kotlin. The simulation is plain JVM code shared by the phone and the repl
 that adapts to the window; Phase 4 adds money, boards and the server that re-runs every ranked run — and keeps all of
 it structurally unable to touch the physics. The sim (`SIM_VERSION s1`) and its golden vectors are unchanged.
 
-**Building on GitHub:** `.github/workflows/build-apk.yml` (debug and signed release APK) and `.github/workflows/build-google-play.yml` (signed App Bundle, optional upload to Google Play). Secrets and one-time Play setup are in [`docs/ci.md`](docs/ci.md). The workflows have not run yet: the Gradle and Android build has never run anywhere.
+**Building on GitHub:** `.github/workflows/build-apk.yml` (debug and signed release APK) and `.github/workflows/build-google-play.yml` (signed App Bundle, optional upload to Google Play). Secrets and one-time Play setup are in [`docs/ci.md`](docs/ci.md). *Build APK* has run on GitHub (tests, debug APK, and a release APK and App Bundle signed with a throwaway key all pass); *Build for Google Play* has not run, because it needs your keystore and Play secrets.
 
 **Start with "Phase 4" at the end of this file** for the new modules, the server, the build properties and the list of
 things that were not verified. Sections up to "What was and was not verified" describe Phases 1 to 3.
@@ -69,7 +69,7 @@ settings screen exists.
 
 | Verified here (JVM 21, Kotlin 2.0.21) | Not verified |
 | --- | --- |
-| 43 sim, 13 loop, 12 integration tests; 10 golden vectors in a fresh JVM (unchanged) | Gradle build: the sandbox could not download the Kotlin plugin. Settings and catalog parse; the rest is unrun |
+| 43 sim, 13 loop, 12 integration tests; 10 golden vectors in a fresh JVM (unchanged) | Gradle build: the sandbox could not download the Kotlin plugin. (Since then it has run on GitHub Actions; see `docs/ci.md`.) |
 | 35 layout tests (134k checks): six worked examples from the design doc, every posture, 40,000 fuzzed windows and folds with the hinge guard | Android build and run: no SDK. The shell is type-checked against hand-written stubs only |
 | 10 Split-Orbit tests, 7 HUD tests, 15 `GameHost` tests (11 behaviours mutation-tested) | Real fold, tabletop and hinge geometry from `androidx.window`, and the 3-second countdown on a device |
 | 0 bytes allocated per frame in `GameHost` and per tick in both sims, in steady state | Key code values: 9 are confirmed against NDK and docs listings, the rest follow the platform's alphabet and numpad blocks; `KeyAudit` checks all 17 at startup (it throws in debuggable builds) |
@@ -145,8 +145,8 @@ values build, but the matching service stays off.
 
 | Verified here (JVM 21, Kotlin 2.0.21) | Not verified or not built |
 | --- | --- |
-| Every earlier suite, unchanged: sim 43 tests, loop 13, integration 12, layout 35, HUD 7, Split-Orbit 10, host 15; 10 golden vectors | Gradle build (the sandbox cannot download the Kotlin plugin) and the Android build (no SDK). Android code is type-checked against hand-written stubs only |
-| Phase 4 suites: policy 14 tests / 117 checks, wire 8 / 62, integrity 5 / 30, monetization 16 / 140, boards 16 / 149, validator 24 / 411, boards backend 13 / 217, server 13 / 178 (109 tests, 1,304 checks) | No real ad, billing, Play Games or Play Integrity call has ever run. SDK shapes are from documentation; unconfirmed items are flagged in comments: MAX init, Billing details beyond the migration guide, Integrity nested types and error names, the PGS `submitScoreImmediate` Java signature, library coordinates other than billing 8.0.0 |
+| Every earlier suite, unchanged: sim 43 tests, loop 13, integration 12, layout 35, HUD 7, Split-Orbit 10, host 15; 10 golden vectors | Running on a device or emulator. Gradle and the Android build now run on GitHub Actions (the adapters compile against the real SDKs there), but no ad, purchase, sign-in or integrity call has ever executed |
+| Phase 4 suites: policy 14 tests / 117 checks, wire 8 / 62, integrity 5 / 30, monetization 16 / 140, boards 16 / 149, validator 24 / 411, boards backend 13 / 217, server 13 / 178 (109 tests, 1,304 checks) | No real ad, billing, Play Games or Play Integrity call has ever run. The first GitHub build confirmed the library versions resolve and found three wrong names in the adapters (fixed). Still unconfirmed at run time: MAX init, the PGS `submitScoreImmediate` signature, the behaviour of every SDK call |
 | Server over real HTTP in tests, using the phone's own `HttpUploadTransport` and `HttpLogin` | Production storage (Postgres, Redis), the production Play Games auth-code exchanger, Google OAuth for the Integrity decode, and server-side purchase verification are not implemented |
 | 12 deliberate mutants of key behaviours, all caught by a suite | Behavioural heuristics are provisional and uncalibrated; deterministic and jittered bots are **not** flagged by them (only crude automation is). Only the exact re-run is strong |
 | Validation cost: 30 replays averaging 4,091 ticks (about 34 s of play) took a mean 0.82 ms, p95 2.05 ms, max 2.91 ms each on this sandbox's CPU; a test asserts a mean under 100 ms. Longer runs and a production CPU will differ | Duplicate-replay memory and sink redelivery are in memory only; late uploads miss the league cutoff (Sunday 23:59:00) |

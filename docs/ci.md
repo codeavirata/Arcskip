@@ -15,11 +15,19 @@ wall scanners, the golden vectors and the Android type-check). In *Build APK* it
 
 ## Status of these workflows
 
-They have **not been run yet**. The Gradle build (and so the Android build) has never run anywhere: the sandbox this project was
-written in could not download the Kotlin or Android plugins. Expect the first run to find real problems, most likely in dependency
-coordinates (see `gradle/libs.versions.toml`: the AppLovin, Play Games, Play Integrity and Play Services Tasks versions are
-unconfirmed) or in a Gradle script. Read the failing step, fix it, and re-run. The *Tests and module walls* job does not depend on
-Gradle's Android setup and passed on a clean copy of the code before the workflows were added.
+What has run on GitHub, and what has not:
+
+| Ran and passed | Has not run |
+| --- | --- |
+| *Tests and module walls* (every JVM suite, both wall scanners, golden vectors, Android type-check) | *Build for Google Play*: it needs your keystore and, to upload, a Play service account. Its signature check and secret check were tested locally with real keystores |
+| *Build APK*: the debug APK builds and uploads (about 6.6 MB) | The signed release APK step with your real keystore (the throwaway-key job uses the same Gradle signing code) |
+| *Release build with a throwaway key*: release APK and App Bundle build with R8 and resource shrinking on, and verify as signed | The upload to Google Play |
+| | The app itself on a device: nothing here has launched it |
+
+The first runs found six real problems, all fixed: the Android Gradle plugin was not declared once in the root build, AndroidX was
+switched off, androidx.core 1.19 and androidx.window 1.5 were too new for AGP 8.7.3 (now 1.15.0 and 1.3.0), and three wrong names in the
+SDK adapters (Play Billing's nested constants, a Play Integrity error code, a banner view call). The AppLovin, Play Games, Play Integrity
+and Billing versions in `gradle/libs.versions.toml` all resolved.
 
 ## Download a build
 
