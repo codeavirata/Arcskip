@@ -20,6 +20,9 @@ const val BRAD_HALF: Int = Int.MIN_VALUE // 2^31 wrapped
 /** 1/(2*pi) in Q32, rounded: 683,565,276. */
 const val INV_TWO_PI_Q32: Long = 683_565_276L
 
+/** 2*pi in Q16 radians. */
+const val TWO_PI_Q16: Long = 411_775L
+
 fun fx(units: Int): Int = units shl 16
 
 fun fxMul(a: Int, b: Int): Int = ((a.toLong() * b.toLong()) shr 16).toInt()

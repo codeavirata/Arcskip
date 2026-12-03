@@ -559,6 +559,36 @@ object SimUnitTests {
             h.check(Tuning.gravMag(fx(150).toLong() * fx(150)) > Tuning.gravMag(fx(400).toLong() * fx(400)), "nearer pulls harder")
         }
 
+        h.test("s5 spin: a release carries the orbit's rotation into the throw, turns the heading the same way, then bleeds off") {
+            val s = newSim(); isolate(s)
+            for (i in 0 until 40) s.step(false)
+            h.eq(s.state, Sim.ORBITING, "still orbiting")
+            h.eq(s.spin, 0, "no spin while orbiting")
+            val sigma = s.hostSigma
+            s.step(true)
+            h.eq(s.state, Sim.FLYING, "released")
+            h.check(s.spin != 0 && (s.spin > 0) == (sigma > 0), "spin has the orbit's sense (sigma $sigma, spin ${s.spin})")
+            val spin0 = s.spin
+            val a0 = Math.atan2(s.velY.toDouble(), s.velX.toDouble())
+            s.planetGravity = false
+            for (i in 0 until 20) s.step(false)
+            val a1 = Math.atan2(s.velY.toDouble(), s.velX.toDouble())
+            var turn = a1 - a0; while (turn > Math.PI) turn -= 2 * Math.PI; while (turn < -Math.PI) turn += 2 * Math.PI
+            h.check(turn != 0.0 && (turn > 0) == (sigma > 0), "heading turns the way the orb was orbiting (turn $turn)")
+            h.check(Math.abs(s.spin) < Math.abs(spin0) && Math.abs(s.spin) > 0, "spin decays but has not vanished after 20 ticks")
+            // the same throw with the spin force off keeps its heading
+            val t = newSim(); isolate(t)
+            for (i in 0 until 40) t.step(false)
+            t.step(true); t.planetGravity = false; t.magnus = false
+            val b0 = Math.atan2(t.velY.toDouble(), t.velX.toDouble())
+            for (i in 0 until 20) t.step(false)
+            h.check(Math.abs(Math.atan2(t.velY.toDouble(), t.velX.toDouble()) - b0) < 1e-4, "no spin force, no turn")
+            // a comet launch and a fresh run carry no spin
+            val u = newSim(); isolate(u)
+            fly(u, fx(540), fx(300), 0, 0)
+            h.eq(u.spin, 0, "a hand-placed flight starts without spin")
+        }
+
         h.test("comet: boarding scores +2, a tap launches straight up, no tap flings it along the comet") {
             val s = newSim(); isolate(s)
             s.state = Sim.FLYING

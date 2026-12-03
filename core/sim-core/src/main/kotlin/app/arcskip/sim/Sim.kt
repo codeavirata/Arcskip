@@ -92,6 +92,8 @@ class Sim {
     @JvmField var prevOrbX = 0
     @JvmField var prevOrbY = 0
     @JvmField var velX = 0
+    /** s5: turn rate of the flying orb's heading in Q16 radians per tick (positive = clockwise on screen). Set at release from the orbit, decays in flight. */
+    @JvmField var spin = 0
     @JvmField var velY = 0
     @JvmField var flightTicks = 0
     @JvmField var rideTicks = 0
@@ -203,6 +205,7 @@ class Sim {
         slowmo = 0
         velX = 0
         velY = 0
+        spin = 0
         flightTicks = 0
         rideTicks = 0
         rideSlot = -1
@@ -363,6 +366,7 @@ class Sim {
         val kap = if (fever) hostKappa * Tuning.FEVER_NUM / Tuning.FEVER_DEN else hostKappa
         ringR -= fxMul(kap, timeScale)
         val d = fxMul((hostVt.toLong() * INV_TWO_PI_Q32 / ringR).toInt(), timeScale)
+        spin = 0
         theta += hostSigma * d
         placeOnRing()
         if (tapNow) release()
@@ -378,6 +382,9 @@ class Sim {
         val spd = if (sweet) Tuning.SWEET_LAUNCH_TICK else Tuning.LAUNCH_TICK
         velX = -hostSigma * mulQ30(spd, Trig.sinQ30(theta))
         velY = hostSigma * mulQ30(spd, Trig.cosQ30(theta))
+        // s5: the orbit's rotation is carried into the throw as spin. d(turns Q32) -> radians Q16 is * 2*pi*65536 / 2^32.
+        val rate = fxMul((hostVt.toLong() * INV_TWO_PI_Q32 / ringR).toInt(), timeScale) // orbit advance per tick, Q32 turns
+        spin = hostSigma * ((rate.toLong() * Tuning.SPIN_NUM / Tuning.SPIN_DEN * TWO_PI_Q16) shr 32).toInt()
         state = FLYING
         flightTicks = 0
         recordTap()
@@ -399,6 +406,9 @@ class Sim {
     /** Test hook only: unit tests that measure one force in isolation switch planetary pull off. Always true in play. */
     @JvmField var planetGravity = true
 
+    /** Test hook only: unit tests that measure gravity alone switch the spin force off. Always true in play. */
+    @JvmField var magnus = true
+
     private fun flightTick() {
         for (i in 0 until HCAP) if (hKind[i] == H_WELL) applyWell(i)
         if (planetGravity) pull(hostX, 0)
@@ -407,6 +417,14 @@ class Sim {
             val slot = g and (PCAP - 1)
             if (pIdx[slot] == g) pull(pX[slot], pY[slot])
             g++
+        }
+        if (spin != 0 && magnus) {
+            // s5: spin turns the heading (a Magnus-style force perpendicular to the velocity), then bleeds off
+            val ax = -fxMul(spin, velY)
+            val ay = fxMul(spin, velX)
+            velX += fxMul(ax, timeScale)
+            velY += fxMul(ay, timeScale)
+            spin -= spin shr Tuning.SPIN_DECAY_SHIFT
         }
         orbX += fxMul(velX, timeScale)
         orbY += fxMul(velY, timeScale)
@@ -462,6 +480,7 @@ class Sim {
         if (tapNow) {
             velX = 0
             velY = Tuning.LAUNCH_TICK
+            spin = 0
             state = FLYING
             flightTicks = 0
             recordTap()
@@ -470,6 +489,7 @@ class Sim {
         } else if (rideTicks >= Tuning.RIDE_MAX_TICKS) {
             velX = hDir[c] * hSpeed[c]
             velY = 0
+            spin = 0
             state = FLYING
             flightTicks = 0
             clearArmed()
@@ -792,6 +812,7 @@ class Sim {
         mix(orbX)
         mix(orbY)
         mix(velX)
+        mix(spin)
         mix(velY)
         mix(flightTicks)
         mix(rideTicks)

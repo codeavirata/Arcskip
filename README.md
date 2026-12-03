@@ -2,7 +2,7 @@
 
 Native Kotlin. The simulation is plain JVM code shared by the phone and the replay validator. Phase 3 added everything
 that adapts to the window; Phase 4 adds money, boards and the server that re-runs every ranked run — and keeps all of
-it structurally unable to touch the physics. The sim is now `SIM_VERSION s4`: s2 changed the scoring rule below, s3 changed planet placement (a zig-zag around the middle of the corridor), s4 added planetary gravity in flight (the host planet and the next four pull the thrown orb, so paths curve). Scores and replays from older sim versions are not accepted. A per-phase status table is in `docs/feature-status.md`.
+it structurally unable to touch the physics. The sim is now `SIM_VERSION s5`: s2 changed the scoring rule below, s3 changed planet placement (a zig-zag around the middle of the corridor), s4 added planetary gravity in flight (the host planet and the next four pull the thrown orb, so paths curve), s5 added spin (about 30% of the orbit's rotation carries into the throw and keeps turning its heading the same way, fading over about a second). Scores and replays from older sim versions are not accepted. A per-phase status table is in `docs/feature-status.md`.
 
 **Building on GitHub:** `.github/workflows/build-apk.yml` (debug and signed release APK) and `.github/workflows/build-google-play.yml` (signed App Bundle, optional upload to Google Play). Secrets and one-time Play setup are in [`docs/ci.md`](docs/ci.md). *Build APK* has run on GitHub (tests, debug APK, and a release APK and App Bundle signed with a throwaway key all pass); *Build for Google Play* has not run, because it needs your keystore and Play secrets.
 

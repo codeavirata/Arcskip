@@ -69,6 +69,9 @@ class WorldRenderer(private val sprites: Sprites) {
     private val trailY = Array(2) { FloatArray(TRAIL) }
     private val trailN = IntArray(2)
     private val trailAt = LongArray(2)
+    // visual spin of the orb, per corridor: angle in radians, advanced by wall clock from the sim's spin (heading turn rate)
+    private val orbAng = FloatArray(2)
+    private val orbAngAt = LongArray(2)
 
     // per-corridor memory used only to notice a lock or a crash
     private val lastHost = IntArray(2) { -1 }
@@ -407,6 +410,18 @@ class WorldRenderer(private val sprites: Sprites) {
         stroke.strokeWidth = 2f
         stroke.color = faded(Color.argb(200, 150, 235, 255), f)
         c.drawCircle(x, y, rad, stroke)
+        // surface marks that turn with the orb's spin (spin is the heading turn rate per tick; shown about 10x faster so it reads)
+        val dt = if (orbAngAt[ci] == 0L) 0f else minOf((nowNs - orbAngAt[ci]) * 1e-9f, 0.05f)
+        orbAngAt[ci] = nowNs
+        val spinRadS = s.spin / 65536f * HZ_F * SPIN_VIS
+        orbAng[ci] += spinRadS * dt
+        for (k in 0 until 3) {
+            val ang = orbAng[ci] + k * (TWO_PI / 3f)
+            val depth = Math.cos(ang.toDouble()).toFloat() // marks on the far side fade out, as if they were wrapped round a ball
+            if (depth < -0.1f) continue
+            fill.color = faded(Color.argb((150 * (0.35f + 0.65f * depth.coerceIn(0f, 1f))).toInt(), 170, 215, 255), f)
+            c.drawCircle(x + rad * 0.62f * Math.sin(ang.toDouble()).toFloat(), y + rad * 0.3f * Math.cos(ang.toDouble()).toFloat(), rad * 0.13f * (0.6f + 0.4f * depth.coerceIn(0f, 1f)), fill)
+        }
         // small specular dot
         fill.color = faded(Color.argb(230, 255, 255, 255), f)
         c.drawCircle(x - rad * 0.35f, y - rad * 0.4f, rad * 0.2f, fill)
@@ -646,6 +661,8 @@ class WorldRenderer(private val sprites: Sprites) {
     private companion object {
         const val INV = 1f / 65536f
         const val HOST_Y = Logical.HOST_Y.toFloat()
+        const val SPIN_VIS = 10f
+        const val HZ_F = 120f
         const val ORB_DRAW_R = 19f // a little larger than the sim's 14, so the orb reads at a glance; the hit test uses the sim's size
         const val TWO_PI = 6.2831855f
         const val ROCKS = 6

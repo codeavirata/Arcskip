@@ -65,6 +65,11 @@ class Autopilot(
         var vy = s.hostSigma * mulQ30(spd, Trig.cosQ30(th))
         var x = px
         var y = py
+        // s5: the orbit's rotation becomes spin at release, exactly as in Sim.release (the ring radius here is the one at the throw)
+        val kap = if (s.fever) s.hostKappa * Tuning.FEVER_NUM / Tuning.FEVER_DEN else s.hostKappa
+        val r1 = s.ringR - fxMul(kap, s.timeScale)
+        val rate = fxMul((s.hostVt.toLong() * INV_TWO_PI_Q32 / r1).toInt(), s.timeScale)
+        var spin = s.hostSigma * ((rate.toLong() * Tuning.SPIN_NUM / Tuning.SPIN_DEN * TWO_PI_Q16) shr 32).toInt()
         val margin = fx(26)
         for (step in 0 until Tuning.FLIGHT_MAX_TICKS) {
             // the pull, as in Sim.flightTick
@@ -75,6 +80,12 @@ class Autopilot(
                 if (s.pIdx[slot] != s.hostIdx + k) continue
                 vx += pullX(s, x, y, s.pX[slot], s.pY[slot], true)
                 vy += pullX(s, x, y, s.pX[slot], s.pY[slot], false)
+            }
+            if (spin != 0) {
+                val ax = -fxMul(spin, vy)
+                val ay = fxMul(spin, vx)
+                vx += ax; vy += ay
+                spin -= spin shr Tuning.SPIN_DECAY_SHIFT
             }
             x += vx
             y += vy
