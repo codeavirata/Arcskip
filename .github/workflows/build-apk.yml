@@ -57,6 +57,50 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
+  release-check:
+    name: Release build with a throwaway key
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          validate-wrappers: true
+
+      # Proves the release path (R8, resource shrinking, signing config, App Bundle) builds on every change, without any of your keys.
+      # Nothing from this job is kept: the key is made here and thrown away with the runner.
+      - name: Make a throwaway keystore and point Gradle at it
+        run: |
+          keytool -genkeypair -keystore "$RUNNER_TEMP/ci-throwaway.jks" -alias ci -keyalg RSA -keysize 2048 -validity 2 \
+            -storepass ci-throwaway -keypass ci-throwaway -dname "CN=ArcSkip CI throwaway, O=CI"
+          mkdir -p ~/.gradle
+          {
+            echo "arcskip.keystoreFile=$RUNNER_TEMP/ci-throwaway.jks"
+            echo "arcskip.keystorePassword=ci-throwaway"
+            echo "arcskip.keyAlias=ci"
+            echo "arcskip.keyPassword=ci-throwaway"
+          } > ~/.gradle/gradle.properties
+
+      - name: Build the release APK and the release App Bundle
+        run: ./gradlew --no-daemon :app:assembleRelease :app:bundleRelease
+
+      - name: Check both are signed with the throwaway key
+        run: |
+          set -euo pipefail
+          aab=$(ls app/build/outputs/bundle/release/*.aab)
+          apk=$(ls app/build/outputs/apk/release/*.apk)
+          echo "AAB: $aab ($(du -h "$aab" | cut -f1))   APK: $apk ($(du -h "$apk" | cut -f1))"
+          verdict=$(jarsigner -verify "$aab" 2>&1 || true)
+          grep -q "jar verified" <<<"$verdict" || { echo "::error::AAB is not signed: $(head -1 <<<"$verdict")"; exit 1; }
+          apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$apksigner" verify --print-certs "$apk" | head -2
+
   apk:
     name: APK
     runs-on: ubuntu-latest

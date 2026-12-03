@@ -7,6 +7,8 @@ Two workflows live in `.github/workflows/`:
 | **Build APK** (`build-apk.yml`) | Every push to `main`, every pull request, and by hand | A debug APK you can install on any phone. By hand with "signed_release" ticked, also a signed release APK |
 | **Build for Google Play** (`build-google-play.yml`) | By hand, or when you push a tag such as `v0.4.1` | A signed release App Bundle (`.aab`) and R8 `mapping.txt`, and optionally an upload to Google Play |
 
+*Build APK* also runs a **Release build with a throwaway key** job on every push and pull request: it builds the release APK and App Bundle (R8 and resource shrinking on) with a key made on the spot, so the release path is exercised without your real keystore. Nothing from it is kept.
+
 Both start a second job, **Tests and module walls**, that runs `tools/verify-offline.sh --android-typecheck` (every JVM test suite, both
 wall scanners, the golden vectors and the Android type-check). In *Build APK* it runs beside the APK build and does not block it. In
 *Build for Google Play* it must pass before the bundle is built.
