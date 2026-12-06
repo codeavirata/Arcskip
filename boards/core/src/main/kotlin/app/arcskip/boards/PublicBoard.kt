@@ -12,6 +12,8 @@ import java.net.URLEncoder
  *
  *   GET  {base}/api/leaderboard?scope=day|week|all&limit=50&player=ID
  *        -> {"entries":[{"rank":1,"name":"Nova","score":120}, ...],"me":{"rank":..,"name":..,"score":..}|null,"total":N}
+ *   POST {base}/api/feedback
+ *        {"player","stars":1-5,"comment","build"} -> {"ok":true}   private feedback for the developer, never shown to players
  *   POST {base}/api/score
  *        {"player","name","score","streak","ticks","sim","seed","build","replay","rev"?} -> {"ok":true,"rank":N}   or 4xx {"ok":false,"error":".."}
  *
@@ -83,6 +85,26 @@ class PublicBoardClient(
         }
     }
 
+    /** Sends private feedback ([bodyJson] built with [feedbackBody]). Blocking. True when the server stored it. */
+    fun sendFeedback(bodyJson: String): Boolean {
+        val c = open("$baseUrl/api/feedback")
+        return try {
+            c.requestMethod = "POST"
+            c.doOutput = true
+            c.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            val bytes = bodyJson.toByteArray(Charsets.UTF_8)
+            c.setFixedLengthStreamingMode(bytes.size)
+            c.outputStream.use { it.write(bytes) }
+            val code = c.responseCode
+            readBody(c, code)
+            code in 200..299
+        } catch (e: IOException) {
+            false
+        } finally {
+            c.disconnect()
+        }
+    }
+
     private fun open(url: String): HttpURLConnection {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = connectMs
@@ -103,22 +125,9 @@ class PublicBoardClient(
     companion object {
         private const val MAX_BODY = 256 * 1024
 
-        fun parse(text: String): PublicBoard {
-            val root = Json.parseObject(text).root
-            val rows = ArrayList<PublicRow>()
-            val list = root["entries"] as? List<*> ?: throw IllegalArgumentException("entries")
-            for (e in list) rows.add(row(e as? Map<*, *> ?: throw IllegalArgumentException("entry")))
-            val me = (root["me"] as? Map<*, *>)?.let { row(it) }
-            val total = (root["total"] as? Long)?.toInt() ?: rows.size
-            return PublicBoard(rows, me, total)
-        }
-
-        private fun row(m: Map<*, *>): PublicRow {
-            val rank = (m["rank"] as? Long)?.toInt() ?: throw IllegalArgumentException("rank")
-            val score = (m["score"] as? Long)?.toInt() ?: throw IllegalArgumentException("score")
-            val name = (m["name"] as? String)?.take(24) ?: "?"
-            return PublicRow(rank, name, score, (m["assisted"] as? Boolean) == true)
-        }
+        /** The feedback request body: stars 1 to 5, a comment of at most 600 characters. */
+        fun feedbackBody(playerId: String, stars: Int, comment: String, build: Int): String =
+            "{\"player\":" + Json.quote(playerId) + ",\"stars\":" + stars.coerceIn(1, 5) + ",\"comment\":" + Json.quote(comment.take(600)) + ",\"build\":" + build + "}"
 
         /** The request body for a finished run. [replayJson] may be empty to leave it out. */
         fun scoreBody(playerId: String, name: String, score: Int, streak: Int, ticks: Int, sim: String, seedId: String, build: Int, replayJson: String, revives: Int = 0): String {

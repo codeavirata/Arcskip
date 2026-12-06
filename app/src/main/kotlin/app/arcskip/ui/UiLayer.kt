@@ -91,6 +91,13 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         /** The player leaves the game-over card for a new run ([retry]) or the menu: the place for an interstitial. */
         fun leaveGameOver(retry: Boolean)
         fun share(score: Int)
+        /** Opens the system share sheet with a general invitation (Settings). A first share each day pays a few Star Shards; the message says how many (0 when taken). */
+        fun shareApp(): Int
+        val feedbackAvailable: Boolean
+        /** Private feedback to the developer. Never rewarded. [done] gets whether it was stored. */
+        fun sendFeedback(stars: Int, comment: String, done: (Boolean) -> Unit)
+        /** Opens the app's Google Play page. */
+        fun openPlayListing()
 
         // Sound
         var soundOn: Boolean
@@ -600,6 +607,12 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         c.addView(Ui.gap(context, 18f))
         c.addView(full(Ui.label(context, "Help").also { it.gravity = Gravity.START }))
         c.addView(full(NavRow(context, "Replay the guided first run", "Four quick steps, no reward", null) { showCoach(false) { goto(Screen.HOME) } }, 8f))
+        c.addView(full(NavRow(context, "Share ArcSkip", "Tell a friend; the first share each day gives 10 Star Shards", null) {
+            val n = host.shareApp()
+            if (n > 0) Toast.makeText(context, "+$n Star Shards", Toast.LENGTH_SHORT).show()
+        }, 8f))
+        c.addView(full(NavRow(context, "Send feedback", "Stars and a note, private to the developer", null) { askFeedback() }, 8f))
+        c.addView(full(NavRow(context, "Rate on Google Play", "Opens the store page. Rating there is always your choice and earns nothing", null) { host.openPlayListing() }, 8f))
         c.addView(Ui.gap(context, 18f))
         c.addView(full(Ui.label(context, "Support").also { it.gravity = Gravity.START }))
         c.addView(full(NavRow(context, "Remove ads", if (host.shopState().removeAds) "Thank you, ads are off" else "One purchase, no banners or full-screen ads", null, Ui.GOLD) { goto(Screen.SHOP) }, 8f))
@@ -621,6 +634,43 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
     }
 
     /** A small dialog to change the pilot name: 3 to 16 letters, digits, spaces, dashes or underscores. */
+    /** The private feedback dialog: five stars and a comment. Sent to the developer only; it earns nothing and does not decide where the player is sent to rate. */
+    private fun askFeedback() {
+        var stars = 0
+        val box = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; val p = Ui.dp(context, 20f); setPadding(p, p, p, 0) }
+        val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        val starViews = ArrayList<TextView>()
+        fun paint() { starViews.forEachIndexed { i, t -> t.text = if (i < stars) "\u2605" else "\u2606"; t.setTextColor(if (i < stars) Ui.GOLD else Ui.DIM) } }
+        for (i in 1..5) {
+            val t = Ui.text(context, "\u2606", 34f, Ui.DIM)
+            t.contentDescription = "$i stars"
+            t.setPadding(Ui.dp(context, 6f), 0, Ui.dp(context, 6f), 0)
+            t.setOnClickListener { stars = i; paint() }
+            starViews.add(t)
+            row.addView(t)
+        }
+        box.addView(row)
+        val note = EditText(context).apply {
+            hint = "What do you like? What should be better?"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            filters = arrayOf(InputFilter.LengthFilter(600))
+            minLines = 3
+            gravity = Gravity.TOP or Gravity.START
+        }
+        box.addView(note, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.topMargin = Ui.dp(context, 12f) })
+        AlertDialog.Builder(context)
+            .setTitle("Send feedback")
+            .setMessage("This goes privately to the developer. It does not earn anything and is not a public review.")
+            .setView(box)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Send") { _, _ ->
+                if (stars == 0) { Toast.makeText(context, "Tap the stars first.", Toast.LENGTH_SHORT).show(); return@setPositiveButton }
+                if (!host.feedbackAvailable) { Toast.makeText(context, "Feedback is not connected in this build.", Toast.LENGTH_SHORT).show(); return@setPositiveButton }
+                host.sendFeedback(stars, note.text.toString()) { ok -> Toast.makeText(context, if (ok) "Thank you, it was sent." else "Could not send it. Try again later.", Toast.LENGTH_SHORT).show() }
+            }
+            .show()
+    }
+
     private fun askName(done: () -> Unit) {
         val input = EditText(context).apply {
             setText(host.playerName)

@@ -7,6 +7,8 @@ import android.content.SharedPreferences
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import com.google.android.gms.games.PlayGames
 import android.util.Log
@@ -429,6 +431,34 @@ class Services(private val app: Application) {
         }
     }
 
+    // ---- feedback, review and share ----------------------------------------------------------------------------
+    /** True when a feedback server is configured (the same Worker as the public board). */
+    val feedbackAvailable: Boolean get() = boardClient != null || testMode
+
+    /** Private feedback: stars and a comment to the developer. It never earns anything (Google Play forbids rewards for ratings and reviews). [done] runs on the main thread. */
+    fun sendFeedback(stars: Int, comment: String, done: (Boolean) -> Unit) {
+        val client = boardClient
+        if (client == null) { main.post { done(testMode) }; return }
+        io.execute {
+            val ok = client.sendFeedback(PublicBoardClient.feedbackBody(store.playerId, stars, comment, BuildConfig.VERSION_CODE))
+            main.post { done(ok) }
+        }
+    }
+
+    /** Opens this app's Google Play page so the player can rate it there. Everyone is sent there the same way, whatever they said in the private dialog. */
+    fun openPlayListing(a: Activity) {
+        val id = a.packageName
+        try { a.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$id"))) }
+        catch (e: Exception) { a.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$id"))) }
+    }
+
+    /** A share sheet was opened: 10 Star Shards, once per UTC day. Returns the shards paid (0 when today's is taken). */
+    fun onShared(): Int {
+        val before = profile.shards
+        update { Economy.grant(it, "share:" + dayId(), SHARE_SHARDS.toLong()) }
+        return (profile.shards - before).toInt()
+    }
+
     // ---- screens ---------------------------------------------------------------------------------------------
     /** The Ranks button needs Play Games to be configured (its app id and the all-time board id). */
     val leaderboardAvailable: Boolean get() = BuildConfig.PGS_APP_ID.isNotEmpty() && BuildConfig.PGS_BOARD_ALL_TIME.isNotEmpty()
@@ -751,6 +781,7 @@ class Services(private val app: Application) {
     }
 
     private companion object {
+        const val SHARE_SHARDS = 10
         const val TAG = "ArcSkip"
         const val PUMP_EVERY_MS = 5L * 60_000
         const val RC_LEADERBOARD = 9004

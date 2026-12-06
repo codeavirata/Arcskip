@@ -2,6 +2,7 @@
 //
 //   GET  /api/leaderboard?scope=day|week|all&limit=50&player=ID   top rows, plus the caller's own row and rank
 //   POST /api/score                                               a finished run: keeps the player's best per period
+//   POST /api/feedback                                            private feedback: {player, stars 1-5, comment, build}
 //   GET  /api/health                                              {"ok":true}
 //
 // What it checks: the shape of every field, the simulation version, that the score is physically plausible for the number of
@@ -16,6 +17,8 @@ const MIN_TICKS_PER_POINT = 5;   // a catch is worth at most 6 points (a skip in
 const SUBMITS_PER_HOUR_PLAYER = 120;
 const SUBMITS_PER_HOUR_IP = 600;
 const READS_PER_MINUTE_IP = 120;
+const FEEDBACK_PER_DAY_PLAYER = 5;
+const FEEDBACK_PER_DAY_IP = 30;
 
 const JSON_HEADERS = {
   'content-type': 'application/json; charset=utf-8',
@@ -76,6 +79,33 @@ export function checkSubmission(b, env) {
   if (b.replay !== undefined && (typeof b.replay !== 'string' || b.replay.length > 64 * 1024)) return 'bad replay';
   if (b.ticks < b.score * MIN_TICKS_PER_POINT) return 'implausible';
   return null;
+}
+
+/** Returns an error string, or null when the feedback is acceptable. The comment is plain text of at most 600 characters (may be empty). */
+export function checkFeedback(b) {
+  if (typeof b !== 'object' || b === null) return 'bad body';
+  if (typeof b.player !== 'string' || !/^[A-Za-z0-9-]{16,64}$/.test(b.player)) return 'bad player';
+  if (!isInt(b.stars, 1, 5)) return 'bad stars';
+  if (typeof b.comment !== 'string' || b.comment.length > 600) return 'bad comment';
+  if (!isInt(b.build, 0, 10_000_000)) return 'bad build';
+  return null;
+}
+
+async function feedback(request, env, now) {
+  const ip = request.headers.get('cf-connecting-ip') || 'local';
+  const text = await request.text();
+  if (text.length > 4096) return reply(413, { ok: false, error: 'too large' });
+  let b;
+  try { b = JSON.parse(text); } catch { return reply(400, { ok: false, error: 'bad json' }); }
+  const bad = checkFeedback(b);
+  if (bad) return reply(400, { ok: false, error: bad });
+  const db = env.DB;
+  if (await limited(db, 'fip:' + ip, FEEDBACK_PER_DAY_IP, 86_400_000, now)) return reply(429, { ok: false, error: 'slow down' }, { 'retry-after': '3600' });
+  if (await limited(db, 'fp:' + b.player, FEEDBACK_PER_DAY_PLAYER, 86_400_000, now)) return reply(429, { ok: false, error: 'slow down' }, { 'retry-after': '3600' });
+  // control characters are dropped; the text is stored as typed otherwise and only ever read by the developer
+  const comment = b.comment.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').trim();
+  await db.prepare('INSERT INTO feedback (player, stars, comment, build, ts) VALUES (?, ?, ?, ?, ?)').bind(b.player, b.stars, comment, b.build, now).run();
+  return reply(200, { ok: true });
 }
 
 async function limited(db, key, max, windowMs, now) {
@@ -166,6 +196,7 @@ export async function handle(request, env, now = Date.now()) {
     if (url.pathname === '/api/health') return reply(200, { ok: true });
     if (url.pathname === '/api/leaderboard' && request.method === 'GET') return await leaderboard(url, request, env, now);
     if (url.pathname === '/api/score' && request.method === 'POST') return await submit(request, env, now);
+    if (url.pathname === '/api/feedback' && request.method === 'POST') return await feedback(request, env, now);
     return reply(404, { error: 'not found' });
   } catch (e) {
     return reply(500, { error: 'server error' });

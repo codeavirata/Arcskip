@@ -36,3 +36,14 @@ CREATE TABLE IF NOT EXISTS hits (
   n      INTEGER NOT NULL,
   window INTEGER NOT NULL
 ) WITHOUT ROWID;
+
+-- Private feedback from the in-app dialog (stars and a comment). Never shown to other players, never rewarded.
+CREATE TABLE IF NOT EXISTS feedback (
+  id      INTEGER PRIMARY KEY AUTOINCREMENT,
+  player  TEXT    NOT NULL,
+  stars   INTEGER NOT NULL,
+  comment TEXT    NOT NULL,
+  build   INTEGER NOT NULL,
+  ts      INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS feedback_ts ON feedback (ts DESC);

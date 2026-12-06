@@ -386,6 +386,15 @@ object BoardsTests {
             h.eq(store.all().map { it.runId }.toSet().size, store.all().size, "ids are unique")
             h.check(app.arcskip.wire.RunIds.isValid(RunRecorder(worker, InMemoryUploadStatsStore()).let { r -> r.onRunFinished("DAILY", 1, 0, PAYLOAD, 5L)!! }), "the default id generator makes valid ids")
         }
+        h.test("public board: the feedback body is valid JSON, clamps stars and the comment length, and escapes quotes and newlines") {
+            val root = Json.parseObject(PublicBoardClient.feedbackBody("p1", 9, "Great \"game\"\nmore levels " + "x".repeat(700), 5)).root
+            h.eq(root["stars"], 5L, "stars are clamped to 5")
+            h.eq((root["comment"] as String).length <= 600, true, "the comment is cut to 600 characters")
+            h.check((root["comment"] as String).startsWith("Great \"game\"\nmore"), "quotes and newlines survive the round trip")
+            h.eq(Json.parseObject(PublicBoardClient.feedbackBody("p1", 0, "", 5)).root["stars"], 1L, "stars are at least 1")
+            h.eq(root["build"], 5L, "the build is sent")
+        }
+
         h.test("public board client: reads a board and the player's own line, sends a score body, and sorts failures into rejected, retry and offline") {
             val posted = ArrayList<String>()
             var scoreCode = 200

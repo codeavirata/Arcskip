@@ -273,7 +273,18 @@ class MainActivity : Activity() {
             val send = Intent(Intent.ACTION_SEND).setType("text/plain")
                 .putExtra(Intent.EXTRA_TEXT, "I scored $score in ArcSkip, the one-tap orb game. Can you beat it?")
             startActivity(Intent.createChooser(send, "Share your score"))
+            services.onShared()
         }
+
+        override fun shareApp(): Int {
+            val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_TEXT, "Try ArcSkip, the one-tap orb game: https://play.google.com/store/apps/details?id=$packageName")
+            startActivity(Intent.createChooser(send, "Share ArcSkip"))
+            return services.onShared()
+        }
+        override val feedbackAvailable: Boolean get() = services.feedbackAvailable
+        override fun sendFeedback(stars: Int, comment: String, done: (Boolean) -> Unit) = services.sendFeedback(stars, comment, done)
+        override fun openPlayListing() = services.openPlayListing(this@MainActivity)
     }
 
     /** KeyCodes copies Android's key codes as plain ints so they can be tested on a JVM; this checks the copies. */

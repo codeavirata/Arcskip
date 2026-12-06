@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { handle, dayId, weekId, cleanName, checkSubmission } from '../src/worker.js';
+import { handle, dayId, weekId, cleanName, checkSubmission, checkFeedback } from '../src/worker.js';
 
 /** Just enough of the D1 API for the Worker: prepare().bind().run()/all()/first(), and batch(). */
 function fakeD1() {
@@ -148,4 +148,27 @@ test('a run that used a continue is marked assisted on every board, and a later 
   r = await (await get(e, 'scope=all&player=' + pid(1))).json();
   assert.equal(r.entries[0].score, 40);
   assert.equal(r.entries[0].assisted, undefined, 'the clean best is unmarked');
+});
+
+const fb = (e, o, now = T, ip = '1.1.1.1') =>
+  handle(new Request('https://x/api/feedback', { method: 'POST', body: JSON.stringify(o), headers: { 'cf-connecting-ip': ip } }), e, now);
+const fbody = (o = {}) => ({ player: pid(1), stars: 4, comment: 'Fun, but the red rocks come too fast.', build: 5, ...o });
+
+test('feedback: stored privately, validated, and limited per player per day', async () => {
+  const e = env();
+  const r = await fb(e, fbody());
+  assert.equal(r.status, 200);
+  const row = e.DB.raw.prepare('SELECT stars, comment, build FROM feedback').get();
+  assert.equal(row.stars, 4);
+  assert.match(row.comment, /red rocks/);
+  assert.equal(checkFeedback(fbody({ stars: 0 })), 'bad stars');
+  assert.equal(checkFeedback(fbody({ stars: 6 })), 'bad stars');
+  assert.equal(checkFeedback(fbody({ comment: 'x'.repeat(601) })), 'bad comment');
+  assert.equal(checkFeedback(fbody({ player: 'short' })), 'bad player');
+  assert.equal((await fb(e, fbody({ stars: 9 }))).status, 400);
+  for (let i = 0; i < 4; i++) await fb(e, fbody());
+  assert.equal((await fb(e, fbody())).status, 429, 'the sixth in a day is refused');
+  assert.equal((await fb(e, fbody(), T + 86_400_000 + 1000)).status, 200, 'a new day starts again');
+  const none = await handle(new Request('https://x/api/feedback'), e, T);
+  assert.equal(none.status, 404, 'GET is not a feedback call');
 });
