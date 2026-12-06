@@ -820,7 +820,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         head.addView(Ui.display(context, Ui.grouped(st.rubies.toInt()), 26f, Ui.RED))
         card.addView(full(head))
         card.addView(full(Ui.text(context, "Rubies buy premium orbs, trails and palettes, or pay for a continue (3 Rubies). They look and help, never change the physics.", 13.5f, Ui.DIM, gravity = Gravity.START).also { it.setLineSpacing(0f, 1.2f) }, 10f))
-        val sub = if (st.exchangeLeft <= 0) "Two a day from shards: done for today" else st.shardsPerRuby.toString() + " Star Shards  ·  " + st.exchangeLeft + " left today  ·  you have " + st.shards
+        val sub = if (st.exchangeLeft <= 0) "Two a day from shards: done for today" else st.shardsPerRuby.toString() + " shards  ·  " + st.exchangeLeft + " left today"
         card.addView(full(GlowButton(context, "EXCHANGE FOR 1 RUBY", if (st.canExchange) GlowButton.Kind.GOLD else GlowButton.Kind.GHOST, Icon.GEM, sub).also {
             it.setOnClickListener { Toast.makeText(context, host.exchangeRubies(), Toast.LENGTH_SHORT).show(); goto(Screen.SHOP) }
         }, 10f))
