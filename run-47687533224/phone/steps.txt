@@ -1,0 +1,19 @@
+tap 'Help' at 813 185
+tap 'Gear' at 969 185
+tap 'REWARD' at 869 1882
+tap 'CONTINUE' at 540 2200
+tap 'FULL' at 539 1882
+NOT FOUND 'CLOSE'
+tap 'CONTINUE' at 540 2200
+tap '+500 TEST SHARDS' at 539 2034
+tap 'RANKS' at 663 2037
+tap 'SHOP' at 911 2037
+tap 'DAILY' at 293 1866
+tap 'MISSIONS' at 167 2037
+tap 'LOCKER' at 415 2037
+tap 'UNLOCK' at 539 1445
+tap 'PLAY' at 539 1682
+NOT FOUND 'PLAY AGAIN'
+tap 'DAILY' at 313 1866
+tap 'PLAY DAILY' at 539 939
+tap 'BACK TO DAILY' at 539 1608
