@@ -64,3 +64,21 @@ object LeaderboardLauncher {
             .addOnFailureListener { e -> Log.w("ArcSkipPgs", "leaderboard intent failed: ${e.javaClass.simpleName}") }
     }
 }
+
+/** The signed-in Play Games player's display name (verified: PlayGames.getPlayersClient(activity).currentPlayer -> Task<Player>, Player.getDisplayName()). */
+object PlayGamesProfile {
+    /** Calls [done] on the main thread with the display name, or null when nobody is signed in or the lookup fails. */
+    fun load(activity: Activity, done: (String?) -> Unit) {
+        try {
+            PlayGames.getGamesSignInClient(activity).isAuthenticated().addOnCompleteListener { auth ->
+                if (!auth.isSuccessful || auth.result?.isAuthenticated != true) { done(null); return@addOnCompleteListener }
+                PlayGames.getPlayersClient(activity).currentPlayer
+                    .addOnSuccessListener { p -> done(p.displayName?.takeIf { it.isNotBlank() }) }
+                    .addOnFailureListener { done(null) }
+            }
+        } catch (e: Exception) {
+            Log.w("ArcSkipPgs", "profile lookup failed: ${e.javaClass.simpleName}")
+            done(null)
+        }
+    }
+}

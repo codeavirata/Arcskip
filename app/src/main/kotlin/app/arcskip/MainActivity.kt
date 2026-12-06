@@ -169,10 +169,17 @@ class MainActivity : Activity() {
 
         override var playerName: String
             get() = store.playerName
-            set(v) { store.playerName = v }
+            set(v) { store.playerName = v; store.nameChosen = true }
         override fun loadBoard(scope: BoardScope, done: (BoardPage) -> Unit) = services.loadBoard(scope, done)
         override val playGamesAvailable: Boolean get() = services.leaderboardAvailable
         override fun openPlayGames() = services.showLeaderboard(this@MainActivity)
+        override fun googleName(done: (String?) -> Unit) {
+            if (!services.leaderboardAvailable) { done(null); return }
+            app.arcskip.boards.android.PlayGamesProfile.load(this@MainActivity) { n ->
+                if (n != null) store.adoptGoogleName(n)
+                done(n)
+            }
+        }
 
         override fun shopState(): ShopState = services.shopState()
         override fun buy(removeAds: Boolean, done: (String) -> Unit) = services.buy(this@MainActivity, removeAds, done)

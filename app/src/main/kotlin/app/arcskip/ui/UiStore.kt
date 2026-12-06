@@ -80,6 +80,16 @@ class UiStore(ctx: Context) {
         get() = p.getString("player_name", null) ?: ("Pilot-" + playerId.take(4).uppercase())
         set(v) { p.edit().putString("player_name", v.trim().take(16)).apply() }
 
+    /** True once the player typed their own pilot name; the Google name then never overwrites it. */
+    var nameChosen: Boolean
+        get() = p.getBoolean("name_chosen", false)
+        set(v) { p.edit().putBoolean("name_chosen", v).apply() }
+
+    /** Takes the Google Play Games name as the pilot name unless the player picked one themselves. */
+    fun adoptGoogleName(name: String) {
+        if (!nameChosen && name.isNotBlank()) p.edit().putString("player_name", name.trim().take(16)).apply()
+    }
+
     /** Best score not yet accepted by the leaderboard server, as the request body; sent again on the next chance. */
     var pendingBoardBody: String?
         get() = p.getString("board_pending", null)

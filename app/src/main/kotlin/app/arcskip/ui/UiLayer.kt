@@ -45,6 +45,8 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         fun loadBoard(scope: BoardScope, done: (BoardPage) -> Unit)
         val playGamesAvailable: Boolean
         fun openPlayGames()
+        /** The signed-in Google Play Games name, or null when nobody is signed in. Answers on the main thread. */
+        fun googleName(done: (String?) -> Unit)
 
         // Shop and ads
         fun shopState(): ShopState
@@ -582,6 +584,17 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
             }
         }
         c.addView(Ui.gap(context, 12f))
+        if (host.playGamesAvailable) {
+            val who = Ui.text(context, "", Ui.LABEL, Ui.DIM)
+            who.visibility = View.GONE
+            c.addView(full(who))
+            host.googleName { g ->
+                if (mine != token || screen != Screen.RANKS || g == null) return@googleName
+                who.text = "Signed in as $g"
+                who.visibility = View.VISIBLE
+            }
+            c.addView(Ui.gap(context, 6f))
+        }
         c.addView(full(NavRow(context, "Your pilot name", "Tap to change it", host.playerName) { askName { goto(Screen.RANKS) } }))
         if (host.playGamesAvailable) c.addView(full(GlowButton(context, "GOOGLE PLAY GAMES", GlowButton.Kind.GHOST).also { it.setOnClickListener { host.openPlayGames() } }, 6f))
         bannerPad(c)
