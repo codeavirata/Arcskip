@@ -71,9 +71,15 @@ class LockerItem(
     val founder: Boolean,
     val canBuy: Boolean,
     val canTrial: Boolean,
+    /** Ruby price of a premium item (0 for the others) and whether the player can pay it now. */
+    val rubies: Int = 0,
+    val canBuyRubies: Boolean = false,
 )
 
-class LockerState(val shards: Long, val items: List<LockerItem>, val trialAdReady: Boolean)
+class LockerState(val shards: Long, val items: List<LockerItem>, val trialAdReady: Boolean, val rubies: Long = 0)
+
+/** The Ruby side of the Shop: the balance, and what the one-way Shards to Rubies exchange can still do today. */
+class RubyState(val rubies: Long, val shards: Long, val exchangeLeft: Int, val canExchange: Boolean, val shardsPerRuby: Int)
 
 /** The weekly league. [connected] false: this build has no server. [signedOut]: the server needs a Play Games sign-in. [sample]: placeholder numbers of a test build. */
 class LeagueView(
@@ -86,3 +92,6 @@ class LeagueView(
     val week: String = "",
     val sample: Boolean = false,
 )
+
+/** A Ruby pack the Shop offers: its product id, the Rubies it gives and Play's price text. */
+class RubyPack(val productId: String, val rubies: Int, val price: String)

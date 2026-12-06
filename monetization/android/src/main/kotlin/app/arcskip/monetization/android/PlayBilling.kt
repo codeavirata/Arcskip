@@ -9,11 +9,13 @@ import app.arcskip.monetization.BillingPort
 import app.arcskip.monetization.PlayPurchase
 import app.arcskip.monetization.PlayQuery
 import app.arcskip.monetization.Products
+import app.arcskip.monetization.RubyPacks
 import com.android.billingclient.api.AcknowledgePurchaseParams
 import com.android.billingclient.api.BillingClient
 import com.android.billingclient.api.BillingClientStateListener
 import com.android.billingclient.api.BillingFlowParams
 import com.android.billingclient.api.BillingResult
+import com.android.billingclient.api.ConsumeParams
 import com.android.billingclient.api.PendingPurchasesParams
 import com.android.billingclient.api.ProductDetails
 import com.android.billingclient.api.Purchase
@@ -64,7 +66,7 @@ class PlayBilling(
     }
 
     private fun loadProducts() {
-        val products = Products.ALL.map { QueryProductDetailsParams.Product.newBuilder().setProductId(it).setProductType(BillingClient.ProductType.INAPP).build() }
+        val products = (Products.ALL + RubyPacks.IDS).map { QueryProductDetailsParams.Product.newBuilder().setProductId(it).setProductType(BillingClient.ProductType.INAPP).build() }
         client.queryProductDetailsAsync(QueryProductDetailsParams.newBuilder().setProductList(products).build()) { result, found ->
             if (result.responseCode != BillingClient.BillingResponseCode.OK) return@queryProductDetailsAsync
             for (d in found.productDetailsList) {
@@ -91,6 +93,25 @@ class PlayBilling(
             client.acknowledgePurchase(AcknowledgePurchaseParams.newBuilder().setPurchaseToken(t).build()) { r ->
                 if (r.responseCode != BillingClient.BillingResponseCode.OK) Log.w(TAG, "acknowledge failed ${r.responseCode}; the next refresh retries")
                 if (--left == 0) onDone()
+            }
+        }
+    }
+
+    /**
+     * Ruby packs bought and not yet consumed: [grant] is called for each (product id, event id) and must apply the Rubies idempotently
+     * and return true once they are safely stored; only then is the purchase consumed, so a crash in between grants again, never loses. 
+     */
+    fun claimRubyPacks(grant: (productId: String, eventId: String) -> Boolean) {
+        if (!client.isReady) return
+        client.queryPurchasesAsync(QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.INAPP).build()) { result, purchases ->
+            if (result.responseCode != BillingClient.BillingResponseCode.OK) return@queryPurchasesAsync
+            for (p in purchases) {
+                if (p.purchaseState != Purchase.PurchaseState.PURCHASED) continue
+                val pack = p.products.firstNotNullOfOrNull { RubyPacks.of(it) } ?: continue
+                if (!grant(pack.productId, RubyPacks.eventId(p.orderId, p.purchaseToken))) continue
+                client.consumeAsync(ConsumeParams.newBuilder().setPurchaseToken(p.purchaseToken).build()) { r, _ ->
+                    if (r.responseCode != BillingClient.BillingResponseCode.OK) Log.w(TAG, "consume failed ${r.responseCode}; the next claim retries (no double grant)")
+                }
             }
         }
     }

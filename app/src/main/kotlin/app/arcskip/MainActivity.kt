@@ -173,6 +173,7 @@ class MainActivity : Activity() {
         override fun loadBoard(scope: BoardScope, done: (BoardPage) -> Unit) = services.loadBoard(scope, done)
         override val playGamesAvailable: Boolean get() = services.leaderboardAvailable
         override fun openPlayGames() = services.showLeaderboard(this@MainActivity)
+        override fun coachFinished() { services.onCoachFinished() }
         override fun googleName(done: (String?) -> Unit) {
             if (!services.leaderboardAvailable) { done(null); return }
             app.arcskip.boards.android.PlayGamesProfile.load(this@MainActivity) { n ->
@@ -207,6 +208,20 @@ class MainActivity : Activity() {
         override fun continuesUsed(): Int = services.continuesUsed()
         override fun canPayContinue(): Boolean = services.canPayContinue()
         override val continueShardCost: Int get() = app.arcskip.policy.Economy.CONTINUE_SHARDS
+        override fun canPayContinueRubies(): Boolean = services.canPayContinueRubies()
+        override val continueRubyCost: Int get() = app.arcskip.policy.Economy.CONTINUE_RUBIES
+        override fun payToContinueRubies(): Boolean {
+            if (!services.payContinueRubies()) return false
+            game.revive()
+            return true
+        }
+        override val rubies: Long get() = services.rubies
+        override fun rubyState(): app.arcskip.ui.RubyState = services.rubyState()
+        override fun exchangeRubies(): String = services.exchangeRubies()
+        override fun lockerBuyRubies(id: String): String = services.lockerBuyRubies(id)
+        override fun grantRubies(events: List<Pair<String, Long>>) = services.grantRubies(events)
+        override fun rubyPacks(): List<app.arcskip.ui.RubyPack> = services.rubyPacks()
+        override fun buyRubyPack(productId: String, done: (String) -> Unit) = services.buyRubyPack(this@MainActivity, productId, done)
         override fun payToContinue(): Boolean {
             if (!services.payContinue()) return false
             game.revive()

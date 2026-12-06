@@ -93,3 +93,30 @@ class SectorBook(private val from: IntArray) {
         const val GOLD = 3
     }
 }
+
+/**
+ * The free Rubies the sector medals pay: [GOLD_IN_WORLD] for the first gold medal in each world, [WORLD_DONE] when every sector of a world
+ * holds silver or better. Each is a ledger event id, so a second look at the same medals pays nothing. Pure: it only compares two medal sets.
+ */
+object RubyRewards {
+    /** (event id, rubies) newly earned going from [before] to [after]. */
+    fun forMedals(book: SectorBook, before: IntArray, after: IntArray): List<Pair<String, Long>> {
+        val out = ArrayList<Pair<String, Long>>()
+        for (w in 0 until book.worlds) {
+            val lo = w * SectorBook.PER_WORLD
+            val hi = minOf(book.sectors, lo + SectorBook.PER_WORLD)
+            fun at(m: IntArray, k: Int) = if (k < m.size) m[k] else 0
+            val goldBefore = (lo until hi).any { at(before, it) >= SectorBook.GOLD }
+            val goldAfter = (lo until hi).any { at(after, it) >= SectorBook.GOLD }
+            if (!goldBefore && goldAfter) out.add("gold:w$w" to Economy.RUBIES_GOLD_IN_WORLD)
+            val doneBefore = (lo until hi).all { at(before, it) >= SectorBook.SILVER }
+            val doneAfter = (lo until hi).all { at(after, it) >= SectorBook.SILVER }
+            if (!doneBefore && doneAfter) out.add("world:w$w" to Economy.RUBIES_WORLD_DONE)
+        }
+        return out
+    }
+
+    /** 3 Rubies for each full week of the Daily Seed streak (7, 14, 21 days ...). Null when [streakDays] is not a new multiple of 7. */
+    fun forDailyStreak(streakDays: Int): Pair<String, Long>? =
+        if (streakDays >= 7 && streakDays % 7 == 0) ("streak:d$streakDays" to Economy.RUBIES_DAILY_STREAK) else null
+}

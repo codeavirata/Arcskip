@@ -17,6 +17,20 @@ object Products {
     val FOUNDERS_COSMETICS = listOf("orb.founder", "trail.founder", "pal.founder")
 }
 
+/**
+ * Ruby packs: consumable in-app products (create them in the Play Console as managed products with these ids and the INR prices
+ * 49, 99, 199 and 499). They are separate from [Products.ALL] on purpose: they never become an entitlement, they are granted once
+ * (idempotent by order id) and then consumed so they can be bought again.
+ */
+object RubyPacks {
+    class Pack(val productId: String, val rubies: Long, val inr: Int)
+    val ALL = listOf(Pack("rubies_50", 50, 49), Pack("rubies_110", 110, 99), Pack("rubies_240", 240, 199), Pack("rubies_650", 650, 499))
+    val IDS: List<String> = ALL.map { it.productId }
+    fun of(productId: String): Pack? = ALL.firstOrNull { it.productId == productId }
+    /** Stable per purchase, so the same order grants once even if it is seen again after a crash or on a second device. */
+    fun eventId(orderId: String?, token: String): String = "iap:ruby:" + (orderId ?: token.takeLast(24))
+}
+
 enum class PurchaseState { PURCHASED, PENDING, UNSPECIFIED }
 
 class PlayPurchase(

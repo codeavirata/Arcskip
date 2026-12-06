@@ -8,8 +8,13 @@ package app.arcskip.policy
 
 enum class CosmeticKind { ORB, TRAIL, PALETTE }
 
-/** [argb] is the tint the renderer uses: the orb body, the trail glow, or the background nebula. [founder] items come only with the Founder's Pack. */
-class Cosmetic(val id: String, val kind: CosmeticKind, val name: String, val price: Int, val argb: Int, val founder: Boolean = false)
+/**
+ * [argb] is the tint the renderer uses: the orb body, the trail glow, or the background nebula. [founder] items come only with the Founder's Pack.
+ * [rubies] > 0 marks a premium item bought with Rubies only (its [price] in Star Shards is then 0 and unused).
+ */
+class Cosmetic(val id: String, val kind: CosmeticKind, val name: String, val price: Int, val argb: Int, val founder: Boolean = false, val rubies: Int = 0) {
+    val premium: Boolean get() = rubies > 0
+}
 
 object Catalog {
     val all: List<Cosmetic> = listOf(
@@ -25,10 +30,16 @@ object Catalog {
         Cosmetic("pal.aurora", CosmeticKind.PALETTE, "Aurora", 250, 0xFF28E0A0.toInt()),
         Cosmetic("pal.nebula", CosmeticKind.PALETTE, "Rose Nebula", 250, 0xFFFF5FA8.toInt()),
         Cosmetic("pal.founder", CosmeticKind.PALETTE, "Founder Dusk", 0, 0xFFFFB347.toInt(), founder = true),
+        Cosmetic("orb.ruby", CosmeticKind.ORB, "Ruby Core", 0, 0xFFFF3B5C.toInt(), rubies = 80),
+        Cosmetic("orb.prism", CosmeticKind.ORB, "Prism", 0, 0xFFA8F0FF.toInt(), rubies = 140),
+        Cosmetic("trail.sun", CosmeticKind.TRAIL, "Sunburst", 0, 0xFFFFC23C.toInt(), rubies = 120),
+        Cosmetic("trail.void", CosmeticKind.TRAIL, "Void", 0, 0xFFB46BFF.toInt(), rubies = 160),
+        Cosmetic("pal.crimson", CosmeticKind.PALETTE, "Crimson Sky", 0, 0xFFE0284A.toInt(), rubies = 200),
+        Cosmetic("pal.gold", CosmeticKind.PALETTE, "Golden Hour", 0, 0xFFFFB400.toInt(), rubies = 250),
     )
     private val byId = all.associateBy { it.id }
     fun get(id: String): Cosmetic? = byId[id]
-    fun defaultOf(kind: CosmeticKind): Cosmetic = all.first { it.kind == kind && it.price == 0 && !it.founder }
+    fun defaultOf(kind: CosmeticKind): Cosmetic = all.first { it.kind == kind && it.price == 0 && !it.founder && !it.premium }
     fun of(kind: CosmeticKind): List<Cosmetic> = all.filter { it.kind == kind }
 }
 
@@ -76,13 +87,18 @@ class Profile(
     val bestFreeIdx: Int = 0,
     val bestDailyIdx: Map<String, Int> = emptyMap(),
     val founders: Boolean = false,
+    /** The premium currency. Only ever grows by a grant, an exchange or a purchase, and only ever shrinks by spending (never converts back to shards). */
+    val rubies: Long = 0,
+    /** The UTC day id of the last Shards-to-Rubies exchange and how many Rubies that day already took ([Economy.EXCHANGE_DAILY_CAP]). */
+    val exchangeDay: String = "",
+    val exchangedToday: Int = 0,
 ) {
     fun copy(
         shards: Long = this.shards, owned: Set<String> = this.owned, equipped: Map<CosmeticKind, String> = this.equipped,
         trials: List<SkinTrial> = this.trials, daily: DailyState? = this.daily, missions: MissionState? = this.missions,
         ledger: Set<String> = this.ledger, bestFreeIdx: Int = this.bestFreeIdx, bestDailyIdx: Map<String, Int> = this.bestDailyIdx,
-        founders: Boolean = this.founders,
-    ) = Profile(shards, owned, equipped, trials, daily, missions, ledger, bestFreeIdx, bestDailyIdx, founders)
+        founders: Boolean = this.founders, rubies: Long = this.rubies, exchangeDay: String = this.exchangeDay, exchangedToday: Int = this.exchangedToday,
+    ) = Profile(shards, owned, equipped, trials, daily, missions, ledger, bestFreeIdx, bestDailyIdx, founders, rubies, exchangeDay, exchangedToday)
 }
 
 class RunOutcome(val profile: Profile, val shardsEarned: Int, val expiredTrials: List<String>, val newlyDone: List<Int>)
@@ -98,7 +114,50 @@ object Economy {
     /** Shards a finished run is worth by itself: one per 10 points. */
     fun runShards(score: Int): Int = if (score <= 0) 0 else score / 10
 
-    fun ownedOrFree(p: Profile, c: Cosmetic): Boolean = c.id in p.owned || (c.price == 0 && !c.founder) || (c.founder && p.founders)
+    fun ownedOrFree(p: Profile, c: Cosmetic): Boolean = c.id in p.owned || (c.price == 0 && !c.founder && !c.premium) || (c.founder && p.founders)
+
+    // ---- Rubies ----------------------------------------------------------------------------------------------------------------------
+
+    /** Star Shards that make one Ruby. One way only: Rubies never turn back into shards. */
+    const val SHARDS_PER_RUBY = 100
+    /** Rubies one player can make from shards per UTC day, so the free route stays a trickle next to the paid packs. */
+    const val EXCHANGE_DAILY_CAP = 2
+    /** Rubies that pay for any one continue (video or not); the run still counts as assisted. */
+    const val CONTINUE_RUBIES = 3
+
+    /** Free Rubies: the guided first run, a first gold medal in a world, a finished world, a 7-day Daily streak. */
+    const val RUBIES_TUTORIAL = 5L
+    const val RUBIES_GOLD_IN_WORLD = 5L
+    const val RUBIES_WORLD_DONE = 10L
+    const val RUBIES_DAILY_STREAK = 3L
+
+    /** Idempotent by [eventId] like [grant]. */
+    fun grantRubies(p: Profile, eventId: String, rubies: Long): Profile =
+        if (rubies <= 0 || eventId in p.ledger) p else p.copy(rubies = p.rubies + rubies, ledger = p.ledger + eventId)
+
+    /** Rubies the exchange can still make today. */
+    fun exchangeLeft(p: Profile, dayId: String): Int = EXCHANGE_DAILY_CAP - (if (p.exchangeDay == dayId) p.exchangedToday else 0)
+
+    fun canExchange(p: Profile, dayId: String): Boolean = exchangeLeft(p, dayId) > 0 && p.shards >= SHARDS_PER_RUBY
+
+    /** 100 Star Shards for 1 Ruby, at most [EXCHANGE_DAILY_CAP] a day. */
+    fun exchange(p: Profile, dayId: String): Profile {
+        if (!canExchange(p, dayId)) return p
+        val used = if (p.exchangeDay == dayId) p.exchangedToday else 0
+        return p.copy(shards = p.shards - SHARDS_PER_RUBY, rubies = p.rubies + 1, exchangeDay = dayId, exchangedToday = used + 1)
+    }
+
+    fun canBuyWithRubies(p: Profile, id: String): Boolean {
+        val c = Catalog.get(id) ?: return false
+        return c.premium && id !in p.owned && p.rubies >= c.rubies
+    }
+
+    fun buyWithRubies(p: Profile, id: String): Profile =
+        if (!canBuyWithRubies(p, id)) p else p.copy(rubies = p.rubies - Catalog.get(id)!!.rubies, owned = p.owned + id)
+
+    fun canPayContinueRubies(p: Profile): Boolean = p.rubies >= CONTINUE_RUBIES
+
+    fun payContinueRubies(p: Profile): Profile = if (!canPayContinueRubies(p)) p else p.copy(rubies = p.rubies - CONTINUE_RUBIES)
 
     /** Idempotent by [eventId]: the same grant applied twice adds nothing. */
     fun grant(p: Profile, eventId: String, shards: Long): Profile =
@@ -109,7 +168,7 @@ object Economy {
 
     fun canBuy(p: Profile, id: String): Boolean {
         val c = Catalog.get(id) ?: return false
-        return !c.founder && !ownedOrFree(p, c) && p.shards >= c.price
+        return !c.founder && !c.premium && !ownedOrFree(p, c) && p.shards >= c.price
     }
 
     fun buy(p: Profile, id: String): Profile = if (!canBuy(p, id)) p else p.copy(shards = p.shards - Catalog.get(id)!!.price, owned = p.owned + id)
@@ -217,6 +276,8 @@ object ProfileCodec {
         sb.append("bestfree=").append(p.bestFreeIdx).append('\n')
         sb.append("bestdaily=").append(p.bestDailyIdx.entries.sortedBy { it.key }.joinToString(",") { it.key + ":" + it.value }).append('\n')
         sb.append("founders=").append(if (p.founders) 1 else 0).append('\n')
+        sb.append("rubies=").append(p.rubies).append('\n')
+        sb.append("xday=").append(p.exchangeDay).append(':').append(p.exchangedToday).append('\n')
         return sb.toString()
     }
 
@@ -244,6 +305,8 @@ object ProfileCodec {
                 shards = kv["shards"]?.toLongOrNull()?.coerceAtLeast(0) ?: 0, owned = list("owned").toSet(), equipped = eq, trials = trials,
                 daily = daily, missions = missions?.takeIf { it.claimed.size == 3 && it.boosted.size == 3 }, ledger = list("ledger").toSet(),
                 bestFreeIdx = kv["bestfree"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0, bestDailyIdx = bd, founders = kv["founders"] == "1",
+                rubies = kv["rubies"]?.toLongOrNull()?.coerceAtLeast(0) ?: 0,
+                exchangeDay = kv["xday"]?.substringBefore(':') ?: "", exchangedToday = kv["xday"]?.substringAfter(':', "")?.toIntOrNull()?.coerceIn(0, Economy.EXCHANGE_DAILY_CAP) ?: 0,
             )
         } catch (e: Exception) {
             Profile()

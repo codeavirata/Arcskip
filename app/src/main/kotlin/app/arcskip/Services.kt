@@ -44,6 +44,7 @@ import app.arcskip.monetization.CosmeticSink
 import app.arcskip.monetization.EntitlementCodec
 import app.arcskip.monetization.EntitlementStore
 import app.arcskip.monetization.NullAdProvider
+import app.arcskip.monetization.RubyPacks
 import app.arcskip.monetization.Products
 import app.arcskip.monetization.PurchaseCoordinator
 import app.arcskip.monetization.RewardedEvents
@@ -64,6 +65,8 @@ import app.arcskip.ui.AdPreview
 import app.arcskip.ui.BoardPage
 import app.arcskip.ui.BoardRow
 import app.arcskip.ui.BoardScope
+import app.arcskip.ui.RubyPack
+import app.arcskip.ui.RubyState
 import app.arcskip.ui.ShopState
 import app.arcskip.ui.UiStore
 import app.arcskip.policy.AttemptAccess
@@ -144,7 +147,7 @@ class Services(private val app: Application) {
     private val recorder = RunRecorder(worker, PrefsUploadStats(prefs))
 
     // ---- monetization ----------------------------------------------------------------------------------------
-    val billing = PlayBilling(app) { main.post { purchases.refresh() } }
+    val billing = PlayBilling(app) { main.post { purchases.refresh(); claimRubyPacks() } }
     val purchases: PurchaseCoordinator by lazy { PurchaseCoordinator(billing, PrefsEntitlements(prefs), PrefsCosmetics(prefs), { System.currentTimeMillis() / 1000 }) }
     private val preview = PreviewAdProvider { bannerHost }
     private val adProvider: AdProvider = when {
@@ -224,6 +227,85 @@ class Services(private val app: Application) {
         update { Economy.payContinue(it) }
         return true
     }
+
+    /** Any continue of the run (not only the last) can be paid in Rubies; the run still counts as assisted, like every continue. */
+    fun canPayContinueRubies(): Boolean = ads.revivesLeft >= 1 && Economy.canPayContinueRubies(profile)
+
+    /** Pays for the offered continue with Rubies (main thread). False when it is not payable now. */
+    fun payContinueRubies(): Boolean {
+        if (!canPayContinueRubies() || !ads.takeReviveWithShards()) return false
+        update { Economy.payContinueRubies(it) }
+        return true
+    }
+
+    // ---- rubies ----------------------------------------------------------------------------------------------
+
+    val rubies: Long get() = profile.rubies
+
+    fun rubyState(): RubyState {
+        val p = profile
+        return RubyState(p.rubies, p.shards, Economy.exchangeLeft(p, dayId()), Economy.canExchange(p, dayId()), Economy.SHARDS_PER_RUBY)
+    }
+
+    /** One Ruby for 100 Star Shards, two a day at most. Returns a short message. */
+    fun exchangeRubies(): String {
+        val day = dayId()
+        if (Economy.exchangeLeft(profile, day) <= 0) return "Two Rubies a day from shards. Come back tomorrow."
+        if (profile.shards < Economy.SHARDS_PER_RUBY) return "You need " + Economy.SHARDS_PER_RUBY + " Star Shards for 1 Ruby."
+        update { Economy.exchange(it, day) }
+        return "+1 Ruby"
+    }
+
+    /** Ruby packs Play says were paid: grant (idempotent by order) and let the billing adapter consume them. */
+    fun claimRubyPacks() {
+        billing.claimRubyPacks { productId, eventId ->
+            val pack = RubyPacks.of(productId) ?: return@claimRubyPacks false
+            update { Economy.grantRubies(it, eventId, pack.rubies) }
+            true
+        }
+    }
+
+    /** The packs the Shop offers: id, rubies, price text. */
+    fun rubyPacks(): List<RubyPack> = RubyPacks.ALL.map { pk ->
+        RubyPack(pk.productId, pk.rubies.toInt(), billing.priceOf(pk.productId) ?: if (testMode) "\u20B9" + pk.inr else "...")
+    }
+
+    fun buyRubyPack(a: Activity, productId: String, done: (String) -> Unit) {
+        val pack = RubyPacks.of(productId) ?: return done("That pack is not available.")
+        if (testMode) {
+            update { Economy.grantRubies(it, "test:ruby:" + System.currentTimeMillis(), pack.rubies) }
+            return done("Test purchase: +" + pack.rubies + " Rubies, no money was charged.")
+        }
+        billing.buy(a, productId) { out ->
+            main.post {
+                claimRubyPacks()
+                done(when (out) {
+                    BillingOutcome.OK, BillingOutcome.ALREADY_OWNED -> "Purchase complete: Rubies are on their way."
+                    BillingOutcome.PENDING -> "Payment is pending. The Rubies arrive when it completes."
+                    BillingOutcome.CANCELLED -> "Purchase cancelled."
+                    BillingOutcome.UNAVAILABLE -> "Google Play is not available right now."
+                    BillingOutcome.ERROR -> "The purchase could not be completed."
+                })
+            }
+        }
+    }
+
+    fun lockerBuyRubies(id: String): String {
+        if (!Economy.canBuyWithRubies(profile, id)) return "Not enough Rubies yet."
+        update { Economy.equip(Economy.buyWithRubies(it, id), id) }
+        return "Unlocked and equipped."
+    }
+
+    /** Free Rubies from medals and streaks: each event id pays once. */
+    fun grantRubies(events: List<Pair<String, Long>>) {
+        val before = profile.rubies
+        update { p -> events.fold(p) { q, e -> Economy.grantRubies(q, e.first, e.second) } }
+        val n = profile.rubies - before
+        if (n > 0) main.post { Toast.makeText(app, "+$n Rubies", Toast.LENGTH_SHORT).show() }
+    }
+
+    /** The guided first run was played to its end: 5 Rubies, once (the ledger makes a second call add nothing). */
+    fun onCoachFinished() { update { Economy.grantRubies(it, "coach", Economy.RUBIES_TUTORIAL) } }
 
     fun gameOverExit(retry: Boolean) {
         ads.onGameOverExit(runKindNow, if (retry) GameOverExit.RETRY else GameOverExit.MENU)
@@ -547,9 +629,10 @@ class Services(private val app: Application) {
             LockerItem(
                 c.id, c.kind.name, c.name, c.price, c.argb, Economy.ownedOrFree(p, c), Economy.active(p, c.kind).id == c.id,
                 trial, c.founder, Economy.canBuy(p, c.id), SkinTrialPolicy.canOffer(p.owned, p.trials, c.id) && !(c.founder && p.founders),
+                c.rubies, Economy.canBuyWithRubies(p, c.id),
             )
         }
-        return LockerState(p.shards, items, ads.isRewardedReady(RewardedPlacement.SKIN_TRIAL))
+        return LockerState(p.shards, items, ads.isRewardedReady(RewardedPlacement.SKIN_TRIAL), p.rubies)
     }
 
     fun lockerBuy(id: String): String {
@@ -610,7 +693,7 @@ class Services(private val app: Application) {
         if (!started) {
             started = true
             MaxAdProvider.initialize(app, BuildConfig.MAX_SDK_KEY, null) {}
-            billing.connect { ok -> if (ok) purchases.refresh() }
+            billing.connect { ok -> if (ok) { purchases.refresh(); claimRubyPacks() } }
         }
         io.execute { warmUpAndPump(); flushBoard() }
         main.removeCallbacks(tick)

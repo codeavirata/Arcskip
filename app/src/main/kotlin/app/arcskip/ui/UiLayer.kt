@@ -20,6 +20,7 @@ import android.widget.TextView
 import android.widget.Toast
 import app.arcskip.BuildConfig
 import app.arcskip.engine.render.UiState
+import app.arcskip.policy.RubyRewards
 import app.arcskip.policy.SectorBook
 import app.arcskip.sim.Tuning
 
@@ -45,6 +46,8 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         fun loadBoard(scope: BoardScope, done: (BoardPage) -> Unit)
         val playGamesAvailable: Boolean
         fun openPlayGames()
+        /** The guided first run was played through to its last step (not skipped): the place for its one-time reward. */
+        fun coachFinished()
         /** The signed-in Google Play Games name, or null when nobody is signed in. Answers on the main thread. */
         fun googleName(done: (String?) -> Unit)
 
@@ -70,6 +73,21 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         val continueShardCost: Int
         /** Pays for the offered continue with Star Shards and revives. False when it cannot be paid now. */
         fun payToContinue(): Boolean
+        /** Any offered continue can be paid in Rubies when the player has them. The run still counts as assisted. */
+        fun canPayContinueRubies(): Boolean
+        val continueRubyCost: Int
+        fun payToContinueRubies(): Boolean
+
+        // Rubies
+        val rubies: Long
+        fun rubyState(): RubyState
+        /** Exchanges 100 Star Shards for 1 Ruby (two a day). Returns a short message. */
+        fun exchangeRubies(): String
+        fun lockerBuyRubies(id: String): String
+        fun rubyPacks(): List<RubyPack>
+        /** Free Rubies earned by a finished run (first gold in a world, a finished world, a Daily streak week): (event id, rubies), idempotent by id. */
+        fun grantRubies(events: List<Pair<String, Long>>)
+        fun buyRubyPack(productId: String, done: (String) -> Unit)
         /** The player leaves the game-over card for a new run ([retry]) or the menu: the place for an interstitial. */
         fun leaveGameOver(retry: Boolean)
         fun share(score: Int)
@@ -211,7 +229,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
     fun handleBack(): Boolean {
         if (visibility != VISIBLE) return false
         return when (kind) {
-            MENU -> if (screen != Screen.HOME) { goto(Screen.HOME); true } else false
+            MENU -> if (coachView != null) { hideCoach(); true } else if (screen != Screen.HOME) { goto(Screen.HOME); true } else false
             PAUSED -> { host.resume(); true }
             OVER -> { settleHeld(); host.leaveGameOver(false); host.toMenu(); true }
             else -> false
@@ -376,7 +394,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         c.addView(Ui.gap(context, 10f))
         c.addView(full(GlowButton(context, "PLAY", GlowButton.Kind.PRIMARY, Icon.PLAY, if (compact) null else "Tap to orbit").also {
             if (compact) it.heightDp = 64f
-            it.setOnClickListener { host.play() }
+            it.setOnClickListener { if (store.coachDone) host.play() else showCoach(true) { host.play() } }
         }))
         val rowA = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         rowA.addView(weighted(GlowButton(context, "DAILY", GlowButton.Kind.SECONDARY, Icon.CALENDAR).also { if (compact) it.heightDp = 48f; it.setOnClickListener { goto(Screen.DAILY) } }, 0f, 2f))
@@ -468,6 +486,67 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         return c
     }
 
+    // ---- Guided first run ----------------------------------------------------------------------------------------------
+
+    private var coachView: View? = null
+
+    /**
+     * The guided first run: four short cards over the menu (tap, land, skip, dodge), then [after] starts the run. It is an overlay only:
+     * the sim, the replay and the scores are untouched. Skippable at any step; [reward] is true on the automatic first run only.
+     */
+    private fun showCoach(reward: Boolean, after: () -> Unit) {
+        hideCoach()
+        val steps = arrayOf(
+            Triple("TAP TO RELEASE", "You circle a planet. Tap to fly off in a straight line, aimed at the next planet.", 1),
+            Triple("LAND ON THE NEXT PLANET", "Reach its ring to lock on and score. Its ring shrinks, so do not wait too long.", 0),
+            Triple("SKIP A PLANET FOR MORE", "Fly past one planet to the one after it: you score 3 and start a streak.", 2),
+            Triple("DODGE THE RED", "Red asteroids end the run. Release when the path is clear.", 4),
+        )
+        val root = FrameLayout(context)
+        root.setBackgroundColor(Color.argb(210, 0, 0, 0))
+        root.isClickable = true
+        val card = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            val p = Ui.dp(context, 18f)
+            setPadding(p, p, p, p)
+            background = Ui.glass(context, 20f)
+        }
+        root.addView(card, FrameLayout.LayoutParams(minOf(panelWidth.takeIf { it > 0 } ?: Ui.dp(context, 340f), Ui.dp(context, 380f)), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        var i = 0
+        fun draw() {
+            card.removeAllViews()
+            val (title, body, scene) = steps[i]
+            card.addView(Ui.text(context, "STEP ${i + 1} OF ${steps.size}", Ui.MICRO, Ui.GOLD, bold = true, spacing = 0.16f))
+            card.addView(Ui.gap(context, 10f))
+            card.addView(HowToArt(context, scene))
+            card.addView(Ui.gap(context, 10f))
+            card.addView(Ui.text(context, title, Ui.LABEL, Ui.TEXT, bold = true, spacing = 0.12f))
+            card.addView(Ui.gap(context, 6f))
+            card.addView(Ui.text(context, body, 14f, Ui.TEXT).also { it.setLineSpacing(0f, 1.18f) })
+            card.addView(Ui.gap(context, 16f))
+            val last = i == steps.size - 1
+            card.addView(GlowButton(context, if (last) "START" else "NEXT", GlowButton.Kind.PRIMARY, if (last) Icon.PLAY else null).also {
+                it.setOnClickListener {
+                    if (!last) { i++; draw() } else {
+                        hideCoach(); store.coachDone = true
+                        if (reward) host.coachFinished()
+                        after()
+                    }
+                }
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            card.addView(Ui.gap(context, 8f))
+            card.addView(GlowButton(context, "SKIP", GlowButton.Kind.GHOST).also {
+                it.setOnClickListener { hideCoach(); store.coachDone = true; after() }
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        draw()
+        coachView = root
+        addView(root, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+    }
+
+    private fun hideCoach() { coachView?.let { removeView(it) }; coachView = null }
+
     // ---- How to play ---------------------------------------------------------------------------------------------------
 
     private fun buildHowTo(): LinearLayout {
@@ -518,6 +597,9 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         c.addView(Ui.gap(context, 18f))
         c.addView(full(Ui.label(context, "Profile").also { it.gravity = Gravity.START }))
         c.addView(full(NavRow(context, "Pilot name", "Shown on the leaderboards", host.playerName) { askName { goto(Screen.SETTINGS) } }, 8f))
+        c.addView(Ui.gap(context, 18f))
+        c.addView(full(Ui.label(context, "Help").also { it.gravity = Gravity.START }))
+        c.addView(full(NavRow(context, "Replay the guided first run", "Four quick steps, no reward", null) { showCoach(false) { goto(Screen.HOME) } }, 8f))
         c.addView(Ui.gap(context, 18f))
         c.addView(full(Ui.label(context, "Support").also { it.gravity = Gravity.START }))
         c.addView(full(NavRow(context, "Remove ads", if (host.shopState().removeAds) "Thank you, ads are off" else "One purchase, no banners or full-screen ads", null, Ui.GOLD) { goto(Screen.SHOP) }, 8f))
@@ -668,9 +750,44 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         if (s.founders) c.addView(full(Ui.display(context, "OWNED", 22f, Ui.GREEN, 0.2f), 10f))
         else c.addView(full(GlowButton(context, s.foundersPrice, GlowButton.Kind.PRIMARY, null).also { it.setOnClickListener { buy(false) } }, 10f))
         c.addView(full(productCard("REMOVE ADS", "No banners and no full-screen ads between runs. Watching an ad to continue a run stays your choice.", s.removeAds, s.removeAdsPrice, Ui.CYAN, Icon.AD) { buy(true) }, 16f))
+        c.addView(full(buildRubyCard(), 16f))
         c.addView(full(GlowButton(context, "RESTORE PURCHASES", GlowButton.Kind.GHOST).also { it.setOnClickListener { host.restorePurchases { msg -> post { Toast.makeText(context, msg, Toast.LENGTH_SHORT).show(); goto(Screen.SHOP) } } } }, 6f))
         bannerPad(c)
         return c
+    }
+
+    /** Rubies: the balance, and the one-way exchange of Star Shards (100 = 1 Ruby, two a day). Rubies never turn back into shards. */
+    private fun buildRubyCard(): LinearLayout {
+        val st = host.rubyState()
+        val card = column().apply {
+            val p = Ui.dp(context, 16f)
+            setPadding(p, p, p, p)
+            background = Ui.glass(context, 3f, accent = (Ui.RED and 0x00FFFFFF) or (0xB0 shl 24))
+        }
+        val head = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        head.addView(IconView(context, Icon.GEM, Ui.RED), LinearLayout.LayoutParams(Ui.dp(context, 26f), Ui.dp(context, 26f)))
+        head.addView(Ui.display(context, "RUBIES", 26f, Ui.TEXT, 0.06f, Gravity.START).also { it.setPadding(Ui.dp(context, 10f), 0, 0, 0) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        head.addView(Ui.display(context, Ui.grouped(st.rubies.toInt()), 26f, Ui.RED))
+        card.addView(full(head))
+        card.addView(full(Ui.text(context, "Rubies buy premium orbs, trails and palettes, or pay for a continue (3 Rubies). They look and help, never change the physics.", 13.5f, Ui.DIM, gravity = Gravity.START).also { it.setLineSpacing(0f, 1.2f) }, 10f))
+        val sub = if (st.exchangeLeft <= 0) "Two a day from shards: done for today" else st.shardsPerRuby.toString() + " Star Shards  ·  " + st.exchangeLeft + " left today  ·  you have " + st.shards
+        card.addView(full(GlowButton(context, "EXCHANGE FOR 1 RUBY", if (st.canExchange) GlowButton.Kind.GOLD else GlowButton.Kind.GHOST, Icon.GEM, sub).also {
+            it.setOnClickListener { Toast.makeText(context, host.exchangeRubies(), Toast.LENGTH_SHORT).show(); goto(Screen.SHOP) }
+        }, 10f))
+        card.addView(full(Ui.text(context, "One way only: Rubies cannot be turned back into shards.", Ui.MICRO, Ui.FAINT, gravity = Gravity.START), 6f))
+        card.addView(Ui.gap(context, 10f))
+        val packs = host.rubyPacks()
+        val rowsOf = packs.chunked(2)
+        for (pair in rowsOf) {
+            val r = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+            for ((k, pk) in pair.withIndex()) {
+                r.addView(weighted(GlowButton(context, pk.rubies.toString() + " RUBIES", GlowButton.Kind.SECONDARY, Icon.GEM, pk.price).also {
+                    it.setOnClickListener { host.buyRubyPack(pk.productId) { msg -> post { Toast.makeText(context, msg, Toast.LENGTH_SHORT).show(); if (screen == Screen.SHOP) goto(Screen.SHOP) } } }
+                }, if (k == 0) 0f else 3f, if (k == pair.size - 1) 0f else 3f))
+            }
+            card.addView(full(r, 6f))
+        }
+        return card
     }
 
     private fun productCard(title: String, body: String, owned: Boolean, price: String, accent: Int, icon: Icon, onBuy: () -> Unit): LinearLayout {
@@ -848,6 +965,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
             item.owned && item.founder -> "Founder's Pack"
             item.owned -> "Unlocked"
             item.founder -> "Comes with the Founder's Pack"
+            item.rubies > 0 -> item.rubies.toString() + " Rubies"
             else -> item.price.toString() + " Star Shards"
         }
         c.addView(full(Ui.label(context, sub, if (item.trialRunsLeft > 0) Ui.GOLD else Ui.DIM, Ui.LABEL), 2f))
@@ -873,6 +991,10 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
             item.canBuy -> c.addView(full(GlowButton(context, "UNLOCK", GlowButton.Kind.PRIMARY, Icon.GEM, item.price.toString() + " shards").also { b ->
                 b.setOnClickListener { Toast.makeText(context, host.lockerBuy(item.id), Toast.LENGTH_SHORT).show(); instant = true; goto(Screen.LOCKER) }
             }))
+            item.rubies > 0 && item.canBuyRubies -> c.addView(full(GlowButton(context, "UNLOCK", GlowButton.Kind.GOLD, Icon.GEM, item.rubies.toString() + " rubies").also { b ->
+                b.setOnClickListener { Toast.makeText(context, host.lockerBuyRubies(item.id), Toast.LENGTH_SHORT).show(); instant = true; goto(Screen.LOCKER) }
+            }))
+            item.rubies > 0 -> c.addView(full(GlowButton(context, "GET RUBIES", GlowButton.Kind.GOLD, Icon.GEM, "You have " + st.rubies).also { b -> b.setOnClickListener { goto(Screen.SHOP) } }))
             item.canTrial && st.trialAdReady -> c.addView(full(GlowButton(context, "TRY 3 RUNS", GlowButton.Kind.GOLD, Icon.AD).also { b ->
                 b.setOnClickListener { host.lockerTrial(item.id) { msg -> post { Toast.makeText(context, msg, Toast.LENGTH_SHORT).show(); if (screen == Screen.LOCKER) goto(Screen.LOCKER) } } }
             }))
@@ -882,6 +1004,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         val foot = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         foot.addView(Ui.text(context, "Orbs change how ArcSkip looks, never how it plays.", 12f, Ui.DIM, gravity = Gravity.START), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         foot.addView(shardChip(st.shards))
+        foot.addView(Ui.text(context, st.rubies.toString() + " rubies", Ui.LABEL, Ui.RED, bold = true).also { it.setPadding(Ui.dp(context, 10f), 0, 0, 0) })
         c.addView(full(foot))
         bannerPad(c)
         return c
@@ -936,7 +1059,12 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         if (!daily && score > store.best) store.best = score
         if (daily && practice) return
         if (daily) store.noteDailyRun(dayNow())
-        store.sectorMedals = book.encode(book.apply(medals(), score, continues == 0, store.dailyStreakOn(dayNow())))
+        val before = medals()
+        val after = book.apply(before, score, continues == 0, store.dailyStreakOn(dayNow()))
+        store.sectorMedals = book.encode(after)
+        val rewards = ArrayList(RubyRewards.forMedals(book, before, after))
+        if (daily) RubyRewards.forDailyStreak(store.dailyStreakOn(dayNow()))?.let { rewards.add(it) }
+        if (rewards.isNotEmpty()) host.grantRubies(rewards)
     }
 
     /** The offer on the Game Over card is over without a revive (declined, failed, or the card was left): the held run is recorded as it ended. */
@@ -1053,6 +1181,19 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
                     }
                 }
                 c.addView(full(pay, 6f))
+            }
+            if (host.canPayContinueRubies()) {
+                val ruby = GlowButton(context, "CONTINUE", GlowButton.Kind.SECONDARY, Icon.GEM, host.continueRubyCost.toString() + " rubies  ·  you have " + host.rubies)
+                buttons.add(ruby)
+                ruby.setOnClickListener {
+                    buttons.forEach { it.isEnabled = false }
+                    if (host.payToContinueRubies()) heldRun = null
+                    else {
+                        buttons.forEach { it.isEnabled = true }
+                        Toast.makeText(context, "Not enough Rubies for that.", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                c.addView(full(ruby, 6f))
             }
             c.addView(Ui.gap(context, 6f))
         }

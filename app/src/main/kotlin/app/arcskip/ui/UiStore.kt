@@ -41,6 +41,11 @@ class UiStore(ctx: Context) {
         get() = p.getBoolean("seen_howto", false)
         set(v) { p.edit().putBoolean("seen_howto", v).apply() }
 
+    /** True once the guided first run was finished or skipped; it then never opens by itself again (Settings can replay it). */
+    var coachDone: Boolean
+        get() = p.getBoolean("coach_done", false)
+        set(v) { p.edit().putBoolean("coach_done", v).apply() }
+
     /** One digit per sector: 0 none, 1 bronze, 2 silver, 3 gold (see SectorBook). */
     var sectorMedals: String?
         get() = p.getString("sector_medals", null)

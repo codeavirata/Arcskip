@@ -281,6 +281,42 @@ object PolicyTests {
             h.check(Economy.startTrial(Economy.buy(Profile(shards = 500), "pal.aurora").let { Economy.buy(it, "pal.aurora") }, "pal.aurora").trials.isEmpty(), "an owned item is never trialled")
         }
 
+        h.test("rubies: exchange, daily cap, premium items, ruby continue, free grants and the text round trip") {
+            var p = Profile(shards = 450)
+            h.check(Economy.canExchange(p, "20261206"), "450 shards can be exchanged")
+            p = Economy.exchange(p, "20261206")
+            h.eq(p.rubies, 1L, "100 shards make one ruby")
+            h.eq(p.shards, 350L, "and cost 100 shards")
+            p = Economy.exchange(p, "20261206")
+            h.eq(p.rubies, 2L, "the second of the day")
+            h.check(!Economy.canExchange(p, "20261206"), "two a day is the cap")
+            h.eq(Economy.exchange(p, "20261206").rubies, 2L, "a third exchange does nothing")
+            h.check(Economy.canExchange(p, "20261207"), "a new day lifts the cap")
+            h.check(!Economy.canExchange(Profile(shards = 99), "20261206"), "99 shards are not enough")
+            h.eq(Economy.exchangeLeft(p, "20261207"), 2, "two left on the next day")
+            h.check(!Economy.canBuy(Profile(shards = 9999), "orb.ruby"), "a premium item is never bought with shards")
+            h.check(!Economy.ownedOrFree(Profile(), Catalog.get("orb.ruby")!!), "a premium item is not free")
+            h.eq(Catalog.defaultOf(CosmeticKind.ORB).id, "orb.default", "defaults stay the free items")
+            var r = Profile(rubies = 100)
+            h.check(Economy.canBuyWithRubies(r, "orb.ruby"), "80 rubies buy Ruby Core")
+            r = Economy.buyWithRubies(r, "orb.ruby")
+            h.eq(r.rubies, 20L, "paid in rubies")
+            h.check(!Economy.canBuyWithRubies(r, "orb.ruby"), "not twice")
+            h.check(!Economy.canBuyWithRubies(Profile(rubies = 1000), "orb.ember"), "a shard item is not a ruby item")
+            h.eq(Economy.equip(r, "orb.ruby").equipped[CosmeticKind.ORB], "orb.ruby", "an owned premium item can be worn")
+            h.eq(Economy.payContinueRubies(Profile(rubies = 3)).rubies, 0L, "a continue costs 3 rubies")
+            h.eq(Economy.payContinueRubies(Profile(rubies = 2)).rubies, 2L, "and cannot be paid with 2")
+            val g = Economy.grantRubies(Profile(), "coach", Economy.RUBIES_TUTORIAL)
+            h.eq(g.rubies, 5L, "the guided first run pays 5")
+            h.eq(Economy.grantRubies(g, "coach", Economy.RUBIES_TUTORIAL).rubies, 5L, "once only")
+            val back = ProfileCodec.decode(ProfileCodec.encode(Economy.exchange(g.copy(shards = 500), "20261206")))
+            h.eq(back.rubies, 6L, "rubies survive the text")
+            h.eq(back.exchangedToday, 1, "so does today's exchange count")
+            h.eq(back.exchangeDay, "20261206", "and its day")
+            h.eq(ProfileCodec.decode("v=1\nrubies=-4\nxday=x:99").rubies, 0L, "a negative balance falls back to zero")
+            h.eq(ProfileCodec.decode("v=1\nxday=x:99").exchangedToday, 2, "a damaged exchange count is clamped to the cap")
+        }
+
         h.test("economy: the profile text survives a round trip and a damaged text never crashes") {
             var p = Profile(shards = 77, owned = setOf("orb.ember"), equipped = mapOf(CosmeticKind.ORB to "orb.ember"), trials = listOf(SkinTrial("pal.aurora", 2)),
                 daily = DailyState("D20261203", 2, true, 1), founders = true)
@@ -294,6 +330,25 @@ object PolicyTests {
             h.eq(ProfileCodec.decode("garbage").shards, 0L, "garbage is a fresh profile")
             h.eq(ProfileCodec.decode("v=1\nshards=abc\nm=x|1,2|1|2\ndaily=a:b").shards, 0L, "a damaged field falls back")
             h.eq(ProfileCodec.decode(null).owned.size, 0, "null is a fresh profile")
+        }
+
+        h.test("rubies: free grants for medals, finished worlds and Daily streak weeks") {
+            val b = SectorBook(IntArray(50) { 10 * it * it + 5 * it })
+            val none = IntArray(50)
+            val g = IntArray(50).also { it[0] = SectorBook.GOLD }
+            h.eq(RubyRewards.forMedals(b, none, g), listOf("gold:w0" to 5L), "the first gold in a world pays 5")
+            h.eq(RubyRewards.forMedals(b, g, g.also { it[1] = SectorBook.GOLD }), emptyList<Pair<String, Long>>(), "a second gold in the same world pays nothing")
+            val w1 = IntArray(50).also { for (k in 10..19) it[k] = SectorBook.SILVER }
+            h.eq(RubyRewards.forMedals(b, none, w1), listOf("world:w1" to 10L), "silver on every sector of a world pays 10")
+            val w1g = IntArray(50).also { for (k in 10..19) it[k] = SectorBook.GOLD }
+            h.eq(RubyRewards.forMedals(b, none, w1g).map { it.first }, listOf("gold:w1", "world:w1"), "a golden world pays both once")
+            h.check(RubyRewards.forDailyStreak(6) == null && RubyRewards.forDailyStreak(8) == null, "only whole weeks pay")
+            h.eq(RubyRewards.forDailyStreak(7), "streak:d7" to 3L, "7 days pay 3")
+            h.eq(RubyRewards.forDailyStreak(14)!!.first, "streak:d14", "and every further week is its own event")
+            var p = Profile()
+            for ((id, n) in RubyRewards.forMedals(b, none, w1g)) p = Economy.grantRubies(p, id, n)
+            for ((id, n) in RubyRewards.forMedals(b, none, w1g)) p = Economy.grantRubies(p, id, n)
+            h.eq(p.rubies, 15L, "the ledger makes a repeat pay nothing")
         }
 
         h.test("sector book: medals per run, gates for credit, world order, encoding") {
