@@ -7,7 +7,9 @@ open class Task<T> {
     val exception: Exception? = null
     fun addOnSuccessListener(l: OnSuccessListener<in T>): Task<T> = this
     fun addOnFailureListener(l: OnFailureListener): Task<T> = this
+    fun addOnCompleteListener(l: OnCompleteListener<T>): Task<T> = this
 }
+fun interface OnCompleteListener<T> { fun onComplete(task: Task<T>) }
 fun interface OnSuccessListener<T> { fun onSuccess(result: T) }
 fun interface OnFailureListener { fun onFailure(e: Exception) }
 object Tasks {

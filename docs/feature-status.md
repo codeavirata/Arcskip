@@ -62,3 +62,12 @@ Checked against the code on 2026-12-03 (sim `s9`, after the missing-features pas
 | Missions and Star Shards | Done | Three daily missions, claim, 2x by video; shards from runs (1 per 10 points) |
 | Skins, trails, palettes | Done | Locker: unlock with shards, equip, 3-run trial by video; Founder's items unlock with the pack. Tints change colour only, never play |
 | Global leaderboard (Today / Week / All time) | Done | Added later; Cloudflare Worker in `cloudflare/leaderboard`, needs deploying |
+
+## Profile line, guided first run, Rubies, feedback and share
+
+- **Ranks**: "Signed in as <Google name>" (Play Games v2 `getPlayersClient().currentPlayer`); the name is also the leaderboard name unless the player typed their own. No avatar yet.
+- **Guided first run**: four-card overlay on the first Play tap (skippable, replay in Settings). Overlay only: sim, replays and scores are untouched. Finishing it pays 5 Rubies once.
+- **Rubies** (`Economy`): 100 Star Shards = 1 Ruby, two a day, one way only. Premium orbs, trails and palettes cost 80 to 250 Rubies. Any continue can be paid with 3 Rubies (the run still counts as assisted). Free: first gold in a world 5, finished world 10 (silver on every sector), each full week of Daily streak 3.
+- **Ruby packs**: consumable Play products `rubies_50`, `rubies_110`, `rubies_240`, `rubies_650` (INR 49, 99, 199, 499). Create them in the Play Console. Granted once per order id, then consumed. Not yet server-verified and not restored after a reinstall (needs the server ledger plus a Google service account).
+- **Feedback**: private stars and comment, `POST /api/feedback` on the leaderboard Worker (new `feedback` table: run `schema.sql` again). Never rewarded. "Rate on Google Play" opens the store page for everyone alike.
+- **Share**: Settings and the Game Over share button; the first share each UTC day pays 10 Star Shards.

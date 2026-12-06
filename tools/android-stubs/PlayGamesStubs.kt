@@ -10,7 +10,11 @@ object PlayGamesSdk { @JvmStatic fun initialize(context: Context) {} }
 object PlayGames {
     @JvmStatic fun getGamesSignInClient(activity: Activity): GamesSignInClient = throw NotImplementedError()
     @JvmStatic fun getLeaderboardsClient(activity: Activity): LeaderboardsClient = throw NotImplementedError()
+    @JvmStatic fun getPlayersClient(activity: Activity): PlayersClient = throw NotImplementedError()
 }
+// PlayersClient.getCurrentPlayer(): Task<Player>, Player.getDisplayName() (play-services-games-v2).
+class Player { val displayName: String? = null }
+interface PlayersClient { val currentPlayer: Task<Player> }
 class AuthenticationResult { val isAuthenticated: Boolean = false }
 interface GamesSignInClient {
     fun isAuthenticated(): Task<AuthenticationResult>

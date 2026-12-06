@@ -44,6 +44,11 @@ class AcknowledgePurchaseParams private constructor() {
     class Builder { fun setPurchaseToken(t: String): Builder = this; fun build(): AcknowledgePurchaseParams = AcknowledgePurchaseParams() }
     companion object { @JvmStatic fun newBuilder(): Builder = Builder() }
 }
+class ConsumeParams private constructor() {
+    class Builder { fun setPurchaseToken(t: String): Builder = this; fun build(): ConsumeParams = ConsumeParams() }
+    companion object { @JvmStatic fun newBuilder(): Builder = Builder() }
+}
+fun interface ConsumeResponseListener { fun onConsumeResponse(result: BillingResult, purchaseToken: String) }
 class BillingFlowParams private constructor() {
     class ProductDetailsParams private constructor() {
         class Builder { fun setProductDetails(d: ProductDetails): Builder = this; fun build(): ProductDetailsParams = ProductDetailsParams() }
@@ -66,6 +71,7 @@ abstract class BillingClient {
     abstract fun queryPurchasesAsync(params: QueryPurchasesParams, l: PurchasesResponseListener)
     abstract fun launchBillingFlow(activity: Activity, params: BillingFlowParams): BillingResult
     abstract fun acknowledgePurchase(params: AcknowledgePurchaseParams, l: AcknowledgePurchaseResponseListener)
+    abstract fun consumeAsync(params: ConsumeParams, l: ConsumeResponseListener)
     class Builder {
         fun setListener(l: PurchasesUpdatedListener): Builder = this
         fun enablePendingPurchases(p: PendingPurchasesParams): Builder = this
