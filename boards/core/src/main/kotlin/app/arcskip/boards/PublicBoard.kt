@@ -129,6 +129,23 @@ class PublicBoardClient(
         fun feedbackBody(playerId: String, stars: Int, comment: String, build: Int): String =
             "{\"player\":" + Json.quote(playerId) + ",\"stars\":" + stars.coerceIn(1, 5) + ",\"comment\":" + Json.quote(comment.take(600)) + ",\"build\":" + build + "}"
 
+        fun parse(text: String): PublicBoard {
+            val root = Json.parseObject(text).root
+            val rows = ArrayList<PublicRow>()
+            val list = root["entries"] as? List<*> ?: throw IllegalArgumentException("entries")
+            for (e in list) rows.add(row(e as? Map<*, *> ?: throw IllegalArgumentException("entry")))
+            val me = (root["me"] as? Map<*, *>)?.let { row(it) }
+            val total = (root["total"] as? Long)?.toInt() ?: rows.size
+            return PublicBoard(rows, me, total)
+        }
+
+        private fun row(m: Map<*, *>): PublicRow {
+            val rank = (m["rank"] as? Long)?.toInt() ?: throw IllegalArgumentException("rank")
+            val score = (m["score"] as? Long)?.toInt() ?: throw IllegalArgumentException("score")
+            val name = (m["name"] as? String)?.take(24) ?: "?"
+            return PublicRow(rank, name, score, (m["assisted"] as? Boolean) == true)
+        }
+
         /** The request body for a finished run. [replayJson] may be empty to leave it out. */
         fun scoreBody(playerId: String, name: String, score: Int, streak: Int, ticks: Int, sim: String, seedId: String, build: Int, replayJson: String, revives: Int = 0): String {
             val sb = StringBuilder(256 + replayJson.length)
