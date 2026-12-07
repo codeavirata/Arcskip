@@ -1127,11 +1127,12 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
             else -> c.addView(full(Ui.display(context, "LOCKED", 24f, Ui.FAINT, 0.2f)))
         }
         c.addView(Ui.gap(context, 10f))
-        val foot = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        foot.addView(Ui.text(context, "Orbs change how ArcSkip looks, never how it plays.", 12f, Ui.DIM, gravity = Gravity.START), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        foot.addView(shardChip(st.shards))
-        foot.addView(Ui.text(context, st.rubies.toString() + " rubies", Ui.LABEL, Ui.RED, bold = true).also { it.setPadding(Ui.dp(context, 10f), 0, 0, 0) })
+        val foot = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        foot.addView(currencyChip(Icon.GEM, Ui.GOLD, st.shards, "Star Shards", 20f, 18f).also { it.setOnClickListener { goto(Screen.SHOP) } })
+        foot.addView(currencyChip(Icon.RUBY, Ui.RED, st.rubies, "Rubies", 20f, 18f).also { it.setOnClickListener { goto(Screen.SHOP) } }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.leftMargin = Ui.dp(context, 8f) })
         c.addView(full(foot))
+        c.addView(Ui.gap(context, 8f))
+        c.addView(full(Ui.text(context, "Orbs change how ArcSkip looks, never how it plays.", 12f, Ui.DIM)))
         bannerPad(c)
         return c
     }

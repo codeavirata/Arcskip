@@ -21,6 +21,8 @@ server connected" (and, in the test build, clearly marked sample rows so you can
 | --- | --- |
 | `GET /api/leaderboard?scope=day\|week\|all&limit=50&player=ID` | top rows `{rank,name,score}`, `me` (the player's own row and rank, or null) and `total` |
 | `POST /api/score` | `{player,name,score,streak,ticks,sim,seed,build,replay}`; keeps the best score per player per board |
+| `GET /api/leaderboard?...&board=assisted` | the Assisted board: runs that used a continue (`rev` > 0). The main board holds only runs without one |
+| `POST /api/wallet/register`, `POST /api/wallet/sync` | the Ruby wallet (below) |
 | `GET /api/health` | `{"ok":true}` |
 
 Day and week boards use UTC (a week starts on Monday). Ties go to whoever got the score first.
@@ -38,4 +40,41 @@ delete the rows that fail. Until you add that job, treat this board as casual, a
 
 ## Tests
 
-`node --test test/worker.test.mjs` (Node 22.5 or newer). They run the Worker against an in-memory SQLite that stands in for D1.
+`node --test test/worker.test.mjs test/wallet.test.mjs` (Node 22.5 or newer). They run the Worker against an in-memory SQLite that stands in for D1.
+
+## The Ruby wallet (server-held balance)
+
+Rubies are money-adjacent, so the **server** holds the balance (`src/wallet.js`); the phone mirrors it and replaces its copy with the
+server's number after each sync. What that gives you:
+
+* **No Rubies out of thin air.** The server only adds Rubies for (a) a Google Play purchase it verified itself with the Android Publisher
+  API, using the pack table in `PACKS`, (b) a free reward from a fixed list whose size the *server* knows (the app sends the reward's name,
+  never an amount), (c) at most two shard exchanges a day. A Play order can pay once, whatever player or token it arrives with.
+* **Signed, fresh, single-use requests.** Each `sync` carries `x-ts`, `x-nonce` and `x-sig` = HMAC-SHA256 over method, path, time, nonce and the
+  body's SHA-256, keyed with a 256-bit key issued once at registration. A proxy (Burp, a man in the middle) that edits the body breaks the
+  signature; one that replays a request finds the nonce already used; a request kept for later is older than 5 minutes.
+* **Every operation applies once.** Operations have ids; a retry after a dropped connection never pays or charges twice, and the balance can
+  never go below zero even when two requests race.
+* **Pinned connection.** The app accepts the server only when the normal certificate check passes *and* a certificate in the chain has a public
+  key listed in `arcskip.leaderboardPins` (see below). Without that, a proxy whose certificate the phone was made to trust could read the key.
+
+### Turn it on
+
+1. In Google Cloud, create a service account, enable the **Google Play Android Developer API**, and in Play Console, Users and permissions,
+   invite the service account's e-mail with permission to **view financial data** and **manage orders**.
+2. Set the Worker's secrets (never commit them): `wrangler secret put PLAY_SA_EMAIL`, `wrangler secret put PLAY_SA_KEY` (the `private_key`
+   field of the JSON key, with its `\n` line breaks), and set `PLAY_PACKAGE` to `app.arcskip` (a plain variable in `wrangler.toml` is fine).
+3. Re-run `schema.sql` (it adds `wallet`, `ledger` and `nonces`).
+4. Pin the certificate. Run `tools/print-pins.sh <your-worker-host>` on a normal network; it prints the pin of every certificate in the chain.
+   Put the leaf's pin **and** the issuing CA's pin (comma separated) in the GitHub variable `ARCSKIP_LEADERBOARD_PINS`, then rebuild. Keep the CA
+   pin as the backup: a routine certificate renewal then does not lock installed apps out. If you leave it empty the app uses system trust only.
+
+Until step 2 is done the Worker answers `play: false`, the app keeps its Rubies locally exactly as before, and a purchase is credited on the
+phone. The moment the Worker can verify purchases the phone starts taking the server's balance.
+
+### What it cannot do
+
+A phone that is rooted and instrumented can read the signing key out of the app and then spend its **own** balance in ways the app would not
+offer, or unlock cosmetics locally before the next sync corrects the balance. It still cannot create Rubies. Closing that last gap needs the
+server to also own what was unlocked, and a Play Integrity check on the registration call; both are the next steps if cheating shows up.
+A reinstall starts a new pilot id, so Rubies bought before it stay with the old id until the account is linked to Play Games (not built).
