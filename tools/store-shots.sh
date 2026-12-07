@@ -76,10 +76,15 @@ sleep 14
 for i in 1 2 3; do shot "s01-home-$i"; sleep 2; done
 note "== home"; descs
 
-# test shards (test builds only) so there is something to unlock in the Locker
+# test shards (test builds only) so there is something to unlock in the Locker; the button is far down the settings list
 tapre '^Gear$'; sleep 1.5; shot s02-settings
-swipe_up; shot s02b-settings-more; descs
-for i in 1 2 3 4; do tapre '^\+500 TEST SHARDS$'; sleep 0.7; done
+found=0
+for k in 1 2 3 4 5 6; do
+  swipe_up
+  if xy=$(find_re 'TEST SHARDS'); then found=1; shot "s02b-settings-test-$k"; note "test-shards button at $xy after $k swipes"; break; fi
+done
+descs
+if [ "$found" = 1 ]; then for i in 1 2 3 4 5 6; do adb shell input tap $xy; sleep 0.7; done; fi
 back
 
 # sectors: the five worlds and 50 sectors (opened from the deepest-reach panel)
@@ -109,21 +114,23 @@ back
 tapre '^DAILY$'; sleep 2.5; shot s08-daily; note "== daily"; descs
 back
 
-tapre '^(Pilot|PILOT|Profile)'; sleep 2; shot s09-pilot; note "== pilot"; descs
-back
+# back on the home screen for certain (one BACK too many leaves the app and the launcher is all that is left)
+adb shell am start -n "$pkg/.MainActivity" > /dev/null 2>&1; sleep 4
+shot s09-home-again; note "== home again"; descs
 
 # play: the camera follows the orb from planet to planet; many frames at many moments
 tapre '^PLAY$'; sleep 2.2; shot s10-countdown
 sleep 2.5; shot s10b-play-start
-for i in $(seq 1 18); do
+for i in $(seq 1 14); do
   tapf 50 60; sleep 0.25; shot "s11-play-$i-a"; sleep 0.45; shot "s11-play-$i-b"; sleep 0.5
 done
 descs
 # let the run end by itself and keep what follows: game over, Run Report
-for i in $(seq 1 14); do sleep 4; shot "s12-after-$i"; done
+for i in $(seq 1 10); do sleep 4; shot "s12-after-$i"; done
 note "== gameover"; descs
 tapre '^PLAY AGAIN$'; sleep 3; shot s13-second-run
-for i in $(seq 1 10); do tapf 50 60; sleep 0.9; shot "s13-run2-$i"; done
+for i in $(seq 1 8); do tapf 50 60; sleep 0.9; shot "s13-run2-$i"; done
+note "== run 2"; descs
 
 adb logcat -d > "$out/logcat.txt" 2>&1
 if grep -q "FATAL EXCEPTION" "$out/logcat.txt"; then
