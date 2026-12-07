@@ -32,6 +32,11 @@ class UiStore(ctx: Context) {
         get() = p.getBoolean("music", true)
         set(v) { p.edit().putBoolean("music", v).apply() }
 
+    /** The speaker button: silences everything (effects and music) without losing the two separate settings. */
+    var muteAll: Boolean
+        get() = p.getBoolean("mute_all", false)
+        set(v) { p.edit().putBoolean("mute_all", v).apply() }
+
     var leftHand: Boolean
         get() = p.getString("hand", "right") == "left"
         set(v) { p.edit().putString("hand", if (v) "left" else "right").apply() }

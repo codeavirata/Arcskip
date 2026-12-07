@@ -74,6 +74,8 @@ class LockerItem(
     /** Ruby price of a premium item (0 for the others) and whether the player can pay it now. */
     val rubies: Int = 0,
     val canBuyRubies: Boolean = false,
+    /** The premium orb design the preview draws (0 for a plain ball, and for trails and palettes). */
+    val style: Int = 0,
 )
 
 class LockerState(val shards: Long, val items: List<LockerItem>, val trialAdReady: Boolean, val rubies: Long = 0)

@@ -296,6 +296,8 @@ object PolicyTests {
             h.eq(Economy.exchangeLeft(p, "20261207"), 2, "two left on the next day")
             h.check(!Economy.canBuy(Profile(shards = 9999), "orb.ruby"), "a premium item is never bought with shards")
             h.check(!Economy.ownedOrFree(Profile(), Catalog.get("orb.ruby")!!), "a premium item is not free")
+            h.check(Catalog.all.filter { it.kind == CosmeticKind.ORB && it.premium }.all { it.style in 1..6 }, "every premium orb has its own drawn design")
+            h.eq(Catalog.all.filter { it.style != 0 }.map { it.style }.toSet().size, Catalog.all.count { it.style != 0 }, "no two premium orbs share a design")
             h.eq(Catalog.defaultOf(CosmeticKind.ORB).id, "orb.default", "defaults stay the free items")
             var r = Profile(rubies = 100)
             h.check(Economy.canBuyWithRubies(r, "orb.ruby"), "80 rubies buy Ruby Core")

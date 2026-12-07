@@ -138,7 +138,7 @@ class MainActivity : Activity() {
     /** Equipped skins to the renderer (main thread; the renderer picks them up on its next frame). */
     private fun applyCosmetics() {
         val t = services.tints()
-        game.setCosmetics(t[0], t[1], t[2])
+        game.setCosmetics(t[0], t[1], t[2], services.orbStyle())
     }
 
     /** Which side the player holds the device with; set on the settings screen. */
@@ -239,6 +239,9 @@ class MainActivity : Activity() {
         override var soundOn: Boolean
             get() = services.soundOn
             set(v) { services.soundOn = v }
+        override var muteAll: Boolean
+            get() = services.muteAll
+            set(v) { services.muteAll = v }
         override var musicOn: Boolean
             get() = services.musicOn
             set(v) { services.musicOn = v }

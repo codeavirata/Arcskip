@@ -472,15 +472,22 @@ class Services(private val app: Application) {
     }
 
     // ---- sound -------------------------------------------------------------------------------------------------
-    val audio = GameAudio().also { it.setEnabled(store.sound, store.music) }
+    val audio = GameAudio().also { it.setEnabled(store.sound && !store.muteAll, store.music && !store.muteAll) }
 
     var soundOn: Boolean
         get() = store.sound
-        set(v) { store.sound = v; audio.setEnabled(store.sound, store.music) }
+        set(v) { store.sound = v; applyAudio() }
 
     var musicOn: Boolean
         get() = store.music
-        set(v) { store.music = v; audio.setEnabled(store.sound, store.music) }
+        set(v) { store.music = v; applyAudio() }
+
+    /** The speaker button on the menu: everything silent at once, the two separate settings stay as they were. */
+    var muteAll: Boolean
+        get() = store.muteAll
+        set(v) { store.muteAll = v; applyAudio() }
+
+    fun applyAudio() { audio.setEnabled(store.sound && !store.muteAll, store.music && !store.muteAll) }
 
     // ---- profile: Star Shards, missions, skins, Daily attempts, personal-best markers ------------------------------------
     private val profileLock = Any()
@@ -547,9 +554,12 @@ class Services(private val app: Application) {
     /** Equipped skins as ARGB tints for the renderer; 0 means "the normal look". */
     fun tints(): IntArray {
         val p = profile
-        fun tint(k: CosmeticKind): Int = Economy.active(p, k).let { if (it.price == 0 && !it.founder) 0 else it.argb }
+        fun tint(k: CosmeticKind): Int = Economy.active(p, k).let { if (it.price == 0 && !it.founder && !it.premium) 0 else it.argb }
         return intArrayOf(tint(CosmeticKind.ORB), tint(CosmeticKind.TRAIL), tint(CosmeticKind.PALETTE))
     }
+
+    /** The premium design of the equipped orb (0 when it is a plain ball), for the renderer. */
+    fun orbStyle(): Int = Economy.active(profile, CosmeticKind.ORB).style
 
     val shards: Long get() = profile.shards
 
@@ -659,7 +669,7 @@ class Services(private val app: Application) {
             LockerItem(
                 c.id, c.kind.name, c.name, c.price, c.argb, Economy.ownedOrFree(p, c), Economy.active(p, c.kind).id == c.id,
                 trial, c.founder, Economy.canBuy(p, c.id), SkinTrialPolicy.canOffer(p.owned, p.trials, c.id) && !(c.founder && p.founders),
-                c.rubies, Economy.canBuyWithRubies(p, c.id),
+                c.rubies, Economy.canBuyWithRubies(p, c.id), c.style,
             )
         }
         return LockerState(p.shards, items, ads.isRewardedReady(RewardedPlacement.SKIN_TRIAL), p.rubies)

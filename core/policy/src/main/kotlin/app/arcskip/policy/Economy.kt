@@ -12,7 +12,7 @@ enum class CosmeticKind { ORB, TRAIL, PALETTE }
  * [argb] is the tint the renderer uses: the orb body, the trail glow, or the background nebula. [founder] items come only with the Founder's Pack.
  * [rubies] > 0 marks a premium item bought with Rubies only (its [price] in Star Shards is then 0 and unused).
  */
-class Cosmetic(val id: String, val kind: CosmeticKind, val name: String, val price: Int, val argb: Int, val founder: Boolean = false, val rubies: Int = 0) {
+class Cosmetic(val id: String, val kind: CosmeticKind, val name: String, val price: Int, val argb: Int, val founder: Boolean = false, val rubies: Int = 0, val style: Int = 0) {
     val premium: Boolean get() = rubies > 0
 }
 
@@ -30,8 +30,13 @@ object Catalog {
         Cosmetic("pal.aurora", CosmeticKind.PALETTE, "Aurora", 250, 0xFF28E0A0.toInt()),
         Cosmetic("pal.nebula", CosmeticKind.PALETTE, "Rose Nebula", 250, 0xFFFF5FA8.toInt()),
         Cosmetic("pal.founder", CosmeticKind.PALETTE, "Founder Dusk", 0, 0xFFFFB347.toInt(), founder = true),
-        Cosmetic("orb.ruby", CosmeticKind.ORB, "Ruby Core", 0, 0xFFFF3B5C.toInt(), rubies = 80),
-        Cosmetic("orb.prism", CosmeticKind.ORB, "Prism", 0, 0xFFA8F0FF.toInt(), rubies = 140),
+        // premium orbs: [style] is the design the renderer draws (1 fire, 2 diamond, 3 neutron star, 4 starship, 5 ruby, 6 prism)
+        Cosmetic("orb.ruby", CosmeticKind.ORB, "Ruby Core", 0, 0xFFFF3B5C.toInt(), rubies = 80, style = 5),
+        Cosmetic("orb.fireball", CosmeticKind.ORB, "Fireball", 0, 0xFFFF8A1E.toInt(), rubies = 110, style = 1),
+        Cosmetic("orb.diamond", CosmeticKind.ORB, "Diamond", 0, 0xFFBFEFFF.toInt(), rubies = 140, style = 2),
+        Cosmetic("orb.prism", CosmeticKind.ORB, "Prism", 0, 0xFFA8F0FF.toInt(), rubies = 160, style = 6),
+        Cosmetic("orb.neutron", CosmeticKind.ORB, "Neutron Star", 0, 0xFF9CCBFF.toInt(), rubies = 190, style = 3),
+        Cosmetic("orb.starship", CosmeticKind.ORB, "Starship", 0, 0xFF7CC8FF.toInt(), rubies = 240, style = 4),
         Cosmetic("trail.sun", CosmeticKind.TRAIL, "Sunburst", 0, 0xFFFFC23C.toInt(), rubies = 120),
         Cosmetic("trail.void", CosmeticKind.TRAIL, "Void", 0, 0xFFB46BFF.toInt(), rubies = 160),
         Cosmetic("pal.crimson", CosmeticKind.PALETTE, "Crimson Sky", 0, 0xFFE0284A.toInt(), rubies = 200),

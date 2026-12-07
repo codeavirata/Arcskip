@@ -102,6 +102,8 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         // Sound
         var soundOn: Boolean
         var musicOn: Boolean
+        /** The speaker button: silences effects and music together, without touching the two settings. */
+        var muteAll: Boolean
 
         // Daily Seed
         /** True while the run on screen (or just finished) is a Daily Seed run. */
@@ -320,14 +322,29 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         it.addView(Ui.label(context, caption, Ui.DIM, Ui.MICRO).also { t -> t.setPadding(0, Ui.dp(context, 2f), 0, 0) })
     }
 
-    private fun shardChip(n: Long): LinearLayout = LinearLayout(context).apply {
+    private fun shardChip(n: Long): LinearLayout = currencyChip(Icon.GEM, Ui.GOLD, n, "Star Shards", 22f, 20f)
+
+    /** A currency count with its own icon and colour: Star Shards are the gold outline gem, Rubies the solid red stone. */
+    private fun currencyChip(icon: Icon, color: Int, n: Long, what: String, textSp: Float, iconDp: Float): LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(Ui.dp(context, 12f), Ui.dp(context, 6f), Ui.dp(context, 16f), Ui.dp(context, 6f))
+        setPadding(Ui.dp(context, 10f), Ui.dp(context, 6f), Ui.dp(context, 12f), Ui.dp(context, 6f))
         background = Ui.glass(context, 3f)
-        contentDescription = "Star Shards " + n
-        addView(IconView(context, Icon.GEM, Ui.GOLD), LinearLayout.LayoutParams(Ui.dp(context, 20f), Ui.dp(context, 20f)))
-        addView(Ui.display(context, Ui.grouped(n.toInt()), 22f, Ui.GOLD).also { it.setPadding(Ui.dp(context, 8f), 0, 0, 0) })
+        contentDescription = "$what $n"
+        addView(IconView(context, icon, color), LinearLayout.LayoutParams(Ui.dp(context, iconDp), Ui.dp(context, iconDp)))
+        addView(Ui.display(context, Ui.grouped(n.toInt()), textSp, color).also { it.setPadding(Ui.dp(context, 6f), 0, 0, 0) })
+    }
+
+    /** The small sound controls shared by the menu bars: music on/off, and mute everything. Rebuilds the screen so the icons change. */
+    private fun soundButtons(row: LinearLayout, sizeDp: Float) {
+        row.addView(RoundButton(context, if (host.musicOn && !host.muteAll) Icon.MUSIC else Icon.MUSIC_OFF, sizeDp).also {
+            it.contentDescription = if (host.musicOn) "Music on, tap to turn off" else "Music off, tap to turn on"
+            it.setOnClickListener { host.musicOn = !host.musicOn; instant = true; goto(screen) }
+        })
+        row.addView(RoundButton(context, if (host.muteAll) Icon.SPEAKER_OFF else Icon.SPEAKER, sizeDp).also {
+            it.contentDescription = if (host.muteAll) "All sound muted, tap to unmute" else "Sound on, tap to mute everything"
+            it.setOnClickListener { host.muteAll = !host.muteAll; instant = true; goto(screen) }
+        })
     }
 
     private fun sectorName(score: Int): String = String.format("%02d", Tuning.tierOf(score) + 1)
@@ -362,10 +379,12 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         val c = column()
         // top bar: the Star Shards on the left, help and settings on the right
         val top = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        top.addView(shardChip(host.shards))
+        top.addView(currencyChip(Icon.GEM, Ui.GOLD, host.shards, "Star Shards", 18f, 16f).also { it.setOnClickListener { goto(Screen.SHOP) } })
+        top.addView(currencyChip(Icon.RUBY, Ui.RED, host.rubies, "Rubies", 18f, 16f).also { it.setOnClickListener { goto(Screen.SHOP) } }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.leftMargin = Ui.dp(context, 6f) })
         top.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
-        top.addView(RoundButton(context, Icon.HELP, 44f).also { it.setOnClickListener { goto(Screen.HOWTO) } })
-        top.addView(RoundButton(context, Icon.GEAR, 44f).also { it.setOnClickListener { goto(Screen.SETTINGS) } })
+        soundButtons(top, 38f)
+        top.addView(RoundButton(context, Icon.HELP, 38f).also { it.setOnClickListener { goto(Screen.HOWTO) } })
+        top.addView(RoundButton(context, Icon.GEAR, 38f).also { it.setOnClickListener { goto(Screen.SETTINGS) } })
         c.addView(full(top))
 
         c.addView(Wordmark(context), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, if (compact) 54f else 78f)).also { it.topMargin = Ui.dp(context, 6f) })
@@ -792,51 +811,95 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
     private fun buildShop(): LinearLayout {
         val c = page("Shop")
         val s = host.shopState()
+        val st = host.rubyState()
         if (s.testMode) {
             c.addView(full(Ui.text(context, "TEST MODE: purchases are simulated on this device. Real purchases need the products set up in the Play Console.", Ui.MICRO, Ui.GOLD, bold = true, spacing = 0.04f).also { it.setLineSpacing(0f, 1.2f) }))
             c.addView(Ui.gap(context, 12f))
         }
+        // 1. what you have
+        val have = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        have.addView(currencyChip(Icon.GEM, Ui.GOLD, st.shards, "Star Shards", 20f, 18f))
+        have.addView(currencyChip(Icon.RUBY, Ui.RED, st.rubies, "Rubies", 20f, 18f), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.leftMargin = Ui.dp(context, 8f) })
+        c.addView(full(have))
+
+        // 2. Rubies: packs
+        c.addView(sectionHead("Get Rubies", "Orbs, trails, palettes and continues"))
+        val packs = host.rubyPacks()
+        for (pair in packs.chunked(2)) {
+            val r = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+            for ((k, pk) in pair.withIndex()) {
+                r.addView(weighted(packTile(pk, packs), if (k == 0) 0f else 4f, if (k == pair.size - 1) 0f else 4f))
+            }
+            c.addView(full(r, 8f))
+        }
+
+        // 3. the free way
+        c.addView(sectionHead("Earn Rubies free", "Play and they come"))
+        c.addView(full(buildRubyCard(st)))
+        c.addView(full(Ui.text(context, "Free Rubies: guided first run 5  ·  first gold medal in a world 5  ·  a finished world 10  ·  every 7-day Daily streak 3", 12.5f, Ui.DIM, gravity = Gravity.START).also { it.setLineSpacing(0f, 1.2f) }, 8f))
+
+        // 4. where they go
+        c.addView(sectionHead("Spend them", "They never change the physics"))
+        c.addView(full(NavRow(context, "Premium orbs", "Fireball, Diamond, Neutron Star, Starship and more", "from 80") { lockerKind = "ORB"; lockerIdx = -1; goto(Screen.LOCKER) }))
+        c.addView(full(NavRow(context, "Trails and palettes", "A new glow behind the orb, a new sky", "from 120") { lockerKind = "TRAIL"; lockerIdx = -1; goto(Screen.LOCKER) }, 8f))
+        c.addView(full(Ui.text(context, "A continue costs " + host.continueRubyCost + " Rubies, as often as you like. Runs that use one go to the assisted board.", 12.5f, Ui.DIM, gravity = Gravity.START).also { it.setLineSpacing(0f, 1.2f) }, 8f))
+
+        // 5. support the game
+        c.addView(sectionHead("Support ArcSkip", "One-time purchases"))
         c.addView(full(Poster(context, "FOUNDER'S", "PACK", "Orb, trail and palette", "BEST VALUE")))
         if (s.founders) c.addView(full(Ui.display(context, "OWNED", 22f, Ui.GREEN, 0.2f), 10f))
         else c.addView(full(GlowButton(context, s.foundersPrice, GlowButton.Kind.PRIMARY, null).also { it.setOnClickListener { buy(false) } }, 10f))
         c.addView(full(productCard("REMOVE ADS", "No banners and no full-screen ads between runs. Watching an ad to continue a run stays your choice.", s.removeAds, s.removeAdsPrice, Ui.CYAN, Icon.AD) { buy(true) }, 16f))
-        c.addView(full(buildRubyCard(), 16f))
-        c.addView(full(GlowButton(context, "RESTORE PURCHASES", GlowButton.Kind.GHOST).also { it.setOnClickListener { host.restorePurchases { msg -> post { Toast.makeText(context, msg, Toast.LENGTH_SHORT).show(); goto(Screen.SHOP) } } } }, 6f))
+        c.addView(full(GlowButton(context, "RESTORE PURCHASES", GlowButton.Kind.GHOST).also { it.setOnClickListener { host.restorePurchases { msg -> post { Toast.makeText(context, msg, Toast.LENGTH_SHORT).show(); goto(Screen.SHOP) } } } }, 14f))
         bannerPad(c)
         return c
     }
 
-    /** Rubies: the balance, and the one-way exchange of Star Shards (100 = 1 Ruby, two a day). Rubies never turn back into shards. */
-    private fun buildRubyCard(): LinearLayout {
-        val st = host.rubyState()
+    /** A section title with a one-line reason, so each part of the shop says what it is for. */
+    private fun sectionHead(title: String, why: String): LinearLayout = column().apply {
+        setPadding(0, Ui.dp(context, 22f), 0, Ui.dp(context, 8f))
+        addView(Ui.display(context, title.uppercase(), 22f, Ui.TEXT, 0.06f, Gravity.START))
+        addView(Ui.text(context, why, 12.5f, Ui.DIM, gravity = Gravity.START))
+    }
+
+    /** One Ruby pack: how many, what that is worth in continues, the value tag, and the price to tap. */
+    private fun packTile(pk: RubyPack, all: List<RubyPack>): LinearLayout {
         val card = column().apply {
-            val p = Ui.dp(context, 16f)
+            val p = Ui.dp(context, 12f)
             setPadding(p, p, p, p)
-            background = Ui.glass(context, 3f, accent = (Ui.RED and 0x00FFFFFF) or (0xB0 shl 24))
+            background = Ui.glass(context, 3f, accent = (Ui.RED and 0x00FFFFFF) or (0x90 shl 24))
+            isClickable = true
+            contentDescription = pk.rubies.toString() + " Rubies " + pk.price
         }
-        val head = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        head.addView(IconView(context, Icon.GEM, Ui.RED), LinearLayout.LayoutParams(Ui.dp(context, 26f), Ui.dp(context, 26f)))
-        head.addView(Ui.display(context, "RUBIES", 26f, Ui.TEXT, 0.06f, Gravity.START).also { it.setPadding(Ui.dp(context, 10f), 0, 0, 0) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        head.addView(Ui.display(context, Ui.grouped(st.rubies.toInt()), 26f, Ui.RED))
-        card.addView(full(head))
-        card.addView(full(Ui.text(context, "Rubies buy premium orbs, trails and palettes, or pay for a continue (3 Rubies). They look and help, never change the physics.", 13.5f, Ui.DIM, gravity = Gravity.START).also { it.setLineSpacing(0f, 1.2f) }, 10f))
-        val sub = if (st.exchangeLeft <= 0) "Two a day from shards: done for today" else st.shardsPerRuby.toString() + " shards  ·  " + st.exchangeLeft + " left today"
-        card.addView(full(GlowButton(context, "EXCHANGE FOR 1 RUBY", if (st.canExchange) GlowButton.Kind.GOLD else GlowButton.Kind.GHOST, Icon.GEM, sub).also {
+        val best = all.maxByOrNull { it.rubies }?.productId == pk.productId
+        val popular = all.getOrNull(1)?.productId == pk.productId
+        val tag = if (best) "BEST VALUE" else if (popular) "POPULAR" else " "
+        card.addView(Ui.text(context, tag, Ui.MICRO, if (best) Ui.GOLD else Ui.PINK, bold = true, spacing = 0.14f, gravity = Gravity.START))
+        val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        row.addView(IconView(context, Icon.RUBY, Ui.RED), LinearLayout.LayoutParams(Ui.dp(context, 22f), Ui.dp(context, 22f)))
+        row.addView(Ui.display(context, pk.rubies.toString(), 34f, Ui.TEXT, 0.02f, Gravity.START).also { it.setPadding(Ui.dp(context, 6f), 0, 0, 0) })
+        card.addView(row)
+        card.addView(Ui.text(context, "about " + (pk.rubies / host.continueRubyCost) + " continues", 12f, Ui.DIM, gravity = Gravity.START))
+        card.addView(Ui.gap(context, 8f))
+        card.addView(full(GlowButton(context, pk.price, GlowButton.Kind.GOLD, null).also { b ->
+            b.heightDp = 46f
+            b.setOnClickListener { host.buyRubyPack(pk.productId) { msg -> post { Toast.makeText(context, msg, Toast.LENGTH_SHORT).show(); if (screen == Screen.SHOP) goto(Screen.SHOP) } } }
+        }))
+        return card
+    }
+
+    /** The free route to Rubies: the one-way exchange of Star Shards (100 = 1 Ruby, two a day). Rubies never turn back into shards. */
+    private fun buildRubyCard(st: RubyState): LinearLayout {
+        val card = column().apply {
+            val p = Ui.dp(context, 14f)
+            setPadding(p, p, p, p)
+            background = Ui.glass(context, 3f)
+        }
+        card.addView(full(Ui.text(context, "Trade Star Shards for Rubies: " + st.shardsPerRuby + " shards for 1 Ruby, up to 2 a day. One way only.", 13.5f, Ui.DIM, gravity = Gravity.START).also { it.setLineSpacing(0f, 1.2f) }))
+        val sub = if (st.exchangeLeft <= 0) "Done for today" else st.shardsPerRuby.toString() + " shards  ·  " + st.exchangeLeft + " left today"
+        card.addView(full(GlowButton(context, "EXCHANGE FOR 1 RUBY", if (st.canExchange) GlowButton.Kind.GOLD else GlowButton.Kind.GHOST, Icon.RUBY, sub).also {
             it.setOnClickListener { Toast.makeText(context, host.exchangeRubies(), Toast.LENGTH_SHORT).show(); goto(Screen.SHOP) }
         }, 10f))
-        card.addView(full(Ui.text(context, "One way only: Rubies cannot be turned back into shards.", Ui.MICRO, Ui.FAINT, gravity = Gravity.START), 6f))
-        card.addView(Ui.gap(context, 10f))
-        val packs = host.rubyPacks()
-        val rowsOf = packs.chunked(2)
-        for (pair in rowsOf) {
-            val r = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-            for ((k, pk) in pair.withIndex()) {
-                r.addView(weighted(GlowButton(context, pk.rubies.toString() + " RUBIES", GlowButton.Kind.SECONDARY, Icon.GEM, pk.price).also {
-                    it.setOnClickListener { host.buyRubyPack(pk.productId) { msg -> post { Toast.makeText(context, msg, Toast.LENGTH_SHORT).show(); if (screen == Screen.SHOP) goto(Screen.SHOP) } } }
-                }, if (k == 0) 0f else 3f, if (k == pair.size - 1) 0f else 3f))
-            }
-            card.addView(full(r, 6f))
-        }
         return card
     }
 
@@ -1004,14 +1067,14 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
 
         // the stage: the orb under a spotlight, arrows either side, the name below
         val stage = FrameLayout(context)
-        stage.addView(OrbPreview(context, item.argb).also { it.minimumHeight = Ui.dp(context, 190f) }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, 190f)))
+        stage.addView(OrbPreview(context, item.argb, item.style).also { it.minimumHeight = Ui.dp(context, 190f) }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, 190f)))
         stage.addView(RoundButton(context, Icon.BACK, 52f).also { b -> b.contentDescription = "Previous"; b.setOnClickListener { flick(idx - 1) } }, FrameLayout.LayoutParams(Ui.dp(context, 52f), Ui.dp(context, 52f), Gravity.START or Gravity.CENTER_VERTICAL))
         stage.addView(RoundButton(context, Icon.BACK, 52f).also { b -> b.contentDescription = "Next"; b.rotation = 180f; b.setOnClickListener { flick(idx + 1) } }, FrameLayout.LayoutParams(Ui.dp(context, 52f), Ui.dp(context, 52f), Gravity.END or Gravity.CENTER_VERTICAL))
         c.addView(full(stage, 8f))
         c.addView(full(Ui.display(context, item.name.uppercase(), 46f, Ui.TEXT, 0.02f)))
         val sub = when {
             item.trialRunsLeft > 0 -> "Trial: " + item.trialRunsLeft + (if (item.trialRunsLeft == 1) " run left" else " runs left")
-            item.owned && item.price == 0 && !item.founder -> "Included"
+            item.owned && item.price == 0 && !item.founder && item.rubies == 0 -> "Included"
             item.owned && item.founder -> "Founder's Pack"
             item.owned -> "Unlocked"
             item.founder -> "Comes with the Founder's Pack"
@@ -1024,11 +1087,16 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         val strip = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         for ((i, li) in items.withIndex()) {
             val have = li.owned || li.trialRunsLeft > 0
-            val t = OrbThumb(context, li.argb, i == idx, !have, li.name)
+            val t = OrbThumb(context, li.argb, i == idx, !have, li.name, li.style)
             t.setOnClickListener { _ -> lockerIdx = i; instant = true; goto(Screen.LOCKER) }
             strip.addView(t, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { lp -> lp.rightMargin = Ui.dp(context, 6f) })
         }
         val scrollRow = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; overScrollMode = OVER_SCROLL_NEVER; addView(strip) }
+        // keep the chosen orb in the middle of the row, so the one on show is always the one you can see selected
+        scrollRow.post {
+            val sel = strip.getChildAt(idx) ?: return@post
+            scrollRow.scrollTo((sel.left + sel.width / 2 - scrollRow.width / 2).coerceAtLeast(0), 0)
+        }
         c.addView(full(scrollRow, 14f))
 
         // what you can do with the one on show
@@ -1041,10 +1109,10 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
             item.canBuy -> c.addView(full(GlowButton(context, "UNLOCK", GlowButton.Kind.PRIMARY, Icon.GEM, item.price.toString() + " shards").also { b ->
                 b.setOnClickListener { Toast.makeText(context, host.lockerBuy(item.id), Toast.LENGTH_SHORT).show(); instant = true; goto(Screen.LOCKER) }
             }))
-            item.rubies > 0 && item.canBuyRubies -> c.addView(full(GlowButton(context, "UNLOCK", GlowButton.Kind.GOLD, Icon.GEM, item.rubies.toString() + " rubies").also { b ->
+            item.rubies > 0 && item.canBuyRubies -> c.addView(full(GlowButton(context, "UNLOCK", GlowButton.Kind.GOLD, Icon.RUBY, item.rubies.toString() + " rubies").also { b ->
                 b.setOnClickListener { Toast.makeText(context, host.lockerBuyRubies(item.id), Toast.LENGTH_SHORT).show(); instant = true; goto(Screen.LOCKER) }
             }))
-            item.rubies > 0 -> c.addView(full(GlowButton(context, "GET RUBIES", GlowButton.Kind.GOLD, Icon.GEM, "You have " + st.rubies).also { b -> b.setOnClickListener { goto(Screen.SHOP) } }))
+            item.rubies > 0 -> c.addView(full(GlowButton(context, "GET RUBIES", GlowButton.Kind.GOLD, Icon.RUBY, "You have " + st.rubies).also { b -> b.setOnClickListener { goto(Screen.SHOP) } }))
             item.canTrial && st.trialAdReady -> c.addView(full(GlowButton(context, "TRY 3 RUNS", GlowButton.Kind.GOLD, Icon.AD).also { b ->
                 b.setOnClickListener { host.lockerTrial(item.id) { msg -> post { Toast.makeText(context, msg, Toast.LENGTH_SHORT).show(); if (screen == Screen.LOCKER) goto(Screen.LOCKER) } } }
             }))
@@ -1233,7 +1301,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
                 c.addView(full(pay, 6f))
             }
             if (host.canPayContinueRubies()) {
-                val ruby = GlowButton(context, "CONTINUE", GlowButton.Kind.SECONDARY, Icon.GEM, host.continueRubyCost.toString() + " rubies  ·  you have " + host.rubies)
+                val ruby = GlowButton(context, "CONTINUE", GlowButton.Kind.SECONDARY, Icon.RUBY, host.continueRubyCost.toString() + " rubies  ·  you have " + host.rubies)
                 buttons.add(ruby)
                 ruby.setOnClickListener {
                     buttons.forEach { it.isEnabled = false }

@@ -2,13 +2,14 @@ package app.arcskip.ui
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.view.View
 
-enum class Icon { PLAY, GEAR, HELP, TROPHY, BAG, HOME, RESTART, BACK, CLOSE, DUEL, SHARE, HEART, AD, CHECK, EDIT, STAR, CALENDAR, TARGET, GEM, LOCK }
+enum class Icon { PLAY, GEAR, HELP, TROPHY, BAG, HOME, RESTART, BACK, CLOSE, DUEL, SHARE, HEART, AD, CHECK, EDIT, STAR, CALENDAR, TARGET, GEM, LOCK, RUBY, MUSIC, MUSIC_OFF, SPEAKER, SPEAKER_OFF }
 
 /**
  * Icons drawn by hand on a 24 x 24 grid with paths, so they are sharp at any size, take the tint of the screen and cost no assets.
@@ -139,6 +140,36 @@ class IconView(ctx: Context, icon: Icon, tint: Int = Ui.TEXT) : View(ctx) {
                     path.moveTo(8f, 10.5f); path.lineTo(8f, 8f); path.cubicTo(8f, 2.5f, 16f, 2.5f, 16f, 8f); path.lineTo(16f, 10.5f)
                     c.drawPath(path, p)
                     c.drawLine(12f, 14f, 12f, 17f, p)
+                }
+                Icon.RUBY -> {
+                    // a faceted red stone, solid with light facets: clearly not the outline Star Shard
+                    p.style = Paint.Style.FILL
+                    path.moveTo(12f, 2.5f); path.lineTo(20f, 8f); path.lineTo(17f, 19f); path.lineTo(12f, 21.5f); path.lineTo(7f, 19f); path.lineTo(4f, 8f); path.close()
+                    c.drawPath(path, p)
+                    p.style = Paint.Style.STROKE
+                    p.strokeWidth = 1.2f
+                    p.color = Color.argb(160, 0, 0, 0)
+                    path.reset()
+                    path.moveTo(4f, 8f); path.lineTo(20f, 8f); path.moveTo(12f, 2.5f); path.lineTo(9f, 8f); path.lineTo(12f, 21.5f); path.moveTo(12f, 2.5f); path.lineTo(15f, 8f); path.lineTo(12f, 21.5f)
+                    c.drawPath(path, p)
+                }
+                Icon.MUSIC, Icon.MUSIC_OFF -> {
+                    path.moveTo(9f, 17.5f); path.lineTo(9f, 5f); path.lineTo(19f, 3.5f); path.lineTo(19f, 15.5f)
+                    c.drawPath(path, p)
+                    p.style = Paint.Style.FILL
+                    c.drawCircle(6.6f, 17.6f, 2.6f, p)
+                    c.drawCircle(16.6f, 15.6f, 2.6f, p)
+                    if (icon == Icon.MUSIC_OFF) { p.style = Paint.Style.STROKE; p.strokeWidth = 2.4f; c.drawLine(3.5f, 3.5f, 20.5f, 20.5f, p) }
+                }
+                Icon.SPEAKER, Icon.SPEAKER_OFF -> {
+                    path.moveTo(4f, 9.5f); path.lineTo(8f, 9.5f); path.lineTo(13f, 5.5f); path.lineTo(13f, 18.5f); path.lineTo(8f, 14.5f); path.lineTo(4f, 14.5f); path.close()
+                    c.drawPath(path, p)
+                    if (icon == Icon.SPEAKER) {
+                        rect.set(11f, 7.5f, 19f, 16.5f); c.drawArc(rect, -50f, 100f, false, p)
+                        rect.set(11f, 3.5f, 23f, 20.5f); c.drawArc(rect, -50f, 100f, false, p)
+                    } else {
+                        c.drawLine(16f, 9.5f, 21f, 14.5f, p); c.drawLine(21f, 9.5f, 16f, 14.5f, p)
+                    }
                 }
                 Icon.CHECK -> {
                     path.moveTo(5f, 12.5f); path.lineTo(10f, 17.5f); path.lineTo(19f, 7f)

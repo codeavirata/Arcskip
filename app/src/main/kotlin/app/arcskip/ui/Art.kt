@@ -2,6 +2,7 @@ package app.arcskip.ui
 
 import android.animation.ValueAnimator
 import android.content.Context
+import app.arcskip.engine.render.OrbStyles
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -420,7 +421,7 @@ class SectorRow(ctx: Context, private val number: String, private val what: Stri
 }
 
 /** The big orb on the Orbs screen: a spotlight from above, a ring, and the orb in the chosen colour. */
-class OrbPreview(ctx: Context, private val color: Int) : View(ctx) {
+class OrbPreview(ctx: Context, private val color: Int, private val style: Int = 0) : View(ctx) {
     private val d = ctx.resources.displayMetrics.density
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -458,6 +459,17 @@ class OrbPreview(ctx: Context, private val color: Int) : View(ctx) {
             fill.color = Color.argb(22 + (4 - i) * 6, Color.red(color), Color.green(color), Color.blue(color))
             c.drawCircle(cx, cy, r + i * 9f * d, fill)
         }
+        if (style != 0) {
+            // the premium design, animated, at the same size and place as the plain ball so every orb is judged the same way
+            val tt = (android.os.SystemClock.uptimeMillis() % 100000L) * 0.001f
+            c.save()
+            c.translate(cx, cy)
+            c.scale(1.2f, 1.2f)
+            OrbStyles.draw(c, style, 0f, 0f, r, color, -0.35f, tt, 1f)
+            c.restore()
+            postInvalidateOnAnimation()
+            return
+        }
         fill.shader = RadialGradient(cx - r * 0.34f, cy - r * 0.4f, r * 1.5f, intArrayOf(Color.WHITE, color, Color.rgb(Color.red(color) / 4, Color.green(color) / 4, Color.blue(color) / 4)), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
         c.drawCircle(cx, cy, r, fill)
         fill.shader = null
@@ -465,7 +477,7 @@ class OrbPreview(ctx: Context, private val color: Int) : View(ctx) {
 }
 
 /** A small orb on a leaning plate: one choice in the row under the big preview. */
-class OrbThumb(ctx: Context, private val color: Int, private val selected: Boolean, private val locked: Boolean, desc: String) : View(ctx) {
+class OrbThumb(ctx: Context, private val color: Int, private val selected: Boolean, private val locked: Boolean, desc: String, private val style: Int = 0) : View(ctx) {
     private val d = ctx.resources.displayMetrics.density
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val shape = Path()
@@ -496,6 +508,12 @@ class OrbThumb(ctx: Context, private val color: Int, private val selected: Boole
         val cx = w / 2f
         val cy = h / 2f
         val r = 14f * d
+        if (style != 0) {
+            c.save(); c.translate(cx, cy)
+            OrbStyles.draw(c, style, 0f, 0f, r * 0.8f, color, -0.5f, 0.6f, if (locked) 0.45f else 1f)
+            c.restore()
+            return
+        }
         val col = if (locked) Color.argb(110, Color.red(color), Color.green(color), Color.blue(color)) else color
         fill.shader = RadialGradient(cx - r * 0.35f, cy - r * 0.4f, r * 1.5f, intArrayOf(Color.WHITE, col, Color.rgb(Color.red(col) / 4, Color.green(col) / 4, Color.blue(col) / 4)), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
         c.drawCircle(cx, cy, r, fill)

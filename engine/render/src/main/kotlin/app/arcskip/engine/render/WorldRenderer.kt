@@ -404,6 +404,8 @@ class WorldRenderer(private val sprites: Sprites) {
 
     // ---- the orb ------------------------------------------------------------------------------------------------------------------
 
+    private val orbHeading = FloatArray(2)
+
     private fun drawOrb(c: Canvas, ci: Int, s: SimSnapshot, a: Float, nowNs: Long) {
         if (s.state == Sim.DEAD) {
             trailN[ci] = 0
@@ -438,6 +440,21 @@ class WorldRenderer(private val sprites: Sprites) {
         }
 
         sprites.glow(c, if (fever) Sprites.ORANGE else Sprites.ORB_GLOW, x, y, rad * (if (fever) 6.5f else 4.4f), (if (fever) 0.85f else 0.6f) * f)
+        val style = sprites.orbStyle
+        if (style != OrbStyles.PLAIN) {
+            // a premium design: heading comes from the last trail sample, so the ship and the flames point the way it flies
+            val hx = x - (if (trailN[ci] > 1) trailX[ci][1] else x)
+            val hy = y - (if (trailN[ci] > 1) trailY[ci][1] else y)
+            if (hx * hx + hy * hy > 0.25f) orbHeading[ci] = Math.atan2(hy.toDouble(), hx.toDouble()).toFloat()
+            OrbStyles.draw(c, style, x, y, rad, sprites.orbTint, orbHeading[ci], nowS, f)
+            if (s.shield > 0) {
+                val pulse = 0.75f + 0.25f * Math.sin((nowS * 8f).toDouble()).toFloat()
+                stroke.strokeWidth = 3.4f
+                stroke.color = faded(Color.argb((230 * pulse).toInt(), 100, 255, 255), f)
+                c.drawCircle(x, y, rad * 1.9f, stroke)
+            }
+            return
+        }
         sprites.sphere(c, Sprites.BODY_ORB, x, y, rad, f)
         stroke.strokeWidth = 2f
         stroke.color = faded(Color.argb(200, 150, 235, 255), f)

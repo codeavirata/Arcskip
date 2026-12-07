@@ -22,6 +22,7 @@ object Color {
     fun rgb(r: Int, g: Int, b: Int): Int = 0
     fun argb(a: Int, r: Int, g: Int, b: Int): Int = 0
     fun alpha(c: Int): Int = c ushr 24
+    fun HSVToColor(alpha: Int, hsv: FloatArray): Int = 0
     fun red(c: Int): Int = (c shr 16) and 255
     fun green(c: Int): Int = (c shr 8) and 255
     fun blue(c: Int): Int = c and 255

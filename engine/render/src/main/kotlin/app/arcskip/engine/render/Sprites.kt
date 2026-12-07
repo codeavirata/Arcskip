@@ -37,6 +37,10 @@ class Sprites {
     private var haveTrail = 0
     private var havePal = 0
 
+    /** The premium orb design drawn instead of the chrome ball ([OrbStyles]); 0 is the normal ball. */
+    @Volatile var orbStyle = 0
+    @Volatile var orbTint = 0
+
     fun setTints(orb: Int, trail: Int, palette: Int) { wantOrb = orb; wantTrail = trail; wantPal = palette }
 
     /** Game thread, once per frame: rebuild the few paints whose tint changed. */
