@@ -31,8 +31,12 @@ open class Shader {
     enum class TileMode { CLAMP, REPEAT, MIRROR }
     fun setLocalMatrix(m: Matrix) {}
 }
-class RadialGradient(cx: Float, cy: Float, radius: Float, colors: IntArray, stops: FloatArray?, tile: Shader.TileMode) : Shader()
-class LinearGradient(x0: Float, y0: Float, x1: Float, y1: Float, colors: IntArray, stops: FloatArray?, tile: Shader.TileMode) : Shader()
+class RadialGradient(cx: Float, cy: Float, radius: Float, colors: IntArray, stops: FloatArray?, tile: Shader.TileMode) : Shader() {
+    constructor(cx: Float, cy: Float, radius: Float, centerColor: Int, edgeColor: Int, tile: Shader.TileMode) : this(cx, cy, radius, intArrayOf(centerColor, edgeColor), null, tile)
+}
+class LinearGradient(x0: Float, y0: Float, x1: Float, y1: Float, colors: IntArray, stops: FloatArray?, tile: Shader.TileMode) : Shader() {
+    constructor(x0: Float, y0: Float, x1: Float, y1: Float, color0: Int, color1: Int, tile: Shader.TileMode) : this(x0, y0, x1, y1, intArrayOf(color0, color1), null, tile)
+}
 class SweepGradient(cx: Float, cy: Float, colors: IntArray, stops: FloatArray?) : Shader()
 object PorterDuff { enum class Mode { ADD, SRC_OVER, SRC_IN, SCREEN, CLEAR, DST_IN } }
 open class Xfermode

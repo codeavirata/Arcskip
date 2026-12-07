@@ -694,14 +694,14 @@ object SimUnitTests {
             while (s.state != Sim.DEAD) s.step(false)
             h.check(s.revive(), "a fourth revive is accepted too (Rubies pay for as many as the player wants)")
             h.eq(s.reviveLogged, 4, "four logged")
-            var n = 4
-            while (n < Tuning.MAX_REVIVES) {
+            var taken = 4
+            while (taken < Tuning.MAX_REVIVES) {
                 while (s.state != Sim.DEAD) s.step(false)
                 if (!s.revive()) break
-                n++
+                taken++
             }
             while (s.state != Sim.DEAD) s.step(false)
-            h.eq(n, Tuning.MAX_REVIVES, "up to the hard ceiling")
+            h.eq(taken, Tuning.MAX_REVIVES, "up to the hard ceiling")
             h.check(!s.revive(), "past the ceiling is refused")
             h.eq(s.reviveLogged, Tuning.MAX_REVIVES, "all logged")
         }

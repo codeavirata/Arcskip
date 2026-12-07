@@ -28,6 +28,14 @@ import app.arcskip.boards.StoredSession
 import app.arcskip.boards.SubmitResult
 import app.arcskip.boards.UploadStats
 import app.arcskip.boards.UploadStatsStore
+import app.arcskip.sim.Tuning
+import app.arcskip.boards.HttpsWalletTransport
+import app.arcskip.boards.PinnedTls
+import app.arcskip.boards.Wallet
+import app.arcskip.boards.WalletOp
+import app.arcskip.boards.WalletOutcome
+import app.arcskip.boards.WalletStorage
+import app.arcskip.boards.WalletSync
 import app.arcskip.boards.android.ActivitySource
 import app.arcskip.boards.android.PlayGamesAuthCodes
 import app.arcskip.boards.android.PlayGamesPort
@@ -175,7 +183,7 @@ class Services(private val app: Application) {
     /** Game thread: should the orb's death wait for a "continue" offer? The policy decides; no ad ready means no offer. */
     fun shouldOfferRevive(score: Int, endCode: String, revives: Int): Boolean {
         val end = RunEnd.parse(endCode) ?: return false
-        if (runKindNow == RunKind.DUEL || end == RunEnd.CAP || revives >= app.arcskip.sim.Tuning.MAX_REVIVES) return false
+        if (runKindNow == RunKind.DUEL || end == RunEnd.CAP || revives >= Tuning.MAX_REVIVES) return false
         // Rubies keep a run alive whenever the player can pay, with no ad and no score threshold.
         if (Economy.canPayContinueRubies(profile)) return true
         if (!rewardedReady) return false
@@ -246,6 +254,7 @@ class Services(private val app: Application) {
     fun payContinueRubies(): Boolean {
         if (!canPayContinueRubies() || !ads.takeRevive()) return false
         update { Economy.payContinueRubies(it) }
+        walletNote(WalletOp.spend("sp:" + java.util.UUID.randomUUID().toString().replace("-", "").take(24), Economy.CONTINUE_RUBIES, "continue"))
         return true
     }
 
@@ -258,21 +267,80 @@ class Services(private val app: Application) {
         return RubyState(p.rubies, p.shards, Economy.exchangeLeft(p, dayId()), Economy.canExchange(p, dayId()), Economy.SHARDS_PER_RUBY)
     }
 
+    // ---- the server wallet --------------------------------------------------------------------------------------------
+    // The server holds the true Ruby balance (cloudflare/leaderboard/src/wallet.js). This phone keeps a mirror so screens answer at once,
+    // queues what the player did, sends it signed over a pinned connection, and replaces the mirror with the server's number.
+    // It only takes the server's side when the server says it can verify Google Play purchases itself; otherwise Rubies stay local.
+
+    private val walletStorage = object : WalletStorage {
+        override var key: String? get() = store.walletKey; set(v) { store.walletKey = v }
+        override var pendingJson: String get() = store.walletPending; set(v) { store.walletPending = v }
+    }
+    private val wallet: WalletSync? =
+        BuildConfig.LEADERBOARD_URL.trimEnd('/').takeIf { it.startsWith("https://") }?.let { url ->
+            val pins = PinnedTls.parsePins(BuildConfig.LEADERBOARD_PINS)
+            WalletSync(HttpsWalletTransport(url, if (pins.isEmpty()) null else PinnedTls.factory(pins)), walletStorage, store.playerId)
+        }
+
+    /** Sends the queue (and [extra]) and, when the server is authoritative and nothing is waiting, makes the local balance equal to its. Worker thread. */
+    private fun walletFlush(extra: List<WalletOp> = emptyList()): WalletOutcome? {
+        val w = wallet ?: return null
+        if (testMode) return null
+        val out = w.flush(extra)
+        if (out is WalletOutcome.Synced && out.play && w.pendingCount() == 0) {
+            val balance = out.balance
+            main.post { if (profile.rubies != balance) update { it.copy(rubies = balance) } }
+        }
+        return out
+    }
+
+    /** Tells the wallet what the player did; sends it in the background. */
+    private fun walletNote(op: WalletOp) {
+        val w = wallet ?: return
+        if (testMode) return
+        w.enqueue(op)
+        io.execute { walletFlush() }
+    }
+
+    /** Called when the app opens: send anything left over and take the server's balance. */
+    fun walletSyncNow() { if (wallet != null && !testMode) io.execute { walletFlush() } }
+
     /** One Ruby for 100 Star Shards, two a day at most. Returns a short message. */
     fun exchangeRubies(): String {
         val day = dayId()
         if (Economy.exchangeLeft(profile, day) <= 0) return "Two Rubies a day from shards. Come back tomorrow."
         if (profile.shards < Economy.SHARDS_PER_RUBY) return "You need " + Economy.SHARDS_PER_RUBY + " Star Shards for 1 Ruby."
         update { Economy.exchange(it, day) }
+        walletNote(WalletOp.exchange("ex:" + day + ":" + profile.exchangedToday))
         return "+1 Ruby"
     }
 
-    /** Ruby packs Play says were paid: grant (idempotent by order) and let the billing adapter consume them. */
+    /**
+     * Ruby packs Play says were paid. With a server wallet that can verify purchases, the server asks Google itself and credits; the purchase is
+     * consumed only after it did (or said it had already). Without one, the pack is credited here (idempotent by order) as before.
+     */
     fun claimRubyPacks() {
-        billing.claimRubyPacks { productId, eventId ->
-            val pack = RubyPacks.of(productId) ?: return@claimRubyPacks false
-            update { Economy.grantRubies(it, eventId, pack.rubies) }
-            true
+        billing.claimRubyPacks { productId, eventId, token, consume ->
+            val pack = RubyPacks.of(productId) ?: return@claimRubyPacks
+            val w = wallet
+            if (w == null || testMode) {
+                update { Economy.grantRubies(it, eventId, pack.rubies) }
+                consume()
+                return@claimRubyPacks
+            }
+            io.execute {
+                val opId = "play:" + Wallet.sha256Hex(token).take(40)
+                val out = walletFlush(listOf(WalletOp.claim(opId, productId, token)))
+                if (out is WalletOutcome.Synced) {
+                    val why = out.rejected[opId]
+                    when {
+                        opId in out.applied || why == "order used" -> consume()
+                        why == "wallet off" || !out.play -> { main.post { update { Economy.grantRubies(it, eventId, pack.rubies) }; consume() } }
+                        // "not paid": Google does not know this purchase as paid, so nothing is credited and nothing consumed
+                    }
+                }
+                // offline or a server error: the purchase stays unconsumed and the next claim tries again (Play refunds an unacknowledged one after 3 days)
+            }
         }
     }
 
@@ -303,7 +371,10 @@ class Services(private val app: Application) {
 
     fun lockerBuyRubies(id: String): String {
         if (!Economy.canBuyWithRubies(profile, id)) return "Not enough Rubies yet."
+        val before = profile.rubies
         update { Economy.equip(Economy.buyWithRubies(it, id), id) }
+        val cost = (before - profile.rubies).toInt()
+        if (cost > 0) walletNote(WalletOp.spend("sp:" + java.util.UUID.randomUUID().toString().replace("-", "").take(24), cost, "item"))
         return "Unlocked and equipped."
     }
 
@@ -311,12 +382,13 @@ class Services(private val app: Application) {
     fun grantRubies(events: List<Pair<String, Long>>) {
         val before = profile.rubies
         update { p -> events.fold(p) { q, e -> Economy.grantRubies(q, e.first, e.second) } }
+        for (e in events) walletNote(WalletOp.earn(e.first))
         val n = profile.rubies - before
         if (n > 0) main.post { Toast.makeText(app, "+$n Rubies", Toast.LENGTH_SHORT).show() }
     }
 
     /** The guided first run was played to its end: 5 Rubies, once (the ledger makes a second call add nothing). */
-    fun onCoachFinished() { update { Economy.grantRubies(it, "coach", Economy.RUBIES_TUTORIAL) } }
+    fun onCoachFinished() { update { Economy.grantRubies(it, "coach", Economy.RUBIES_TUTORIAL) }; walletNote(WalletOp.earn("coach")) }
 
     fun gameOverExit(retry: Boolean) {
         ads.onGameOverExit(runKindNow, if (retry) GameOverExit.RETRY else GameOverExit.MENU)
@@ -745,6 +817,7 @@ class Services(private val app: Application) {
             billing.connect { ok -> if (ok) { purchases.refresh(); claimRubyPacks() } }
         }
         io.execute { warmUpAndPump(); flushBoard() }
+        walletSyncNow()
         main.removeCallbacks(tick)
         main.postDelayed(tick, PUMP_EVERY_MS)
         main.removeCallbacks(pulse)

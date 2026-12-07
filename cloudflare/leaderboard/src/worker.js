@@ -3,12 +3,15 @@
 //   GET  /api/leaderboard?scope=day|week|all&limit=50&player=ID   top rows, plus the caller's own row and rank
 //   POST /api/score                                               a finished run: keeps the player's best per period
 //   POST /api/feedback                                            private feedback: {player, stars 1-5, comment, build}
+//   POST /api/wallet/register, /api/wallet/sync                   the Ruby balance, kept on the server (see wallet.js)
 //   GET  /api/health                                              {"ok":true}
 //
 // What it checks: the shape of every field, the simulation version, that the score is physically plausible for the number of
 // simulation ticks the run lasted, and a per-player and per-address rate limit. What it cannot check: whether the replay really
 // produces that score. That needs the Kotlin simulation (backend/validator in this repository), which cannot run inside a Worker.
 // The best replay of each player is stored in `runs` so a validator can re-check the top of the board in a batch job.
+
+import { walletHandle } from './wallet.js';
 
 const MAX_BODY = 96 * 1024;
 const MAX_SCORE = 100000;
@@ -23,7 +26,7 @@ const FEEDBACK_PER_DAY_IP = 30;
 const JSON_HEADERS = {
   'content-type': 'application/json; charset=utf-8',
   'access-control-allow-origin': '*',
-  'access-control-allow-headers': 'content-type',
+  'access-control-allow-headers': 'content-type, x-ts, x-nonce, x-sig',
   'access-control-allow-methods': 'GET, POST, OPTIONS',
 };
 
@@ -203,6 +206,7 @@ export async function handle(request, env, now = Date.now()) {
     if (url.pathname === '/api/leaderboard' && request.method === 'GET') return await leaderboard(url, request, env, now);
     if (url.pathname === '/api/score' && request.method === 'POST') return await submit(request, env, now);
     if (url.pathname === '/api/feedback' && request.method === 'POST') return await feedback(request, env, now);
+    if (url.pathname.startsWith('/api/wallet/')) return await walletHandle(request, env, now);
     return reply(404, { error: 'not found' });
   } catch (e) {
     return reply(500, { error: 'server error' });

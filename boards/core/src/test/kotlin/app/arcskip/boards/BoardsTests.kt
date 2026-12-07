@@ -443,12 +443,105 @@ object BoardsTests {
             val plain = PublicBoardClient.scoreBody("p1", "Nova", 12, 3, 4000, "s8", "Gabc", 5, "")
             h.check(Json.parseObject(plain).root["rev"] == null, "a clean run sends no continue count")
             h.eq(Json.parseObject(PublicBoardClient.scoreBody("p1", "Nova", 12, 3, 4000, "s8", "Gabc", 5, "", 2)).root["rev"], 2L, "a run that used continues says how many")
-            h.eq(Json.parseObject(PublicBoardClient.scoreBody("p1", "Nova", 12, 3, 4000, "s8", "Gabc", 5, "", 9)).root["rev"], 3L, "never more than the game allows")
+            h.eq(Json.parseObject(PublicBoardClient.scoreBody("p1", "Nova", 12, 3, 4000, "s8", "Gabc", 5, "", 9)).root["rev"], 9L, "Rubies allow many continues, so the count is sent as it is")
+            h.eq(Json.parseObject(PublicBoardClient.scoreBody("p1", "Nova", 12, 3, 4000, "s8", "Gabc", 5, "", 999)).root["rev"], 200L, "but never past the game's ceiling")
             val marked = PublicBoardClient.parse("{\"entries\":[{\"rank\":1,\"name\":\"A\",\"score\":9,\"assisted\":true},{\"rank\":2,\"name\":\"B\",\"score\":8}],\"me\":null,\"total\":2}")
             h.check(marked.rows[0].assisted && !marked.rows[1].assisted, "the assisted mark is read, and absent means clean")
+        }
+
+        h.test("wallet: the request signature is the same on both sides (vector computed by the Worker's own code)") {
+            val key = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
+            val sig = Wallet.sign(key, "POST", "/api/wallet/sync", "1800000000000", "0123456789abcdef0123456789abcdef", "{\"player\":\"p\",\"ops\":[]}")
+            h.eq(sig, "1e1c2961eb14fc8a129d370d5282bc9db4bc6c571a45c88fd8733f70373f8480", "HMAC matches the JavaScript implementation")
+            h.eq(Wallet.sha256Hex("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "SHA-256")
+            val other = Wallet.sign(key, "POST", "/api/wallet/sync", "1800000000001", "0123456789abcdef0123456789abcdef", "{\"player\":\"p\",\"ops\":[]}")
+            h.check(other != sig, "a different time stamp gives a different signature")
+        }
+
+        h.test("wallet: register once, sign every sync, queue until the server confirms, never charge twice") {
+            class Store : WalletStorage { override var key: String? = null; override var pendingJson: String = "" }
+            class Fake : WalletTransport {
+                val calls = ArrayList<Triple<String, Map<String, String>, String>>()
+                var online = true
+                var syncReply = "{\"ok\":true,\"balance\":7,\"applied\":[],\"rejected\":[],\"play\":true}"
+                var registerCode = 200
+                override fun post(path: String, headers: Map<String, String>, body: String): WalletHttp {
+                    calls.add(Triple(path, headers, body))
+                    if (!online) return WalletHttp(0, "")
+                    return if (path.endsWith("register")) WalletHttp(registerCode, "{\"ok\":true,\"key\":\"" + "ab".repeat(32) + "\"}") else WalletHttp(200, syncReply)
+                }
+            }
+            val st = Store()
+            val t = Fake()
+            var n = 0
+            val w = WalletSync(t, st, "player-0000000000000001", { 1_800_000_000_000L }, { "%032x".format(++n) })
+            w.enqueue(WalletOp.spend("sp:1", 3, "continue"))
+            w.enqueue(WalletOp.spend("sp:1", 3, "continue"))
+            w.enqueue(WalletOp.earn("coach"))
+            h.eq(w.pendingCount(), 2, "the same id is queued once")
+            t.online = false
+            h.check(w.flush() is WalletOutcome.Offline, "no connection: offline")
+            h.eq(w.pendingCount(), 2, "and nothing is lost")
+            t.online = true
+            t.syncReply = "{\"ok\":true,\"balance\":2,\"applied\":[\"sp:1\",\"coach\"],\"rejected\":[],\"play\":true}"
+            val out = w.flush()
+            h.check(out is WalletOutcome.Synced && out.balance == 2L && out.play, "the server's balance comes back")
+            h.eq(w.pendingCount(), 0, "confirmed operations leave the queue")
+            h.eq(st.key, "ab".repeat(32), "the key is kept")
+            val syncs = t.calls.filter { it.first.endsWith("sync") }
+            val first = syncs.last()
+            h.eq(first.second["x-sig"], Wallet.sign("ab".repeat(32), "POST", "/api/wallet/sync", first.second["x-ts"]!!, first.second["x-nonce"]!!, first.third), "the signature covers the exact body that was sent")
+            h.check(syncs.map { it.second["x-nonce"] }.toSet().size == syncs.size, "a fresh nonce for every request")
+            h.eq(t.calls.count { it.first.endsWith("register") }, 2, "registered once for real (the first try was lost offline); every later sync reuses the key")
+            h.check(Json.parseObject(first.third).root["ops"].toString().contains("sp:1"), "the spend travelled with its id")
+            // a refused operation is final; a switched-off wallet keeps its queue
+            w.enqueue(WalletOp.spend("sp:2", 99, "continue"))
+            t.syncReply = "{\"ok\":true,\"balance\":2,\"applied\":[],\"rejected\":[{\"id\":\"sp:2\",\"why\":\"insufficient\"}],\"play\":true}"
+            val bad = w.flush() as WalletOutcome.Synced
+            h.eq(bad.rejected["sp:2"], "insufficient", "the reason is reported")
+            h.eq(w.pendingCount(), 0, "and it is not retried forever")
+            w.enqueue(WalletOp.claim("play:1", "rubies_50", "tok-0123456789"))
+            t.syncReply = "{\"ok\":true,\"balance\":2,\"applied\":[],\"rejected\":[{\"id\":\"play:1\",\"why\":\"wallet off\"}],\"play\":false}"
+            val off = w.flush() as WalletOutcome.Synced
+            h.check(!off.play, "a server that cannot check purchases says so")
+            h.eq(w.pendingCount(), 1, "the claim stays queued while the wallet is off")
+            // a second registration is refused by the server: the app reports it instead of looping
+            val st2 = Store(); val t2 = Fake(); t2.registerCode = 409
+            h.check(WalletSync(t2, st2, "player-0000000000000002").flush() is WalletOutcome.Failed, "a taken id is a failure, not a retry")
+            t2.registerCode = 503
+            h.check(WalletSync(t2, st2, "player-0000000000000002").flush() is WalletOutcome.Offline, "a busy server is retried later")
+        }
+
+        h.test("pinning: only a chain with a pinned public key passes; no pins means the system check alone") {
+            val pem = """-----BEGIN CERTIFICATE-----
+MIIDBzCCAe+gAwIBAgIUGBy/i3dMXJbfhSckN0WR582IPC0wDQYJKoZIhvcNAQEL
+BQAwEzERMA8GA1UEAwwIcGluLnRlc3QwHhcNMjYxMjA3MDM0NjU5WhcNMzYxMjA0
+MDM0NjU5WjATMREwDwYDVQQDDAhwaW4udGVzdDCCASIwDQYJKoZIhvcNAQEBBQAD
+ggEPADCCAQoCggEBAKxJU6w/5PmeCanI9z4cjYIVDY37KnfQ+OGmy9y81OBGto5X
+kkPoStXecT4KtMmrOG3EX3U4o+ElaFBkJ1/On8iq0J+fhgUEC/E7H7gDucF544eA
+TKqzPcv6YJGWpQiiJJAFV7/aC9mqdSeIa69sT5l0Vr7CsZZQhpmiLg2A8tMrCA6y
+wTeC6YsNVjhTu55T5SxNzCLqZqMwJzInevEFyado7Hvu342N8EE6OGT0+Cj7GYdU
+KRFXd8sn0iyjoHaBXRVAVvj07XF6BboOPNA7TzHNJLcAJj+0iDWbAT2trEQkt6W3
+sHx5jIH+/ROOHmIqVkny7F7jV4taGQqjIpP5sFUCAwEAAaNTMFEwHQYDVR0OBBYE
+FJyg4/Oj+XN7T5toSg/9uK0gaFiyMB8GA1UdIwQYMBaAFJyg4/Oj+XN7T5toSg/9
+uK0gaFiyMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggEBABbxSK0N
+0Kgq5wS/73dp2KnIWH3oQbDmImugS56RDFNEbkrt0tc6DMIO7LQGgKiF9+KlFbsD
+NPOMm/RQukKDw/XtfOFFSxSyQHK8ZJ8vOk1IxTIaX/v2rvHVtZ1CrwKV2Y71Skvs
+t7gktLWA+r+Qj7uLU1GPs52UqbEAuDjcknlNcuDxTYm0qEJWleBeVTC+UaTvZ5Sk
+YfFUvw35r36x7TW9Ab4pETLxEdCK5P9xb2aSSQnVdLfcBIY63KaniIbmKoLxebUm
+uik1CIEUHlLvtzWK3ArlQ8Sofwy+RHyAxfribBtTSk4ZQzmyq37XYfnNNmoFiCrN
+gGUOCMmtHFZXTI4=
+-----END CERTIFICATE-----"""
+            val cert = java.security.cert.CertificateFactory.getInstance("X.509").generateCertificate(pem.byteInputStream()) as java.security.cert.X509Certificate
+            h.eq(PinnedTls.pinOf(cert), "sha256/Vk8Kei/aij38t2LcH5pRn8B8eMfs1fxmqWt26gCGhZo=", "same pin as openssl computes")
+            h.check(PinnedTls.chainAllowed(arrayOf(cert), setOf("sha256/Vk8Kei/aij38t2LcH5pRn8B8eMfs1fxmqWt26gCGhZo=")), "the pinned key passes")
+            h.check(!PinnedTls.chainAllowed(arrayOf(cert), setOf("sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")), "another key is refused")
+            h.check(PinnedTls.chainAllowed(arrayOf(cert), emptySet()), "an empty set pins nothing")
+            h.eq(PinnedTls.parsePins("sha256/Vk8Kei/aij38t2LcH5pRn8B8eMfs1fxmqWt26gCGhZo=, junk ;sha256/short").size, 1, "only well-formed pins are read")
         }
 
     }
 
     fun run(): Int = h.run()
+
 }

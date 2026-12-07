@@ -47,3 +47,30 @@ CREATE TABLE IF NOT EXISTS feedback (
   ts      INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS feedback_ts ON feedback (ts DESC);
+
+-- Ruby wallet (see src/wallet.js). The balance is the server's; the key signs the player's requests; the ledger makes every operation
+-- apply once; a Play order can pay only once.
+CREATE TABLE IF NOT EXISTS wallet (
+  player  TEXT PRIMARY KEY,
+  key     TEXT    NOT NULL,
+  rubies  INTEGER NOT NULL DEFAULT 0 CHECK (rubies >= 0),
+  created INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS ledger (
+  player   TEXT    NOT NULL,
+  ref      TEXT    NOT NULL,
+  kind     TEXT    NOT NULL,
+  delta    INTEGER NOT NULL,
+  day      INTEGER NOT NULL,
+  order_id TEXT,
+  ts       INTEGER NOT NULL,
+  PRIMARY KEY (player, ref)
+) WITHOUT ROWID;
+CREATE UNIQUE INDEX IF NOT EXISTS ledger_order ON ledger (order_id) WHERE order_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS ledger_day ON ledger (player, kind, day);
+CREATE TABLE IF NOT EXISTS nonces (
+  player TEXT    NOT NULL,
+  nonce  TEXT    NOT NULL,
+  ts     INTEGER NOT NULL,
+  PRIMARY KEY (player, nonce)
+) WITHOUT ROWID;

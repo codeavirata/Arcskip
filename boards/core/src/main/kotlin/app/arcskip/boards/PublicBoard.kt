@@ -157,7 +157,7 @@ class PublicBoardClient(
             sb.append(",\"sim\":").append(Json.quote(sim))
             sb.append(",\"seed\":").append(Json.quote(seedId))
             sb.append(",\"build\":").append(build)
-            if (revives > 0) sb.append(",\"rev\":").append(revives.coerceAtMost(3))
+            if (revives > 0) sb.append(",\"rev\":").append(revives.coerceAtMost(200))
             if (replayJson.isNotEmpty()) sb.append(",\"replay\":").append(Json.quote(replayJson))
             sb.append('}')
             return sb.toString()

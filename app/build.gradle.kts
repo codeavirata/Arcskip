@@ -17,6 +17,8 @@ android {
         versionName = prop("arcskip.versionName").ifEmpty { "0.4.0" }
         buildConfigField("String", "BASE_URL", "\"${prop("arcskip.baseUrl")}\"")
         buildConfigField("String", "LEADERBOARD_URL", "\"${prop("arcskip.leaderboardUrl")}\"")
+        // SHA-256 public-key pins of the leaderboard/wallet server's certificate chain ("sha256/BASE64", comma separated). Empty = system trust only.
+        buildConfigField("String", "LEADERBOARD_PINS", "\"${prop("arcskip.leaderboardPins")}\"")
         buildConfigField("String", "MAX_SDK_KEY", "\"${prop("arcskip.maxSdkKey")}\"")
         buildConfigField("String", "MAX_REWARDED_UNIT", "\"${prop("arcskip.maxRewardedUnit")}\"")
         buildConfigField("String", "MAX_INTERSTITIAL_UNIT", "\"${prop("arcskip.maxInterstitialUnit")}\"")

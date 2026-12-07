@@ -85,6 +85,14 @@ class UiStore(ctx: Context) {
             return fresh
         }
 
+    /** The key that signs this device's wallet requests, and the wallet operations the server has not confirmed yet. */
+    var walletKey: String?
+        get() = p.getString("wallet_key", null)
+        set(v) { p.edit().putString("wallet_key", v).apply() }
+    var walletPending: String
+        get() = p.getString("wallet_pending", "") ?: ""
+        set(v) { p.edit().putString("wallet_pending", v).apply() }
+
     /** The name shown beside the score on the leaderboard. Starts as "Pilot-1A2B" and can be changed on the Ranks screen. */
     var playerName: String
         get() = p.getString("player_name", null) ?: ("Pilot-" + playerId.take(4).uppercase())

@@ -1,0 +1,140 @@
+// Run with:  node --test test/
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { handle } from '../src/worker.js';
+import { sign, rewardAmount, playVerify } from '../src/wallet.js';
+import { fakeD1 } from './fake-d1.mjs';
+
+const T = Date.UTC(2026, 11, 3, 10, 0, 0);
+const P = 'player-000000000001';
+const mkEnv = (extra = {}) => ({ DB: fakeD1(), SIM_VERSIONS: 's10', ...extra });
+const nonceOf = (n) => n.toString(16).padStart(32, '0');
+let counter = 1;
+
+async function register(e, player = P, ip = '1.1.1.1') {
+  const r = await handle(new Request('https://x/api/wallet/register', { method: 'POST', body: JSON.stringify({ player }), headers: { 'cf-connecting-ip': ip } }), e, T);
+  return { status: r.status, body: await r.json() };
+}
+
+async function sync(e, key, ops, { now = T, ts = String(now), nonce = nonceOf(counter++), player = P, tamper = null, badSig = false } = {}) {
+  const body = JSON.stringify({ player, ops });
+  let sig = await sign(key, 'POST', '/api/wallet/sync', ts, nonce, body);
+  if (badSig) sig = sig.replace(/^./, sig[0] === '0' ? '1' : '0');
+  const sent = tamper ? tamper(body) : body;
+  const r = await handle(new Request('https://x/api/wallet/sync', { method: 'POST', body: sent, headers: { 'x-ts': ts, 'x-nonce': nonce, 'x-sig': sig } }), e, now);
+  return { status: r.status, body: await r.json(), nonce };
+}
+
+test('register: a key once per player', async () => {
+  const e = mkEnv();
+  const a = await register(e);
+  assert.equal(a.status, 200);
+  assert.match(a.body.key, /^[0-9a-f]{64}$/);
+  const b = await register(e);
+  assert.equal(b.status, 409, 'a second registration cannot take the key');
+  assert.equal((await register(e, 'short')).status, 400);
+});
+
+test('requests must be signed, fresh and used once', async () => {
+  const e = mkEnv();
+  const { body: { key } } = await register(e);
+  assert.equal((await sync(e, key, [])).status, 200);
+  assert.equal((await sync(e, key, [], { badSig: true })).body.error, 'bad signature');
+  assert.equal((await sync(e, 'f'.repeat(64), [])).body.error, 'bad signature', 'the wrong key');
+  assert.equal((await sync(e, key, [], { ts: String(T - 6 * 60_000) })).body.error, 'stale', 'too old');
+  assert.equal((await sync(e, key, [], { ts: String(T + 6 * 60_000) })).body.error, 'stale', 'from the future');
+  // changing the body on the way (what a proxy does) breaks the signature
+  const t = await sync(e, key, [{ id: 'spend:1', k: 'spend', amt: 1, why: 'x' }], { tamper: (b) => b.replace('"amt":1', '"amt":0') });
+  assert.equal(t.body.error, 'bad signature');
+  // an exact copy of a request that already went through is refused
+  const first = await sync(e, key, [], { nonce: nonceOf(9999) });
+  assert.equal(first.status, 200);
+  const again = await sync(e, key, [], { nonce: nonceOf(9999) });
+  assert.equal(again.body.error, 'replay');
+  assert.equal((await sync(e, key, [], { player: 'player-000000000002' })).status, 404, 'unknown player');
+});
+
+test('free rewards are named, fixed in value and paid once', async () => {
+  const e = mkEnv();
+  const { body: { key } } = await register(e);
+  const r = await sync(e, key, [
+    { id: 'coach', k: 'earn', key: 'coach' },
+    { id: 'gold:w0', k: 'earn', key: 'gold:w0' },
+    { id: 'world:w0', k: 'earn', key: 'world:w0', amt: 9999 }, // an amount sent by the app is ignored
+    { id: 'made-up', k: 'earn', key: 'jackpot' },
+  ]);
+  assert.equal(r.body.balance, 5 + 5 + 10);
+  assert.deepEqual(r.body.rejected, [{ id: 'made-up', why: 'unknown reward' }]);
+  const again = await sync(e, key, [{ id: 'coach', k: 'earn', key: 'coach' }]);
+  assert.equal(again.body.balance, 20, 'the same reward pays once, however often it is sent');
+  assert.deepEqual(again.body.applied, ['coach']);
+  assert.equal(rewardAmount('streak:d70', T - 3 * 86_400_000, T), null, 'a 70 day streak on a wallet three days old is refused');
+  assert.equal(rewardAmount('streak:d7', T - 7 * 86_400_000, T), 3);
+  assert.equal(rewardAmount('streak:d8', T - 70 * 86_400_000, T), null, 'only whole weeks');
+});
+
+test('exchange: two Rubies a day', async () => {
+  const e = mkEnv();
+  const { body: { key } } = await register(e);
+  const r = await sync(e, key, [1, 2, 3].map((i) => ({ id: 'ex:' + i, k: 'exchange' })));
+  assert.equal(r.body.balance, 2);
+  assert.deepEqual(r.body.rejected, [{ id: 'ex:3', why: 'daily limit' }]);
+  const next = await sync(e, key, [{ id: 'ex:4', k: 'exchange' }], { now: T + 86_400_000 });
+  assert.equal(next.body.balance, 3, 'the next day allows more');
+});
+
+test('spend: never below zero, applied once, even for a retry', async () => {
+  const e = mkEnv();
+  const { body: { key } } = await register(e);
+  await sync(e, key, [{ id: 'coach', k: 'earn', key: 'coach' }]);
+  const a = await sync(e, key, [{ id: 'cont:1', k: 'spend', amt: 3, why: 'continue' }]);
+  assert.equal(a.body.balance, 2);
+  const retry = await sync(e, key, [{ id: 'cont:1', k: 'spend', amt: 3, why: 'continue' }]);
+  assert.equal(retry.body.balance, 2, 'a retry after a dropped answer does not charge twice');
+  const over = await sync(e, key, [{ id: 'cont:2', k: 'spend', amt: 3, why: 'continue' }]);
+  assert.deepEqual(over.body.rejected, [{ id: 'cont:2', why: 'insufficient' }]);
+  assert.equal(over.body.balance, 2);
+  assert.deepEqual((await sync(e, key, [{ id: 's:0', k: 'spend', amt: 0 }, { id: 's:-1', k: 'spend', amt: -5 }, { id: 's:big', k: 'spend', amt: 5000 }])).body.rejected.map((x) => x.why), ['bad amount', 'bad amount', 'bad amount']);
+});
+
+test('purchases: the server asks Google, the app only names the product and token', async () => {
+  const paid = new Map([['tok-aaaaaaaaaaaa', { ok: true, orderId: 'GPA.1' }], ['tok-bbbbbbbbbbbb', { ok: true, orderId: 'GPA.1' }]]);
+  const e = mkEnv({ __verify: async (product, token) => paid.get(token) || { ok: false } });
+  const { body: { key } } = await register(e);
+  const good = await sync(e, key, [{ id: 'play:1', k: 'claim', product: 'rubies_110', token: 'tok-aaaaaaaaaaaa' }]);
+  assert.equal(good.body.balance, 110, 'the amount comes from the server table');
+  const forged = await sync(e, key, [{ id: 'play:2', k: 'claim', product: 'rubies_650', token: 'tok-forgedforged' }]);
+  assert.deepEqual(forged.body.rejected, [{ id: 'play:2', why: 'not paid' }]);
+  assert.equal(forged.body.balance, 110);
+  const sameOrder = await sync(e, key, [{ id: 'play:3', k: 'claim', product: 'rubies_110', token: 'tok-bbbbbbbbbbbb' }]);
+  assert.deepEqual(sameOrder.body.rejected, [{ id: 'play:3', why: 'order used' }], 'an order pays once');
+  const wrong = await sync(e, key, [{ id: 'play:4', k: 'claim', product: 'gems_9999', token: 'tok-aaaaaaaaaaaa' }]);
+  assert.equal(wrong.body.rejected[0].why, 'bad purchase');
+});
+
+test('purchases with no Google service account configured are refused, never granted', async () => {
+  const e = mkEnv();
+  const { body: { key } } = await register(e);
+  const r = await sync(e, key, [{ id: 'play:1', k: 'claim', product: 'rubies_50', token: 'tok-aaaaaaaaaaaa' }]);
+  assert.deepEqual(r.body.rejected, [{ id: 'play:1', why: 'wallet off' }]);
+  assert.equal(r.body.balance, 0);
+  assert.deepEqual(await playVerify({}, 'rubies_50', 'x'), { ok: false, off: true });
+});
+
+test('Google answers are read strictly: only a purchased state counts', async () => {
+  const env = { PLAY_SA_EMAIL: 'a@b.iam.gserviceaccount.com', PLAY_PACKAGE: 'app.arcskip', PLAY_SA_KEY: 'unused' };
+  // the service-account step needs a real key; the order check is what matters here
+  const { generateKeyPairSync } = await import('node:crypto');
+  const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  env.PLAY_SA_KEY = privateKey.export({ type: 'pkcs8', format: 'pem' });
+  const calls = [];
+  const mk = (purchase) => async (url, init) => {
+    calls.push(String(url));
+    if (String(url).startsWith('https://oauth2.googleapis.com/token')) return new Response(JSON.stringify({ access_token: 'at' }), { status: 200 });
+    return new Response(JSON.stringify(purchase), { status: 200 });
+  };
+  assert.deepEqual(await playVerify(env, 'rubies_50', 'tok', mk({ purchaseState: 0, orderId: 'GPA.9' })), { ok: true, orderId: 'GPA.9' });
+  assert.equal((await playVerify(env, 'rubies_50', 'tok', mk({ purchaseState: 1, orderId: 'GPA.9' }))).ok, false, 'cancelled or refunded');
+  assert.equal((await playVerify(env, 'rubies_50', 'tok', mk({ purchaseState: 2 }))).ok, false, 'pending');
+  assert.ok(calls.some((u) => u.includes('/applications/app.arcskip/purchases/products/rubies_50/tokens/tok')));
+});

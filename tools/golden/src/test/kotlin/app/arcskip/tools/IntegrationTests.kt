@@ -127,7 +127,7 @@ object IntegrationTests {
             val back = r.taps.copyOf(); back[2] = back[1] - 5
             h.eq(status(copy(r, taps = back)), shape, "negative gap")
             h.eq(status(copy(r, taps = intArrayOf(r.endTick))), shape, "tap at or after the end")
-            h.eq(status(copy(r, rev = intArrayOf(10, 20, 30, 40))), shape, "four revives")
+            h.eq(status(copy(r, rev = IntArray(Tuning.MAX_REVIVES + 1) { 10 + 10 * it })), shape, "more revives than the game allows")
             h.eq(status(copy(r, rev = intArrayOf(r.endTick + 5))), shape, "revive after the end")
             h.eq(ReplayVerifier.verify(r, SeedResolver { null }, start).status, shape, "unknown seed id")
             h.eq(status(copy(r, taps = IntArray(Sim.MAX_TAPS + 1) { it + 1 })), shape, "more taps than the cap")
@@ -142,13 +142,14 @@ object IntegrationTests {
             h.check(!ReplayVerifier.verify(copy(r, rev = intArrayOf(r.rev[0] + 1)), res, start).ok, "revive moved")
         }
 
-        h.test("replay: a run with three continues verifies, and a fourth is refused") {
+        h.test("replay: a run with three continues verifies, an invented extra one does not, and the ceiling is enforced") {
             val (r, seed, start) = vector("daily-three-revives")
             h.check(r.rev.size == 3, "vector has three revives")
             val res = SeedResolver { seed }
             h.check(ReplayVerifier.verify(r, res, start).ok, "as recorded")
             h.check(!ReplayVerifier.verify(copy(r, rev = r.rev.copyOf(2)), res, start).ok, "one continue removed")
-            h.eq(ReplayVerifier.verify(copy(r, rev = r.rev + intArrayOf(r.endTick)), res, start).status, ReplayVerifier.Status.REJECTED_SHAPE, "a fourth continue")
+            h.check(!ReplayVerifier.verify(copy(r, rev = r.rev + intArrayOf(r.endTick)), res, start).ok, "a continue that never happened does not reproduce")
+            h.eq(ReplayVerifier.verify(copy(r, rev = IntArray(Tuning.MAX_REVIVES + 1) { r.rev.getOrElse(it) { r.endTick } }), res, start).status, ReplayVerifier.Status.REJECTED_SHAPE, "past the ceiling")
         }
 
         h.test("codec: parser rejects garbage, duplicates, wrong types and oversize input") {
@@ -220,7 +221,7 @@ object IntegrationTests {
                 val seed = 424242L + fps
                 sim.reset(seed, Sim.MODE_DAILY)
                 runner.restart()
-                val bot = Autopilot(preferSkip = true)
+                val bot = Autopilot()
                 val frameNs = 1_000_000_000L / fps
                 var t = 7_000_000L
                 var frames = 0

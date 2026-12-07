@@ -136,6 +136,7 @@ jobs:
           P_INTEGRITY_CLOUD_PROJECT: ${{ secrets.ARCSKIP_INTEGRITY_CLOUD_PROJECT || vars.ARCSKIP_INTEGRITY_CLOUD_PROJECT }}
           P_ADMOB_APP_ID: ${{ secrets.ARCSKIP_ADMOB_APP_ID || vars.ARCSKIP_ADMOB_APP_ID }}
           P_LEADERBOARD_URL: ${{ secrets.ARCSKIP_LEADERBOARD_URL || vars.ARCSKIP_LEADERBOARD_URL }}
+          P_LEADERBOARD_PINS: ${{ secrets.ARCSKIP_LEADERBOARD_PINS || vars.ARCSKIP_LEADERBOARD_PINS }}
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -161,6 +162,7 @@ jobs:
           prop arcskip.integrityCloudProject "$P_INTEGRITY_CLOUD_PROJECT"
           prop arcskip.admobAppId "$P_ADMOB_APP_ID"
           prop arcskip.leaderboardUrl "$P_LEADERBOARD_URL"
+          prop arcskip.leaderboardPins "$P_LEADERBOARD_PINS"
           # Google Play rejects a version code it has seen. The run number only grows; raise the 100 if you ever uploaded a higher code by hand.
           prop arcskip.versionCode "$((100 + GITHUB_RUN_NUMBER))"
           if [ "$REF_TYPE" = "tag" ]; then prop arcskip.versionName "${REF_NAME#v}"; fi

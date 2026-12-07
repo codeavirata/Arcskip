@@ -181,7 +181,7 @@ object ServerTests {
 
         h.test("rivals: three ghosts from the board above the player, with where they crashed") {
             withEnv { env ->
-                val bots = listOf(Autopilot(), Autopilot(preferSkip = true), Autopilot(waitForSweet = true), Autopilot(tolerancePct = 30))
+                val bots = listOf(Autopilot(), Autopilot(preferSkip = true), Autopilot(preferSkip = true, tolerancePct = 45), Autopilot(tolerancePct = 30))
                 // distinct players, distinct replays: the best score wins the top rank
                 val results = ArrayList<Pair<String, Int>>()
                 for ((i, b) in bots.withIndex()) { val r = env.replay(env.today, b); env.upload("p$i", "riv-000$i", r); results.add("p$i" to r.endScore) }
@@ -379,7 +379,7 @@ object ServerTests {
                 // Play Games unreachable, receipt (1 hour) runs out, the worker asks for a fresh one
                 val p2 = Phone(env, "eli")
                 p2.pgs.up = false
-                p2.enqueue("exp-0001", env.replay(seed, Autopilot(waitForSweet = true)), env.now * 1000)
+                p2.enqueue("exp-0001", env.replay(seed, Autopilot(preferSkip = true, tolerancePct = 45)), env.now * 1000)
                 p2.worker.pump(env.now * 1000)
                 h.eq(p2.pgs.entries.size, 0, "play games was down")
                 val old = p2.store.get("exp-0001")!!

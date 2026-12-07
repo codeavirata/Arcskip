@@ -1,27 +1,9 @@
 // Run with:  node --test test/        (Node 22.5 or newer: it uses the built-in node:sqlite as a stand-in for D1)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
 import { handle, dayId, weekId, cleanName, checkSubmission, checkFeedback } from '../src/worker.js';
 
-/** Just enough of the D1 API for the Worker: prepare().bind().run()/all()/first(), and batch(). */
-function fakeD1() {
-  const db = new DatabaseSync(':memory:');
-  db.exec(readFileSync(new URL('../schema.sql', import.meta.url), 'utf8'));
-  const stmt = (sql, args = []) => ({
-    bind: (...a) => stmt(sql, a),
-    run: async () => { db.prepare(sql).run(...args); return { success: true }; },
-    all: async () => ({ results: db.prepare(sql).all(...args) }),
-    first: async () => db.prepare(sql).get(...args) ?? null,
-    _run: () => db.prepare(sql).run(...args),
-  });
-  return {
-    prepare: (sql) => stmt(sql),
-    batch: async (list) => { db.exec('BEGIN'); try { for (const s of list) s._run(); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; } return []; },
-    raw: db,
-  };
-}
+import { fakeD1 } from './fake-d1.mjs';
 
 const T = Date.UTC(2026, 11, 3, 10, 0, 0); // Thursday 3 Dec 2026
 const env = () => ({ DB: fakeD1(), SIM_VERSIONS: 's10', BLOCKED_WORDS: 'badword' });

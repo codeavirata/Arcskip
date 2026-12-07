@@ -98,20 +98,24 @@ class PlayBilling(
     }
 
     /**
-     * Ruby packs bought and not yet consumed: [grant] is called for each (product id, event id) and must apply the Rubies idempotently
-     * and return true once they are safely stored; only then is the purchase consumed, so a crash in between grants again, never loses. 
+     * Ruby packs bought and not yet consumed: [grant] is called for each (product id, event id, token) and must apply the Rubies idempotently
+     * and call the given consume function once they are safely stored; only then is the purchase consumed, so a crash in between grants again, never loses. 
      */
-    fun claimRubyPacks(grant: (productId: String, eventId: String) -> Boolean) {
+    fun claimRubyPacks(grant: (productId: String, eventId: String, purchaseToken: String, consume: () -> Unit) -> Unit) {
         if (!client.isReady) return
         client.queryPurchasesAsync(QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.INAPP).build()) { result, purchases ->
             if (result.responseCode != BillingClient.BillingResponseCode.OK) return@queryPurchasesAsync
             for (p in purchases) {
                 if (p.purchaseState != Purchase.PurchaseState.PURCHASED) continue
                 val pack = p.products.firstNotNullOfOrNull { RubyPacks.of(it) } ?: continue
-                if (!grant(pack.productId, RubyPacks.eventId(p.orderId, p.purchaseToken))) continue
-                client.consumeAsync(ConsumeParams.newBuilder().setPurchaseToken(p.purchaseToken).build()) { r, _ ->
-                    if (r.responseCode != BillingClient.BillingResponseCode.OK) Log.w(TAG, "consume failed ${r.responseCode}; the next claim retries (no double grant)")
+                // The caller credits (locally, or through the server wallet, which asks Google itself) and calls consume once that is safe.
+                val consume = {
+                    client.consumeAsync(ConsumeParams.newBuilder().setPurchaseToken(p.purchaseToken).build()) { r, _ ->
+                        if (r.responseCode != BillingClient.BillingResponseCode.OK) Log.w(TAG, "consume failed ${r.responseCode}; the next claim retries (no double grant)")
+                    }
+                    Unit
                 }
+                grant(pack.productId, RubyPacks.eventId(p.orderId, p.purchaseToken), p.purchaseToken, consume)
             }
         }
     }
