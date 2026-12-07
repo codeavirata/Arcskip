@@ -17,6 +17,7 @@
 // would not offer. It still cannot create Rubies, because the server never adds any it did not verify or define itself.
 
 export const PACKS = { rubies_50: 50, rubies_110: 110, rubies_240: 240, rubies_650: 650 };
+export const FOUNDERS_PRODUCT = 'founders_pack';
 export const SKEW_MS = 5 * 60 * 1000;
 export const MAX_SPEND = 1000;
 export const MAX_OPS = 20;
@@ -88,7 +89,7 @@ export async function playVerify(env, product, token, fetchFn = fetch) {
   if (!r.ok) return { ok: false };
   const p = await r.json();
   // purchaseState 0 = purchased (1 cancelled, 2 pending); a refunded order shows as cancelled
-  if (p.purchaseState !== 0 || typeof p.orderId !== 'string') return { ok: false };
+  if (p.purchaseState !== 0 || typeof p.orderId !== 'string') return { ok: false, revoked: p.purchaseState === 1 };
   return { ok: true, orderId: p.orderId };
 }
 
@@ -201,6 +202,21 @@ async function sync(request, env, now) {
           if (dup) why = 'order used'; else { delta = amt; op.__order = v.orderId; }
         }
       }
+    } else if (op.k === 'founder') {
+      // The Founder's Pack: the server asks Google, and only a paid order makes the player a Founder. It moves to the newest pilot id that
+      // presents it (a reinstall), and a refunded order is revoked by the daily check in worker.js.
+      if (op.product !== FOUNDERS_PRODUCT || typeof op.token !== 'string' || op.token.length < 10 || op.token.length > 512) why = 'bad purchase';
+      else {
+        const verifier = env.__verify || ((p, t) => playVerify(env, p, t));
+        const v = await verifier(op.product, op.token);
+        if (v.off) { rejected.push({ id: op.id, why: 'wallet off' }); continue; }
+        if (!v.ok) why = 'not paid';
+        else {
+          await db.prepare('DELETE FROM founders WHERE player = ? AND order_id <> ?').bind(b.player, v.orderId).run();
+          await db.prepare('INSERT INTO founders (order_id, player, token, since, checked) VALUES (?, ?, ?, ?, ?) ON CONFLICT(order_id) DO UPDATE SET player = excluded.player, token = excluded.token, checked = excluded.checked')
+            .bind(v.orderId, b.player, op.token, now, now).run();
+        }
+      }
     } else why = 'unknown op';
     if (why) { rejected.push({ id: op.id, why }); continue; }
     // The ledger row goes in first (its key makes a second try of the same operation a no-op), then a guarded update that cannot take the
@@ -218,7 +234,8 @@ async function sync(request, env, now) {
   }
   const now2 = await db.prepare('SELECT rubies FROM wallet WHERE player = ?').bind(b.player).first();
   const play = !!(env.__verify || (env.PLAY_SA_EMAIL && env.PLAY_SA_KEY && env.PLAY_PACKAGE));
-  return reply(200, { ok: true, balance: now2 ? now2.rubies : balance, applied, rejected, play });
+  const isFounder = !!(await db.prepare('SELECT 1 AS x FROM founders WHERE player = ?').bind(b.player).first());
+  return reply(200, { ok: true, balance: now2 ? now2.rubies : balance, applied, rejected, play, founder: isFounder });
 }
 
 export async function walletHandle(request, env, now) {

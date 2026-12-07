@@ -22,6 +22,9 @@ import app.arcskip.boards.OutboxWorker
 import app.arcskip.boards.PgsBoards
 import app.arcskip.boards.PublicBoardClient
 import app.arcskip.boards.RunRecorder
+import app.arcskip.boards.SavedScore
+import app.arcskip.boards.ScoreOutbox
+import app.arcskip.boards.ScoreState
 import app.arcskip.boards.SessionManager
 import app.arcskip.boards.SessionStore
 import app.arcskip.boards.StoredSession
@@ -45,6 +48,7 @@ import app.arcskip.boards.WalletSync
 import app.arcskip.boards.android.ActivitySource
 import app.arcskip.boards.android.PlayGamesAuthCodes
 import app.arcskip.boards.android.PlayGamesPort
+import app.arcskip.boards.android.ScoreDb
 import app.arcskip.engine.render.FinishedRun
 import app.arcskip.integrity.IntegrityClient
 import app.arcskip.integrity.IntegrityTokens
@@ -62,6 +66,7 @@ import app.arcskip.monetization.EntitlementStore
 import app.arcskip.monetization.NullAdProvider
 import app.arcskip.monetization.RubyPacks
 import app.arcskip.monetization.Products
+import app.arcskip.monetization.PurchaseState
 import app.arcskip.monetization.PurchaseCoordinator
 import app.arcskip.monetization.RewardedEvents
 import app.arcskip.monetization.InterstitialEvents
@@ -82,6 +87,7 @@ import app.arcskip.ui.BoardPage
 import app.arcskip.ui.BoardRow
 import app.arcskip.ui.BoardScope
 import app.arcskip.ui.RubyPack
+import app.arcskip.ui.SavedRow
 import app.arcskip.ui.RubyState
 import app.arcskip.ui.ShopState
 import app.arcskip.ui.UiStore
@@ -185,6 +191,9 @@ class Services(private val app: Application) {
     @Volatile private var rewardedReady = false
     @Volatile var bannerShown = false
         private set
+
+    /** How much room the menu screens leave at the bottom while a banner is up: the banner's own height (an adaptive banner is taller on a tablet) and a little air. */
+    val bannerSpaceDp: Float get() = ((adProvider as? MaxAdProvider)?.bannerHeightDp() ?: 50) + 14f
 
     /** Game thread: should the orb's death wait for a "continue" offer? The policy decides; no ad ready means no offer. */
     fun shouldOfferRevive(score: Int, endCode: String, revives: Int): Boolean {
@@ -327,10 +336,31 @@ class Services(private val app: Application) {
     }
 
     /**
+     * A Founder's Pack that Play says is paid: tells the server, which asks Google itself and then shows the gold glow on this pilot's leaderboard
+     * line to everyone (a refund takes it away again; the server checks once a day). Nothing is consumed or credited, so repeating it is harmless;
+     * after the server confirmed, it is not asked again for the same purchase, and after a failure it waits six hours.
+     */
+    private fun claimFounder() {
+        if (wallet == null || testMode) return
+        billing.queryOwned { q ->
+            val p = q.purchases.firstOrNull { it.productId == Products.FOUNDERS_PACK && it.state == PurchaseState.PURCHASED } ?: return@queryOwned
+            val opId = "fd:" + Wallet.sha256Hex(p.purchaseToken).take(24)
+            val now = System.currentTimeMillis()
+            if (prefs.getString("founder_claimed", null) == opId || now - prefs.getLong("founder_claim_try", 0L) < 6L * 3_600_000) return@queryOwned
+            prefs.edit().putLong("founder_claim_try", now).apply()
+            io.execute {
+                val out = walletFlush(listOf(WalletOp.founder(opId, Products.FOUNDERS_PACK, p.purchaseToken)))
+                if (out is WalletOutcome.Synced && (opId in out.applied || out.founder)) prefs.edit().putString("founder_claimed", opId).apply()
+            }
+        }
+    }
+
+    /**
      * Ruby packs Play says were paid. With a server wallet that can verify purchases, the server asks Google itself and credits; the purchase is
      * consumed only after it did (or said it had already). Without one, the pack is credited here (idempotent by order) as before.
      */
     fun claimRubyPacks() {
+        claimFounder()
         billing.claimRubyPacks { productId, eventId, token, consume ->
             val pack = RubyPacks.of(productId) ?: return@claimRubyPacks
             val w = wallet
@@ -454,7 +484,7 @@ class Services(private val app: Application) {
     private val boardClient: PublicBoardClient? =
         BuildConfig.LEADERBOARD_URL.trimEnd('/').takeIf { it.startsWith("https://") }?.let { PublicBoardClient(it) }
 
-    /** Loads a board on a worker thread and answers on the main thread. */
+    /** Loads a board on a worker thread and answers on the main thread. With no connection the page carries the pilot's own saved runs instead. */
     fun loadBoard(scope: BoardScope, assisted: Boolean, done: (BoardPage) -> Unit) {
         val client = boardClient
         if (client == null) {
@@ -465,21 +495,35 @@ class Services(private val app: Application) {
             flushBoard()
             val me = store.playerId
             val page = when (val r = client.top(scope.wire, me, 50, assisted)) {
-                is BoardFetch.Failed -> BoardPage(emptyList(), null, 0, error = r.reason)
+                is BoardFetch.Failed -> offlinePage(r.reason)
                 is BoardFetch.Ok -> {
                     val b = r.board
                     val m = b.me
                     if (scope == BoardScope.ALL && !assisted) { cachedRank = m?.rank ?: 0; main.post { refreshHud() } }
                     BoardPage(
-                        b.rows.map { BoardRow(it.rank, it.name, it.score, m != null && it.rank == m.rank && it.name == m.name, it.assisted) },
-                        m?.let { BoardRow(it.rank, it.name, it.score, true, it.assisted) },
+                        b.rows.map { BoardRow(it.rank, it.name, it.score, m != null && it.rank == m.rank && it.name == m.name, it.assisted, it.founder) },
+                        m?.let { BoardRow(it.rank, it.name, it.score, true, it.assisted, it.founder) },
                         b.total,
+                        waiting = waitingScores(),
                     )
                 }
             }
             main.post { done(page) }
         }
     }
+
+    /** IO thread: the board could not be loaded, so show what the phone itself knows: the pilot's best runs, and which of them are still to be sent. */
+    private fun offlinePage(reason: String): BoardPage {
+        val saved = try {
+            scoreOutbox.best(10).map { SavedRow(it.score, it.createdUtc, it.state == ScoreState.PENDING) }
+        } catch (e: Exception) {
+            Log.w(TAG, "could not read the saved scores", e)
+            emptyList()
+        }
+        return BoardPage(emptyList(), null, 0, error = reason, saved = saved, waiting = waitingScores())
+    }
+
+    private fun waitingScores(): Int = try { scoreOutbox.waiting() } catch (e: Exception) { 0 }
 
     /** Test builds with no server address: a believable full list so the screen can be reviewed. Marked as sample on screen. */
     private fun sampleBoard(): BoardPage {
@@ -492,34 +536,57 @@ class Services(private val app: Application) {
         var placed = mine <= 0
         for (i in names.indices) {
             if (!placed && mine >= scores[i]) { meRow = BoardRow(rank, store.playerName, mine, true); rows.add(meRow); rank++; placed = true }
-            rows.add(BoardRow(rank, names[i], scores[i], false)); rank++
+            rows.add(BoardRow(rank, names[i], scores[i], false, founder = i == 0 || i == 3 || i == 6)); rank++
         }
         if (!placed) { meRow = BoardRow(rank, store.playerName, mine, true); rows.add(meRow) }
         return BoardPage(rows, meRow, rows.size, sample = true, notConnected = true)
     }
 
-    /** Queues the run's score for the public board when it is the player's best so far (game thread; the work happens on the IO thread). */
-    private fun queueBoardScore(run: FinishedRun) {
-        if (boardClient == null || run.mode != "FREE" || run.score <= 0) return
-        val sent = prefs.getInt("board_sent_best", 0)
-        val pending = prefs.getInt("board_pending_score", 0)
-        if (run.score <= sent || run.score <= pending) return
-        val replay = if (run.replayJson.length <= 40_000) run.replayJson else ""
-        val body = PublicBoardClient.scoreBody(store.playerId, store.playerName, run.score, run.streak, run.ticks, run.sim.ifEmpty { "s11" }, run.seedId, BuildConfig.VERSION_CODE, replay, run.revives)
-        prefs.edit().putInt("board_pending_score", run.score).apply()
-        store.pendingBoardBody = body
-        io.execute { flushBoard() }
+    /**
+     * The phone's own score book (SQLite). Every finished run is written here first; a Free run that beats everything sent so far also waits in it for
+     * the server, so a run that ends with no connection is sent later instead of lost. Always used on the IO thread.
+     */
+    private val scoreOutbox: ScoreOutbox by lazy {
+        ScoreOutbox(
+            ScoreDb(app),
+            { s, late -> PublicBoardClient.scoreBody(store.playerId, store.playerName, s.score, s.streak, s.ticks, s.sim.ifEmpty { "s11" }, s.seed, BuildConfig.VERSION_CODE, s.replay, s.revives, late) },
+            { body -> boardClient?.submit(body) ?: SubmitResult.RETRY },
+            { System.currentTimeMillis() },
+            { prefs.getInt("board_sent_best", 0) },
+        )
     }
 
-    /** IO thread: sends the pending best score. A network failure keeps it for next time; a refusal drops it. */
+    /** Game thread: keeps the finished run in the phone's score book and, when it is a new best, sends it (on the IO thread) or leaves it waiting for a connection. */
+    private fun queueBoardScore(run: FinishedRun) {
+        if (run.score <= 0) return
+        val replay = if (run.replayJson.length <= 40_000) run.replayJson else ""
+        val saved = SavedScore("r" + java.util.UUID.randomUUID().toString().replace("-", ""), run.mode, run.score, run.streak, run.ticks, run.sim.ifEmpty { "s11" }, run.seedId, run.revives, System.currentTimeMillis(), replay)
+        io.execute {
+            try {
+                if (scoreOutbox.record(saved)) flushBoard()
+            } catch (e: Exception) {
+                Log.w(TAG, "could not save the score", e)
+            }
+        }
+    }
+
+    /** IO thread: sends the best waiting score. A network failure keeps it for next time; a refusal drops it. */
     private fun flushBoard() {
         val client = boardClient ?: return
-        val body = store.pendingBoardBody ?: return
-        val score = prefs.getInt("board_pending_score", 0)
-        when (client.submit(body)) {
-            SubmitResult.ACCEPTED -> { prefs.edit().putInt("board_sent_best", score).putInt("board_pending_score", 0).apply(); store.pendingBoardBody = null }
-            SubmitResult.REJECTED -> { prefs.edit().putInt("board_pending_score", 0).apply(); store.pendingBoardBody = null }
-            SubmitResult.RETRY -> {}
+        try {
+            // a score an older version left waiting in the preferences goes first, once
+            val old = store.pendingBoardBody
+            if (old != null) {
+                val score = prefs.getInt("board_pending_score", 0)
+                when (client.submit(old)) {
+                    SubmitResult.ACCEPTED -> { prefs.edit().putInt("board_sent_best", maxOf(score, prefs.getInt("board_sent_best", 0))).putInt("board_pending_score", 0).apply(); store.pendingBoardBody = null }
+                    SubmitResult.REJECTED -> { prefs.edit().putInt("board_pending_score", 0).apply(); store.pendingBoardBody = null }
+                    SubmitResult.RETRY -> {}
+                }
+            }
+            scoreOutbox.flush()
+        } catch (e: Exception) {
+            Log.w(TAG, "could not send the waiting score", e)
         }
     }
 
@@ -866,7 +933,7 @@ class Services(private val app: Application) {
     fun onStarted() {
         if (!started) {
             started = true
-            MaxAdProvider.initialize(app, BuildConfig.MAX_SDK_KEY, null) {}
+            MaxAdProvider.initialize(app, BuildConfig.MAX_SDK_KEY, null) { main.post { (adProvider as? MaxAdProvider)?.onSdkReady() } }
             billing.connect { ok -> if (ok) { purchases.refresh(); claimRubyPacks() } }
         }
         io.execute { warmUpAndPump(); flushBoard() }
@@ -890,10 +957,10 @@ class Services(private val app: Application) {
         val daily = run.mode == "DAILY"
         main.post { ads.onRunFinalized(if (daily) RunKind.DAILY else RunKind.FREE, run.ticks) }
         applyRunToProfile(run, daily)
-        // Daily Seed runs stay on this device: their seed is derived on the phone, not by the server, so the server would refuse them (and
-        // count a strike). Online Daily ranking comes with the server's signed seed manifest.
-        if (daily) return
+        // Every run is kept in the phone's score book; only Free runs go to the public board. Daily Seed runs stay on this device: their seed is
+        // derived on the phone, not by the server, so the server would refuse them (and count a strike). Online Daily ranking comes with the server's signed seed manifest.
         queueBoardScore(run)
+        if (daily) return
         if (!uploadsEnabled) return
         io.execute {
             try {

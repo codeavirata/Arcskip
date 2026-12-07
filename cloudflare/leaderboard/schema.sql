@@ -74,3 +74,14 @@ CREATE TABLE IF NOT EXISTS nonces (
   ts     INTEGER NOT NULL,
   PRIMARY KEY (player, nonce)
 ) WITHOUT ROWID;
+
+-- Founders: players whose Founder's Pack purchase the server verified with Google Play. The board shows them with a gold glow.
+-- order_id is the Play order, so a reinstall (a new pilot id) takes the glow over from the old id; token is kept to re-check the order daily
+-- (a refunded order is revoked). since is the day the order was first seen (ms).
+CREATE TABLE IF NOT EXISTS founders (
+  order_id TEXT PRIMARY KEY,
+  player   TEXT NOT NULL UNIQUE,
+  token    TEXT NOT NULL,
+  since    INTEGER NOT NULL,
+  checked  INTEGER NOT NULL
+) WITHOUT ROWID;

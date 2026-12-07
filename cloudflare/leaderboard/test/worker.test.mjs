@@ -165,3 +165,12 @@ test('feedback: stored privately, validated, and limited per player per day', as
   const none = await handle(new Request('https://x/api/feedback'), e, T);
   assert.equal(none.status, 404, 'GET is not a feedback call');
 });
+
+test('a late run (played offline) counts for all time only, never for today or this week', async () => {
+  const e = env();
+  assert.equal(checkSubmission(body({ late: 2 }), { SIM_VERSIONS: 's11' }), 'bad late');
+  assert.equal((await post(e, body({ late: 1, score: 25 }))).status, 200);
+  assert.equal((await (await get(e, 'scope=all')).json()).entries.length, 1);
+  assert.equal((await (await get(e, 'scope=day')).json()).entries.length, 0);
+  assert.equal((await (await get(e, 'scope=week')).json()).entries.length, 0);
+});

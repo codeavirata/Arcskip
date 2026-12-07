@@ -60,6 +60,8 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         fun previewAd(kind: AdPreview)
         /** True when a banner ad takes the bottom of the menu screens, so the content leaves room for it. */
         val bannerSpace: Boolean
+        /** How tall that room is, in dp: the banner's height plus a little air (64 for a phone's 50 dp banner). */
+        val bannerSpaceDp: Float get() = 64f
 
         /** A solo run just ended: true when the Continue (watch an ad, keep playing) button should be offered. [previousBest] is the best before this run. */
         fun reviveAvailable(score: Int, previousBest: Int): Boolean
@@ -320,7 +322,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
     }
 
     private fun bannerPad(c: LinearLayout) {
-        if (host.bannerSpace) c.addView(Ui.gap(context, 64f))
+        if (host.bannerSpace) c.addView(Ui.gap(context, host.bannerSpaceDp))
     }
 
     private fun page(title: String): LinearLayout {
@@ -777,6 +779,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
             list.addView(Ui.gap(context, 6f))
             list.addView(Ui.text(context, page.error ?: "Be the first on the board: finish a run.", Ui.LABEL, Ui.DIM).also { it.setLineSpacing(0f, 1.2f); it.setPadding(Ui.dp(context, 16f), 0, Ui.dp(context, 16f), 0) })
             list.addView(Ui.gap(context, 16f))
+            if (page.saved.isNotEmpty()) savedRuns(list, page)
             if (page.error != null && !page.notConnected) list.addView(GlowButton(context, "TRY AGAIN", GlowButton.Kind.SECONDARY, Icon.RESTART).also { it.setOnClickListener { goto(Screen.RANKS) } }, LinearLayout.LayoutParams(Ui.dp(context, 200f), ViewGroup.LayoutParams.WRAP_CONTENT))
             list.addView(Ui.gap(context, 16f))
             return
@@ -795,9 +798,40 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
             list.addView(boardRow(me))
         }
         if (page.total > 0) list.addView(Ui.text(context, Ui.grouped(page.total) + " pilots", Ui.MICRO, Ui.FAINT).also { it.setPadding(0, Ui.dp(context, 8f), 0, Ui.dp(context, 4f)) })
+        if (page.waiting > 0) list.addView(Ui.text(context, (if (page.waiting == 1) "1 score is" else page.waiting.toString() + " scores are") + " saved on this phone and waiting to be sent", Ui.MICRO, Ui.GOLD).also { it.setPadding(0, Ui.dp(context, 2f), 0, Ui.dp(context, 4f)) })
+    }
+
+    /** What the pilot can still see with no connection: their own best runs, kept in the phone's score book. A run not sent yet says WAITING. */
+    private fun savedRuns(list: LinearLayout, page: BoardPage) {
+        list.addView(Ui.text(context, "YOUR BEST RUNS ON THIS PHONE", Ui.MICRO, Ui.DIM, bold = true, spacing = 0.12f).also { it.setPadding(0, 0, 0, Ui.dp(context, 6f)) })
+        val dates = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM)
+        for (s in page.saved) {
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(Ui.dp(context, 14f), Ui.dp(context, 8f), Ui.dp(context, 14f), Ui.dp(context, 8f))
+            }
+            row.addView(Ui.text(context, Ui.grouped(s.score), 16f, Ui.TEXT, bold = true, gravity = Gravity.START), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(Ui.text(context, dates.format(java.util.Date(s.playedUtc)), Ui.LABEL, Ui.DIM))
+            if (s.waiting) row.addView(Ui.text(context, "WAITING", Ui.MICRO, Ui.GOLD, bold = true, spacing = 0.1f).also { it.setPadding(Ui.dp(context, 10f), 0, 0, 0); it.contentDescription = "Not sent yet" })
+            list.addView(row)
+        }
+        list.addView(Ui.text(context, if (page.waiting > 0) "Waiting scores are sent as soon as you are online." else "Your scores are safe on this phone.", Ui.MICRO, Ui.FAINT).also { it.setPadding(0, Ui.dp(context, 6f), 0, Ui.dp(context, 10f)) })
+    }
+
+    /** A Founder's line: gold, glowing, with a crown on the rank. Shown to every pilot when the server has checked the purchase; the pilot's own line is gold from their own device. */
+    private fun founderBoardRow(r: BoardRow): View {
+        val medal = when (r.rank) { 1 -> Ui.GOLD; 2 -> Ui.SILVER; 3 -> Ui.BRONZE; else -> 0 }
+        val row = FounderRow(context, r.rank in 1..3)
+        row.addView(CrownBadge(context, r.rank, medal))
+        row.addView(Ui.text(context, if (r.me) r.name + "  (you)" else r.name, Ui.BODY, Ui.GOLD, bold = true, gravity = Gravity.START).also { it.setPadding(Ui.dp(context, 12f), 0, 0, 0); it.maxLines = 1; it.ellipsize = android.text.TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        if (r.assisted) row.addView(Ui.text(context, "ASSISTED", Ui.MICRO, Ui.PINK, bold = true, spacing = 0.1f).also { it.setPadding(0, 0, Ui.dp(context, 8f), 0); it.contentDescription = "This run used a continue" })
+        row.addView(Ui.text(context, Ui.grouped(r.score), 16f, Ui.GOLD, bold = true))
+        return row
     }
 
     private fun boardRow(r: BoardRow): View {
+        if (r.founder || (r.me && host.founderSince() != null)) return founderBoardRow(r)
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -819,7 +853,6 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         }
         row.addView(badge, LinearLayout.LayoutParams(Ui.dp(context, 32f), Ui.dp(context, 32f)))
         row.addView(Ui.text(context, if (r.me) r.name + "  (you)" else r.name, Ui.BODY, if (r.me) Ui.CYAN else Ui.TEXT, bold = r.me, gravity = Gravity.START).also { it.setPadding(Ui.dp(context, 12f), 0, 0, 0); it.maxLines = 1; it.ellipsize = android.text.TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        if (r.me && host.founderSince() != null) row.addView(IconView(context, Icon.STAR, Ui.GOLD).also { it.contentDescription = "Founder" }, LinearLayout.LayoutParams(Ui.dp(context, 16f), Ui.dp(context, 16f)).also { it.rightMargin = Ui.dp(context, 8f) })
         if (r.assisted) row.addView(Ui.text(context, "ASSISTED", Ui.MICRO, Ui.PINK, bold = true, spacing = 0.1f).also { it.setPadding(0, 0, Ui.dp(context, 8f), 0); it.contentDescription = "This run used a continue" })
         row.addView(Ui.text(context, Ui.grouped(r.score), 16f, if (medal != 0) medal else Ui.TEXT, bold = true))
         return row
@@ -869,7 +902,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
             listOf(
                 "Founder Crown: a golden orb with a halo and a crown. Not for sale with Rubies.",
                 "Founder Flame trail and Founder Dusk palette.",
-                "A gold Founder crest on your Pilot card and your own row on the board.",
+                "A glowing gold line with a crown on the leaderboard, seen by every pilot, and a crest on your Pilot card.",
                 "The day you joined, kept on your Pilot card for good.",
             ),
             s.founders, s.foundersPrice, "OPEN PILOT CARD", { goto(Screen.PILOT) }, { buy(false) },

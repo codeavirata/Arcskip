@@ -447,6 +447,11 @@ object BoardsTests {
             h.eq(Json.parseObject(PublicBoardClient.scoreBody("p1", "Nova", 12, 3, 4000, "s8", "Gabc", 5, "", 999)).root["rev"], 200L, "but never past the game's ceiling")
             val marked = PublicBoardClient.parse("{\"entries\":[{\"rank\":1,\"name\":\"A\",\"score\":9,\"assisted\":true},{\"rank\":2,\"name\":\"B\",\"score\":8}],\"me\":null,\"total\":2}")
             h.check(marked.rows[0].assisted && !marked.rows[1].assisted, "the assisted mark is read, and absent means clean")
+            val gold = PublicBoardClient.parse("{\"entries\":[{\"rank\":1,\"name\":\"A\",\"score\":9,\"founder\":true},{\"rank\":2,\"name\":\"B\",\"score\":8},{\"rank\":3,\"name\":\"C\",\"score\":7,\"founder\":\"yes\"}],\"me\":{\"rank\":2,\"name\":\"B\",\"score\":8,\"founder\":true},\"total\":3}")
+            h.check(gold.rows[0].founder && !gold.rows[1].founder && !gold.rows[2].founder, "the Founder mark is read; absent or not a real boolean means no glow")
+            h.check(gold.me!!.founder, "the player's own line carries it too")
+            h.check(Json.parseObject(plain).root["late"] == null, "a fresh run is not late")
+            h.eq(Json.parseObject(PublicBoardClient.scoreBody("p1", "Nova", 12, 3, 4000, "s11", "Gabc", 5, "", 0, true)).root["late"], 1L, "a run that waited for a connection says so")
         }
 
         h.test("wallet: the request signature is the same on both sides (vector computed by the Worker's own code)") {
@@ -510,6 +515,74 @@ object BoardsTests {
             h.check(WalletSync(t2, st2, "player-0000000000000002").flush() is WalletOutcome.Failed, "a taken id is a failure, not a retry")
             t2.registerCode = 503
             h.check(WalletSync(t2, st2, "player-0000000000000002").flush() is WalletOutcome.Offline, "a busy server is retried later")
+        }
+
+        h.test("wallet: the Founder claim carries the purchase token, and the server's founder answer is read") {
+            class Store : WalletStorage { override var key: String? = "ab".repeat(32); override var pendingJson: String = "" }
+            var sent = ""
+            val t = object : WalletTransport {
+                override fun post(path: String, headers: Map<String, String>, body: String): WalletHttp {
+                    sent = body
+                    return WalletHttp(200, "{\"ok\":true,\"balance\":0,\"applied\":[\"fd:1\"],\"rejected\":[],\"play\":true,\"founder\":true}")
+                }
+            }
+            val w = WalletSync(t, Store(), "player-0000000000000001", { 1_800_000_000_000L }, { "%032x".format(1) })
+            val out = w.flush(listOf(WalletOp.founder("fd:1", "founders_pack", "tok-0123456789")))
+            val op = ((Json.parseObject(sent).root["ops"] as List<*>)[0]) as Map<*, *>
+            h.check(op["k"] == "founder" && op["product"] == "founders_pack" && op["token"] == "tok-0123456789" && op["id"] == "fd:1", "the operation names the product and carries the token")
+            h.check(out is WalletOutcome.Synced && out.founder && "fd:1" in out.applied, "the server confirms the Founder")
+            h.eq(w.pendingCount(), 0, "an extra operation is never queued; the caller retries it")
+            h.check(!(WalletSync(object : WalletTransport { override fun post(path: String, headers: Map<String, String>, body: String) = WalletHttp(200, "{\"ok\":true,\"balance\":1,\"applied\":[],\"rejected\":[],\"play\":true}") }, Store(), "player-0000000000000001").flush() as WalletOutcome.Synced).founder, "no founder field means not a Founder")
+        }
+
+        h.test("score store: a score that beats everything is queued; offline it waits and the best one is sent later, late runs say so") {
+            var online = false
+            val sent = ArrayList<String>()
+            var clock = T0
+            val store = InMemoryScoreStore()
+            val outbox = ScoreOutbox(store, { s, late -> s.runId + ":" + s.score + (if (late) ":late" else "") }, { b -> if (!online) SubmitResult.RETRY else { sent.add(b); SubmitResult.ACCEPTED } }, { clock })
+            fun run(id: String, score: Int, mode: String = "FREE", at: Long = clock) = SavedScore(id, mode, score, 1, score * 10, "s11", "Gabc", 0, at)
+            h.check(outbox.record(run("run-00000001", 12)), "a first score is queued")
+            h.check(outbox.record(run("run-00000002", 20)), "a higher one is queued and takes the first one's place")
+            h.check(!outbox.record(run("run-00000003", 15)), "a lower one is only kept for the history")
+            h.check(!outbox.record(run("run-00000002", 99)), "the same run id twice is ignored")
+            h.check(!outbox.record(run("run-00000004", 50, "DAILY")), "a Daily run never goes to this board")
+            h.check(!outbox.record(run("run-00000005", 0)), "a zero is not queued")
+            h.eq(outbox.waiting(), 1, "one score waits: the best")
+            h.eq(outbox.flush(), FlushResult.LATER, "no connection: it stays")
+            h.eq(outbox.waiting(), 1, "and is still there")
+            clock = T0 + 3_600_000
+            online = true
+            h.eq(outbox.flush(), FlushResult.SENT, "back online: it goes")
+            h.eq(sent, listOf("run-00000002:20:late"), "only the best one was sent, and it was an hour old, so it is late")
+            h.eq(outbox.waiting(), 0, "nothing waits any more")
+            h.eq(outbox.flush(), FlushResult.NOTHING, "an empty outbox does nothing")
+            clock += 1000
+            h.check(!outbox.record(run("run-00000006", 20)), "a tie with the sent best is not queued again")
+            h.check(outbox.record(run("run-00000007", 21)), "a new best is")
+            h.eq(outbox.flush(), FlushResult.SENT, "sent at once")
+            h.eq(sent.last(), "run-00000007:21", "a run sent within minutes is not late")
+            h.eq(outbox.best(3).map { it.score }, listOf(21, 20, 20), "the pilot's best Free runs on this phone, highest first (the Daily 50 is not one of them)")
+        }
+
+        h.test("score store: a refusal is final, a busy server is retried, the number an older version kept is respected, the history stays small") {
+            val store = InMemoryScoreStore()
+            var answer = SubmitResult.REJECTED
+            val outbox = ScoreOutbox(store, { s, _ -> s.runId }, { answer }, { T0 }, { 30 })
+            fun run(id: String, score: Int, at: Long = T0) = SavedScore(id, "FREE", score, 1, score * 10, "s11", "Gabc", 0, at)
+            h.check(!outbox.record(run("run-00000001", 30)), "nothing at or below the old sent best is queued")
+            h.check(outbox.record(run("run-00000002", 31)), "above it is")
+            h.eq(outbox.flush(), FlushResult.NOTHING, "the server refused it for good")
+            h.eq(store.pendingCount(), 0, "it is not retried")
+            h.eq(store.top(5).first { it.runId == "run-00000002" }.state, ScoreState.REFUSED, "and is marked refused")
+            h.check(outbox.record(run("run-00000003", 32)), "a later best is queued as usual")
+            answer = SubmitResult.RETRY
+            h.eq(outbox.flush(), FlushResult.LATER, "a busy server keeps it")
+            h.eq(store.pendingCount(), 1, "waiting")
+            // many local runs: the history is capped, the waiting one is never dropped
+            for (i in 0 until 150) outbox.record(run("hist-%04d".format(i), 1 + i % 5, T0 + i))
+            h.check(store.top(1000).size <= ScoreOutbox.KEEP_HISTORY + 3, "the history is capped near " + ScoreOutbox.KEEP_HISTORY)
+            h.eq(store.pendingBest()?.runId, "run-00000003", "the waiting score survives the clean-up")
         }
 
         h.test("pinning: only a chain with a pinned public key passes; no pins means the system check alone") {

@@ -138,3 +138,68 @@ test('Google answers are read strictly: only a purchased state counts', async ()
   assert.equal((await playVerify(env, 'rubies_50', 'tok', mk({ purchaseState: 2 }))).ok, false, 'pending');
   assert.ok(calls.some((u) => u.includes('/applications/app.arcskip/purchases/products/rubies_50/tokens/tok')));
 });
+
+// ---- Founder's Pack -----------------------------------------------------------------------------------------------------------------
+
+const boardOf = async (e, q = 'scope=all') => (await (await handle(new Request('https://x/api/leaderboard?' + q, { headers: { 'cf-connecting-ip': '9.9.9.9' } }), e, T)).json());
+const submitScore = (e, player, score = 20) => handle(new Request('https://x/api/score', { method: 'POST', body: JSON.stringify({ player, name: 'Nova' + score, score, streak: 2, ticks: 3000, sim: 's11', seed: 'Gabc123', build: 5 }), headers: { 'cf-connecting-ip': '2.2.2.2' } }), e, T);
+
+test('founder: only a paid order makes a Founder, and the board shows the flag', async () => {
+  const paid = new Map([['tok-founder-0001', { ok: true, orderId: 'GPA.F1' }]]);
+  const e = mkEnv({ __verify: async (product, token) => (product === 'founders_pack' ? paid.get(token) : null) || { ok: false } });
+  const { body: { key } } = await register(e);
+  await submitScore(e, P, 30);
+  assert.equal((await boardOf(e)).entries[0].founder, undefined, 'nobody is a Founder yet');
+  const forged = await sync(e, key, [{ id: 'f:1', k: 'founder', product: 'founders_pack', token: 'tok-forged-00001' }]);
+  assert.deepEqual(forged.body.rejected, [{ id: 'f:1', why: 'not paid' }]);
+  assert.equal(forged.body.founder, false);
+  const wrongProduct = await sync(e, key, [{ id: 'f:2', k: 'founder', product: 'rubies_50', token: 'tok-founder-0001' }]);
+  assert.equal(wrongProduct.body.rejected[0].why, 'bad purchase', 'a Ruby order cannot make a Founder');
+  const ok = await sync(e, key, [{ id: 'f:3', k: 'founder', product: 'founders_pack', token: 'tok-founder-0001' }]);
+  assert.deepEqual(ok.body.applied, ['f:3']);
+  assert.equal(ok.body.founder, true);
+  assert.equal(ok.body.balance, 0, 'a Founder claim never pays Rubies');
+  const b = await boardOf(e);
+  assert.equal(b.entries[0].founder, true);
+  assert.equal(b.me, null, 'no player given, no own row');
+  const mine = await boardOf(e, 'scope=all&player=' + P);
+  assert.equal(mine.me.founder, true);
+});
+
+test('founder: a reinstall (new pilot id) takes the glow over; one order is one Founder', async () => {
+  const e = mkEnv({ __verify: async () => ({ ok: true, orderId: 'GPA.F2' }) });
+  const A = 'player-00000000000a', B = 'player-00000000000b';
+  const ka = (await register(e, A, '3.3.3.3')).body.key;
+  const kb = (await register(e, B, '4.4.4.4')).body.key;
+  await submitScore(e, A, 40); await submitScore(e, B, 50);
+  assert.equal((await sync(e, ka, [{ id: 'f:1', k: 'founder', product: 'founders_pack', token: 'tok-founder-0002' }], { player: A })).body.founder, true);
+  assert.equal((await sync(e, kb, [{ id: 'f:2', k: 'founder', product: 'founders_pack', token: 'tok-founder-0002' }], { player: B })).body.founder, true);
+  const rows = (await boardOf(e)).entries;
+  assert.deepEqual(rows.map((r) => !!r.founder), [true, false], 'B (score 50) is the Founder now, A is not');
+});
+
+test('founder: without a Google service account the claim is refused and nobody is flagged', async () => {
+  const e = mkEnv();
+  const { body: { key } } = await register(e);
+  const r = await sync(e, key, [{ id: 'f:1', k: 'founder', product: 'founders_pack', token: 'tok-founder-0003' }]);
+  assert.deepEqual(r.body.rejected, [{ id: 'f:1', why: 'wallet off' }]);
+  assert.equal(r.body.founder, false);
+});
+
+test('founder: the daily check removes a refunded order and keeps the rest, and an outage removes nobody', async () => {
+  const state = new Map([['tok-founder-0004', { ok: true, orderId: 'GPA.F4' }], ['tok-founder-0005', { ok: true, orderId: 'GPA.F5' }]]);
+  const e = mkEnv({ __verify: async (_p, t) => state.get(t) || { ok: false } });
+  const A = 'player-00000000000a', B = 'player-00000000000b';
+  const ka = (await register(e, A, '3.3.3.3')).body.key;
+  const kb = (await register(e, B, '4.4.4.4')).body.key;
+  await sync(e, ka, [{ id: 'f:1', k: 'founder', product: 'founders_pack', token: 'tok-founder-0004' }], { player: A });
+  await sync(e, kb, [{ id: 'f:2', k: 'founder', product: 'founders_pack', token: 'tok-founder-0005' }], { player: B });
+  const { recheckFounders } = await import('../src/worker.js');
+  const later = T + 25 * 3_600_000;
+  state.set('tok-founder-0004', { ok: false, revoked: true });  // refunded
+  state.set('tok-founder-0005', { ok: false });                 // Google unreachable
+  assert.equal(await recheckFounders(e, later), 1);
+  const left = await e.DB.prepare('SELECT player FROM founders').all();
+  assert.deepEqual((left.results || []).map((r) => r.player), [B], 'only the refunded one lost it');
+  assert.equal(await recheckFounders(e, later), 0, 'checked just now, so not asked again yet... or still unreachable, so nothing changes');
+});

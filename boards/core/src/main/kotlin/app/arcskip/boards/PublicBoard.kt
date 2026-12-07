@@ -11,17 +11,18 @@ import java.net.URLEncoder
  * same two calls). Plain java.net so it runs in the app and in the tests that talk to a real local server.
  *
  *   GET  {base}/api/leaderboard?scope=day|week|all[&board=assisted]&limit=50&player=ID
- *        -> {"entries":[{"rank":1,"name":"Nova","score":120}, ...],"me":{"rank":..,"name":..,"score":..}|null,"total":N}
+ *        -> {"entries":[{"rank":1,"name":"Nova","score":120,"founder":true?}, ...],"me":{"rank":..,"name":..,"score":..}|null,"total":N}
  *   POST {base}/api/feedback
  *        {"player","stars":1-5,"comment","build"} -> {"ok":true}   private feedback for the developer, never shown to players
  *   POST {base}/api/score
- *        {"player","name","score","streak","ticks","sim","seed","build","replay","rev"?} -> {"ok":true,"rank":N}   or 4xx {"ok":false,"error":".."}
+ *        {"player","name","score","streak","ticks","sim","seed","build","replay","rev"?,"late"?} -> {"ok":true,"rank":N}   or 4xx {"ok":false,"error":".."}
  *
  * This board is separate from the Play Games board and from the verified-run upload in [HttpUploadTransport]. The score here is sent with
  * its replay so a stricter server can re-simulate it later; today's Worker applies plausibility checks only.
  */
 
-class PublicRow(val rank: Int, val name: String, val score: Int, val assisted: Boolean = false)
+/** [founder]: the server has checked with Google Play that this pilot bought the Founder's Pack (and the purchase was not refunded). */
+class PublicRow(val rank: Int, val name: String, val score: Int, val assisted: Boolean = false, val founder: Boolean = false)
 
 class PublicBoard(val rows: List<PublicRow>, val me: PublicRow?, val total: Int)
 
@@ -143,11 +144,14 @@ class PublicBoardClient(
             val rank = (m["rank"] as? Long)?.toInt() ?: throw IllegalArgumentException("rank")
             val score = (m["score"] as? Long)?.toInt() ?: throw IllegalArgumentException("score")
             val name = (m["name"] as? String)?.take(24) ?: "?"
-            return PublicRow(rank, name, score, (m["assisted"] as? Boolean) == true)
+            return PublicRow(rank, name, score, (m["assisted"] as? Boolean) == true, (m["founder"] as? Boolean) == true)
         }
 
-        /** The request body for a finished run. [replayJson] may be empty to leave it out. */
-        fun scoreBody(playerId: String, name: String, score: Int, streak: Int, ticks: Int, sim: String, seedId: String, build: Int, replayJson: String, revives: Int = 0): String {
+        /**
+         * The request body for a finished run. [replayJson] may be empty to leave it out. [late] marks a run that was played a while ago (it waited
+         * on the phone for a connection): the server then counts it for the all-time board only, never for today's or this week's.
+         */
+        fun scoreBody(playerId: String, name: String, score: Int, streak: Int, ticks: Int, sim: String, seedId: String, build: Int, replayJson: String, revives: Int = 0, late: Boolean = false): String {
             val sb = StringBuilder(256 + replayJson.length)
             sb.append("{\"player\":").append(Json.quote(playerId))
             sb.append(",\"name\":").append(Json.quote(name))
@@ -158,6 +162,7 @@ class PublicBoardClient(
             sb.append(",\"seed\":").append(Json.quote(seedId))
             sb.append(",\"build\":").append(build)
             if (revives > 0) sb.append(",\"rev\":").append(revives.coerceAtMost(200))
+            if (late) sb.append(",\"late\":1")
             if (replayJson.isNotEmpty()) sb.append(",\"replay\":").append(Json.quote(replayJson))
             sb.append('}')
             return sb.toString()

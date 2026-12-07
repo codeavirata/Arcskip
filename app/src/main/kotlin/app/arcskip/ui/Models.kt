@@ -1,13 +1,27 @@
 package app.arcskip.ui
 
-/** One line of a leaderboard. [me] marks the player's own line. */
-class BoardRow(val rank: Int, val name: String, val score: Int, val me: Boolean, val assisted: Boolean = false)
+/** One line of a leaderboard. [me] marks the player's own line. [founder]: the pilot owns the Founder's Pack (the server checked), so the line glows gold. */
+class BoardRow(val rank: Int, val name: String, val score: Int, val me: Boolean, val assisted: Boolean = false, val founder: Boolean = false)
+
+/** A run kept on this phone. [waiting] means it has not reached the server yet. */
+class SavedRow(val score: Int, val playedUtc: Long, val waiting: Boolean)
 
 /**
  * What the Ranks screen shows. [error] is a short reason when nothing could be loaded; [notConnected] means no server address is set in this build (nothing to retry). [sample] is true for the placeholder rows a test
  * build shows when no leaderboard server is configured, so a design review can see a full list.
  */
-class BoardPage(val rows: List<BoardRow>, val me: BoardRow?, val total: Int, val error: String? = null, val sample: Boolean = false, val notConnected: Boolean = false)
+class BoardPage(
+    val rows: List<BoardRow>,
+    val me: BoardRow?,
+    val total: Int,
+    val error: String? = null,
+    val sample: Boolean = false,
+    val notConnected: Boolean = false,
+    /** The pilot's best runs on this phone: what the screen shows when the board cannot be loaded. */
+    val saved: List<SavedRow> = emptyList(),
+    /** How many scores are saved on this phone and not yet sent. */
+    val waiting: Int = 0,
+)
 
 /** What the Shop screen shows. [testMode] means purchases are simulated on this device (a test build with no Play Console products). */
 class ShopState(

@@ -55,13 +55,32 @@ class MaxAdProvider(
     private val reloadRewarded = Runnable { rewarded?.loadAd() }
     private val reloadInterstitial = Runnable { interstitial?.loadAd() }
 
-    /** Call from Activity.onCreate (or onStart). Creates the ad objects for this Activity and starts loading. */
+    /** True once the SDK finished initialising. Ads loaded earlier fail at once and only come back after the retry delay (up to a minute), so none are created before. */
+    @Volatile private var sdkReady = false
+
+    /** Call from Activity.onCreate (or onStart). Creates the ad objects for this Activity and starts loading, as soon as the SDK is ready. */
     fun attach(a: Activity) {
         detach()
         activity = a
-        if (units.rewarded.isNotEmpty()) rewarded = MaxRewardedAd.getInstance(units.rewarded, a).also { it.setListener(rewardedListener); it.loadAd() }
-        if (units.interstitial.isNotEmpty()) interstitial = MaxInterstitialAd(units.interstitial, a).also { it.setListener(interstitialListener); it.loadAd() }
+        if (sdkReady) createAds(a)
+    }
+
+    /** The SDK's initialisation callback (main thread): the first ads load now, for the Activity that is already up. */
+    fun onSdkReady() {
+        sdkReady = true
+        activity?.let { createAds(it) }
+    }
+
+    private fun createAds(a: Activity) {
+        if (rewarded == null && units.rewarded.isNotEmpty()) rewarded = MaxRewardedAd.getInstance(units.rewarded, a).also { it.setListener(rewardedListener); it.loadAd() }
+        if (interstitial == null && units.interstitial.isNotEmpty()) interstitial = MaxInterstitialAd(units.interstitial, a).also { it.setListener(interstitialListener); it.loadAd() }
         if (bannerWanted) setBannerVisible(true)
+    }
+
+    /** The height in dp that the banner takes at the bottom of the menu screens: the adaptive banner's own height, or a phone's 50 before it is known. */
+    fun bannerHeightDp(): Int {
+        val a = activity ?: return 50
+        return try { MaxAdFormat.BANNER.getAdaptiveSize(a).height } catch (e: Exception) { 50 }
     }
 
     /** Call from Activity.onDestroy. */
@@ -111,7 +130,7 @@ class MaxAdProvider(
             return
         }
         val a = activity ?: return
-        if (units.banner.isEmpty()) return
+        if (units.banner.isEmpty() || !sdkReady) return // the banner is wanted already; createAds() puts it up once the SDK is ready
         val host = bannerHost() ?: return
         val view = b ?: MaxAdView(units.banner, a).also {
             it.setExtraParameter("adaptive_banner", "true") // must be set before the first load

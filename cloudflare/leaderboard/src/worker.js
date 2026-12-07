@@ -11,7 +11,7 @@
 // produces that score. That needs the Kotlin simulation (backend/validator in this repository), which cannot run inside a Worker.
 // The best replay of each player is stored in `runs` so a validator can re-check the top of the board in a batch job.
 
-import { walletHandle } from './wallet.js';
+import { walletHandle, playVerify, FOUNDERS_PRODUCT } from './wallet.js';
 
 const MAX_BODY = 96 * 1024;
 const MAX_SCORE = 100000;
@@ -79,6 +79,7 @@ export function checkSubmission(b, env) {
   if (typeof b.seed !== 'string' || !/^[A-Za-z0-9]{1,40}$/.test(b.seed)) return 'bad seed';
   if (!isInt(b.build, 0, 10_000_000)) return 'bad build';
   if (b.rev !== undefined && !isInt(b.rev, 0, 200)) return 'bad rev';
+  if (b.late !== undefined && b.late !== 1) return 'bad late';
   if (b.replay !== undefined && (typeof b.replay !== 'string' || b.replay.length > 64 * 1024)) return 'bad replay';
   if (b.ticks < b.score * MIN_TICKS_PER_POINT) return 'implausible';
   return null;
@@ -147,7 +148,10 @@ async function submit(request, env, now) {
   const stmts = [];
   // A run that used a continue is ranked on its own board ('x' scopes); the main board holds only runs without one.
   const assisted = b.rev > 0;
-  for (const scope of (assisted ? ['xday', 'xweek', 'xall'] : ['day', 'week', 'all'])) {
+  // late: 1 marks a run played on the phone some time ago and sent now (it was offline). It counts for the all-time board only, so an old
+  // run cannot appear on today's or this week's board.
+  const scopes = assisted ? ['xday', 'xweek', 'xall'] : ['day', 'week', 'all'];
+  for (const scope of (b.late === 1 ? scopes.filter((x) => x.endsWith('all')) : scopes)) {
     stmts.push(
       db.prepare(
         `INSERT INTO best (scope, period, player, name, score, streak, ts, assisted) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -185,15 +189,15 @@ async function leaderboard(url, request, env, now) {
   if (await limited(db, 'r:' + ip, READS_PER_MINUTE_IP, 60_000, now)) return reply(429, { error: 'slow down' }, { 'retry-after': '30' });
   const period = periodFor(scope, now);
   const top = await db
-    .prepare('SELECT name, score, assisted FROM best WHERE scope = ? AND period = ? ORDER BY score DESC, ts ASC LIMIT ?')
+    .prepare('SELECT name, score, assisted, (SELECT 1 FROM founders f WHERE f.player = best.player) AS founder FROM best WHERE scope = ? AND period = ? ORDER BY score DESC, ts ASC LIMIT ?')
     .bind(scope, period, limit)
     .all();
-  const entries = (top.results || []).map((r, i) => ({ rank: i + 1, name: r.name, score: r.score, ...(r.assisted ? { assisted: true } : {}) }));
+  const entries = (top.results || []).map((r, i) => ({ rank: i + 1, name: r.name, score: r.score, ...(r.assisted ? { assisted: true } : {}), ...(r.founder ? { founder: true } : {}) }));
   const total = (await db.prepare('SELECT COUNT(*) AS c FROM best WHERE scope = ? AND period = ?').bind(scope, period).first())?.c ?? 0;
   let me = null;
   if (/^[A-Za-z0-9-]{16,64}$/.test(player)) {
-    const row = await db.prepare('SELECT name, score, ts, assisted FROM best WHERE scope = ? AND period = ? AND player = ?').bind(scope, period, player).first();
-    if (row) me = { rank: await rankOf(db, scope, period, row.score, row.ts), name: row.name, score: row.score, ...(row.assisted ? { assisted: true } : {}) };
+    const row = await db.prepare('SELECT name, score, ts, assisted, (SELECT 1 FROM founders f WHERE f.player = best.player) AS founder FROM best WHERE scope = ? AND period = ? AND player = ?').bind(scope, period, player).first();
+    if (row) me = { rank: await rankOf(db, scope, period, row.score, row.ts), name: row.name, score: row.score, ...(row.assisted ? { assisted: true } : {}), ...(row.founder ? { founder: true } : {}) };
   }
   return reply(200, { entries, me, total, scope: base, board: boardName, period }, { 'cache-control': 'private, max-age=10' });
 }
@@ -213,8 +217,28 @@ export async function handle(request, env, now = Date.now()) {
   }
 }
 
+/**
+ * Daily job (a cron trigger): asks Google again about the oldest Founder orders and takes the glow off a refunded or charged-back one.
+ * A failed or unreachable check changes nothing, so an outage never removes anyone.
+ */
+export async function recheckFounders(env, now = Date.now(), limit = 50) {
+  const rows = await env.DB.prepare('SELECT order_id, token FROM founders WHERE checked < ? ORDER BY checked ASC LIMIT ?').bind(now - 20 * 3_600_000, limit).all();
+  let removed = 0;
+  for (const r of rows.results || []) {
+    const verifier = env.__verify || ((p, t) => playVerify(env, p, t));
+    const v = await verifier(FOUNDERS_PRODUCT, r.token);
+    if (v.off) break;
+    if (v.ok) await env.DB.prepare('UPDATE founders SET checked = ? WHERE order_id = ?').bind(now, r.order_id).run();
+    else if (v.revoked) { await env.DB.prepare('DELETE FROM founders WHERE order_id = ?').bind(r.order_id).run(); removed++; }
+  }
+  return removed;
+}
+
 export default {
   fetch(request, env) {
     return handle(request, env);
+  },
+  scheduled(event, env, ctx) {
+    ctx.waitUntil(recheckFounders(env));
   },
 };

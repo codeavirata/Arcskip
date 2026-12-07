@@ -19,8 +19,8 @@ server connected" (and, in the test build, clearly marked sample rows so you can
 
 | Call | Purpose |
 | --- | --- |
-| `GET /api/leaderboard?scope=day\|week\|all&limit=50&player=ID` | top rows `{rank,name,score}`, `me` (the player's own row and rank, or null) and `total` |
-| `POST /api/score` | `{player,name,score,streak,ticks,sim,seed,build,replay}`; keeps the best score per player per board |
+| `GET /api/leaderboard?scope=day\|week\|all&limit=50&player=ID` | top rows `{rank,name,score,founder?}`, `me` (the player's own row and rank, or null) and `total`. `founder: true` is set only for a pilot whose Founder's Pack the Worker verified with Google Play (see below) |
+| `POST /api/score` | `{player,name,score,streak,ticks,sim,seed,build,replay,late?}`; keeps the best score per player per board. `late: 1` marks a run that waited on the phone for a connection: it counts for the all-time board only, never for the day or week it arrives in |
 | `GET /api/leaderboard?...&board=assisted` | the Assisted board: runs that used a continue (`rev` > 0). The main board holds only runs without one |
 | `POST /api/wallet/register`, `POST /api/wallet/sync` | the Ruby wallet (below) |
 | `GET /api/health` | `{"ok":true}` |
@@ -58,13 +58,24 @@ server's number after each sync. What that gives you:
 * **Pinned connection.** The app accepts the server only when the normal certificate check passes *and* a certificate in the chain has a public
   key listed in `arcskip.leaderboardPins` (see below). Without that, a proxy whose certificate the phone was made to trust could read the key.
 
+### The Founder's glow
+
+A pilot who bought the Founder's Pack is drawn in gold on every player's board. The phone sends one wallet operation,
+`{"k":"founder","product":"founders_pack","token":<Play purchase token>}`; the Worker asks Google (the same Android Publisher call as for a
+Ruby pack) and, only if Google says the purchase is paid, stores the order in `founders`. The app never says "I am a Founder": a modified
+app cannot make itself gold, because the Worker needs a token that Google confirms. One order belongs to one pilot (a reinstall that
+claims it again moves it). A scheduled run (`[triggers] crons` in `wrangler.toml`, 03:17 UTC) asks Google again about each Founder not
+checked for 20 hours and removes the glow only when Google says the purchase was **cancelled or refunded**; an outage of Google's API
+changes nothing. Without the Play service account (step 2 below) the claim is answered `wallet off`: nobody is gold on other phones, and a
+Founder still sees their own line gold on their own device.
+
 ### Turn it on
 
 1. In Google Cloud, create a service account, enable the **Google Play Android Developer API**, and in Play Console, Users and permissions,
    invite the service account's e-mail with permission to **view financial data** and **manage orders**.
 2. Set the Worker's secrets (never commit them): `wrangler secret put PLAY_SA_EMAIL`, `wrangler secret put PLAY_SA_KEY` (the `private_key`
    field of the JSON key, with its `\n` line breaks), and set `PLAY_PACKAGE` to `app.arcskip` (a plain variable in `wrangler.toml` is fine).
-3. Re-run `schema.sql` (it adds `wallet`, `ledger` and `nonces`).
+3. Re-run `schema.sql` (it adds `wallet`, `ledger`, `nonces` and `founders`).
 4. Pin the certificate. Run `tools/print-pins.sh <your-worker-host>` on a normal network; it prints the pin of every certificate in the chain.
    Put the leaf's pin **and** the issuing CA's pin (comma separated) in the GitHub variable `ARCSKIP_LEADERBOARD_PINS`, then rebuild. Keep the CA
    pin as the backup: a routine certificate renewal then does not lock installed apps out. If you leave it empty the app uses system trust only.

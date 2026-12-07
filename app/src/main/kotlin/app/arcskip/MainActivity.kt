@@ -188,6 +188,7 @@ class MainActivity : Activity() {
         override val adPreviewAvailable: Boolean get() = services.testMode
         override fun previewAd(kind: AdPreview) = services.previewAd(kind)
         override val bannerSpace: Boolean get() = services.bannerShown
+        override val bannerSpaceDp: Float get() = services.bannerSpaceDp
 
         override fun reviveAvailable(score: Int, previousBest: Int): Boolean {
             val held = game.reviveHeld

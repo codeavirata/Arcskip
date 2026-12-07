@@ -6,7 +6,7 @@ compatibility_date = "2025-01-15"
 [[d1_databases]]
 binding = "DB"
 database_name = "arcskip-leaderboard"
-database_id = "REPLACE_WITH_THE_ID_FROM_wrangler_d1_create"
+database_id = "f7c4d1af-9fc0-4892-91ce-859024489b7d"
 
 [vars]
 # Simulation versions whose scores are accepted (comma separated). Must include the version in the app, see Tuning.SIM_VERSION.
@@ -14,3 +14,7 @@ SIM_VERSIONS = "s11"
 PLAY_PACKAGE = "app.arcskip"
 # Words that may not appear in a pilot name (comma separated, lowercase). Add your own list.
 BLOCKED_WORDS = ""
+
+# Once a day: ask Google again about the Founder orders and take the glow off refunded ones.
+[triggers]
+crons = ["17 3 * * *"]

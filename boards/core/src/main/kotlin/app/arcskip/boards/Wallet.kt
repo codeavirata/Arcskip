@@ -23,7 +23,7 @@ import javax.net.ssl.X509TrustManager
  *
  *   POST /api/wallet/register  {"player"}                         -> {"key"}      once; the key is kept in the app's private storage
  *   POST /api/wallet/sync      {"player","ops":[...]}  + x-ts, x-nonce, x-sig
- *                                                                 -> {"balance","applied":[ids],"rejected":[{"id","why"}],"play":bool}
+ *                                                                 -> {"balance","applied":[ids],"rejected":[{"id","why"}],"play":bool,"founder":bool}
  *
  * x-sig = hex HMAC-SHA256(key, "POST\n/api/wallet/sync\n" + ts + "\n" + nonce + "\n" + sha256hex(body)). A captured request cannot be
  * changed (the signature breaks), repeated (the nonce is used once) or kept for later (5 minutes of validity). The connection itself
@@ -55,6 +55,8 @@ class WalletOp(
         fun exchange(id: String) = WalletOp(id, "exchange")
         fun spend(id: String, amt: Int, why: String) = WalletOp(id, "spend", amt = amt, why = why)
         fun claim(id: String, product: String, token: String) = WalletOp(id, "claim", product = product, token = token)
+        /** "This player owns the Founder's Pack (Play purchase [token])": the server checks it with Google and marks the player a Founder on the board. */
+        fun founder(id: String, product: String, token: String) = WalletOp(id, "founder", product = product, token = token)
 
         fun parse(m: Map<*, *>): WalletOp? {
             val id = m["id"] as? String ?: return null
@@ -79,7 +81,7 @@ interface WalletStorage {
 
 sealed class WalletOutcome {
     /** The server answered. [balance] is its truth; [play] says whether it can verify Google Play purchases (if not, the app keeps its local Rubies). */
-    class Synced(val balance: Long, val play: Boolean, val applied: Set<String>, val rejected: Map<String, String>) : WalletOutcome()
+    class Synced(val balance: Long, val play: Boolean, val applied: Set<String>, val rejected: Map<String, String>, val founder: Boolean = false) : WalletOutcome()
     object Offline : WalletOutcome()
     class Failed(val reason: String) : WalletOutcome()
 }
@@ -142,7 +144,7 @@ class WalletSync(
             // done is done: confirmed, or refused for good. Only a wallet that is switched off keeps its queue.
             val finished = applied + rejected.filterValues { it != "wallet off" }.keys
             save(queued.filter { it.id !in finished }.toMutableList())
-            WalletOutcome.Synced(balance, root["play"] as? Boolean ?: false, applied, rejected)
+            WalletOutcome.Synced(balance, root["play"] as? Boolean ?: false, applied, rejected, root["founder"] as? Boolean ?: false)
         } catch (e: Exception) {
             WalletOutcome.Failed("unreadable")
         }
