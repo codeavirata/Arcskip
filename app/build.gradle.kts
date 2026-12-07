@@ -5,11 +5,11 @@ plugins {
 
 android {
     namespace = "app.arcskip"
-    compileSdk = 35
+    compileSdk = 36
     defaultConfig {
         applicationId = "app.arcskip"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         // Secrets and ids come from ~/.gradle/gradle.properties or -P flags; an empty value switches that feature off. See README.
         fun prop(k: String) = (providers.gradleProperty(k).orNull ?: "").replace("\"", "")
         // CI sets arcskip.versionCode (Google Play needs a higher number on every upload) and, for tags, arcskip.versionName.
