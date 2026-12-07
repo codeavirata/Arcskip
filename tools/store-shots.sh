@@ -119,14 +119,29 @@ adb shell am start -n "$pkg/.MainActivity" > /dev/null 2>&1; sleep 4
 shot s09-home-again; note "== home again"; descs
 
 # play: the camera follows the orb from planet to planet; many frames at many moments
-tapre '^PLAY$'; sleep 2.2; shot s10-countdown
+tapre '^PLAY$'; sleep 2.5; shot s10-first-screen; note "== after first PLAY"; descs
+# the first run is a guided tutorial (NEXT / START / SKIP): get through it, then play a normal run
+for k in 1 2 3 4 5 6 7 8; do
+  if tapre '^SKIP$' || tapre '^START$' || tapre '^NEXT$' || tapre '^GOT IT$'; then sleep 1.5; shot "s10-tutorial-$k"; else break; fi
+done
+sleep 1; descs
+# still on the home screen (the tutorial only closed)? press PLAY again for a normal run
+if find_re '^PLAY$' > /dev/null; then tapre '^PLAY$'; sleep 2.2; fi
+for k in 1 2 3 4; do
+  if tapre '^SKIP$' || tapre '^START$' || tapre '^NEXT$'; then sleep 1.5; else break; fi
+done
+shot s10-countdown
 sleep 2.5; shot s10b-play-start
 for i in $(seq 1 14); do
   tapf 50 60; sleep 0.25; shot "s11-play-$i-a"; sleep 0.45; shot "s11-play-$i-b"; sleep 0.5
 done
 descs
 # let the run end by itself and keep what follows: game over, Run Report
-for i in $(seq 1 10); do sleep 4; shot "s12-after-$i"; done
+for i in $(seq 1 12); do
+  sleep 3; shot "s12-after-$i"
+  if find_re 'PLAY AGAIN' > /dev/null; then note "run report on screen at frame $i"; sleep 2; shot "s12-report-a"; sleep 3; shot "s12-report-b"; break; fi
+  if [ "$i" -le 6 ]; then tapf 50 60; fi
+done
 note "== gameover"; descs
 tapre '^PLAY AGAIN$'; sleep 3; shot s13-second-run
 for i in $(seq 1 8); do tapf 50 60; sleep 0.9; shot "s13-run2-$i"; done
