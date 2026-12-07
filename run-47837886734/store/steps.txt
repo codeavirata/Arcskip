@@ -1,0 +1,35 @@
+== home
+   labels: Star Shards 0 | Rubies 0 | Music on, tap to turn off | Sound on, tap to mute everything | Help | Gear | ArcSkip | SECTORS | PLAY | DAILY | DUEL | MISSIONS | LOCKER | RANKS | SHOP
+tap /^Gear$/ at 936 151
+   labels: 
+NOT FOUND /^\+500 TEST SHARDS$/
+NOT FOUND /^\+500 TEST SHARDS$/
+NOT FOUND /^\+500 TEST SHARDS$/
+NOT FOUND /^\+500 TEST SHARDS$/
+tap /DEEPEST|SECTOR|NO RUNS/ at 539 1014
+== sectors
+   labels: Back | Sector 01, from 0 points, no medal, not reached ye | Sector 02, from 10 points, no medal, not reached y | Sector 03, from 25 points, no medal, not reached y | Sector 04, from 50 points, no medal, not reached y | Sector 05, from 80 points, no medal, not reached y | Sector 06, from 120 points, no medal, not reached  | Sector 07, from 170 points, no medal, not reached 
+tap /^(ORBS|LOCKER)$/ at 415 1557
+== orbs
+   labels: Back | Previous | Next | Silver | Ember | Nova | Founder Crown | Ruby Core | Fireball | Star Shards 0 | Rubies 0
+NOT FOUND /^UNLOCK/
+tap /^MISSIONS$/ at 167 1557
+== missions
+   labels: Back
+tap /^RANKS$/ at 663 1557
+== ranks
+   labels: Back | Founder, rank 1 | Founder, rank 4 | Founder, rank 7
+tap /^SHOP$/ at 911 1557
+== shop
+   labels: Back | Star Shards 0 | Rubies 0 | ₹199 | FOUNDER'S PACK
+tap /^DAILY$/ at 293 1386
+== daily
+   labels: Back | PLAY DAILY | PRACTISE (NO REWARDS)
+NOT FOUND /^(Pilot|PILOT|Profile)/
+== pilot
+   labels: Star Shards 0 | Rubies 0 | Music on, tap to turn off | Sound on, tap to mute everything | Help | Gear | ArcSkip | SECTORS | PLAY | DAILY | DUEL | MISSIONS | LOCKER | RANKS | SHOP
+NOT FOUND /^PLAY$/
+   labels: Mon, Dec 7 | Gmail | Photos | YouTube | Home | Phone | Messages | Chrome | Predicted app: ArcSkip | Search | Google app | Voice search | Google Lens
+== gameover
+   labels: Mon, Dec 7 | Gmail | Photos | YouTube | Home | Phone | Messages | Chrome | Predicted app: ArcSkip | Search | Google app | Voice search | Google Lens
+NOT FOUND /^PLAY AGAIN$/
