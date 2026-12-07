@@ -1,0 +1,28 @@
+== home
+   labels: Star Shards 0 | Rubies 0 | Music on, tap to turn off | Sound on, tap to mute everything | Help | Gear | ArcSkip | SECTORS | PLAY | DAILY | DUEL | MISSIONS | LOCKER | RANKS | SHOP
+== home again
+   labels: Star Shards 0 | Rubies 0 | Music on, tap to turn off | Sound on, tap to mute everything | Help | Gear | ArcSkip | SECTORS | PLAY | DAILY | DUEL | MISSIONS | LOCKER | RANKS | SHOP
+tap /^PLAY$/ at 539 1202
+== after first PLAY
+   labels: Star Shards 0 | Rubies 0 | Music on, tap to turn off | Sound on, tap to mute everything | Help | Gear | ArcSkip | SECTORS | PLAY | DAILY | DUEL | MISSIONS | LOCKER | RANKS | SHOP | NEXT | SKIP
+tap /^SKIP$/ at 539 1315
+NOT FOUND /^SKIP$/
+NOT FOUND /^START$/
+NOT FOUND /^NEXT$/
+NOT FOUND /^GOT IT$/
+   labels: Sector 01 | PLAY AGAIN | Home | Trophy | Share
+NOT FOUND /^SKIP$/
+NOT FOUND /^START$/
+NOT FOUND /^NEXT$/
+== run 1 report=0
+   labels: Back | Star Shards 0 | Rubies 0 | ₹199 | FOUNDER'S PACK
+== run 2 report=0
+   labels: Back | Star Shards 0 | Rubies 0 | ₹199 | FOUNDER'S PACK
+== run 3 report=0
+   labels: Back | Star Shards 0 | Rubies 0 | ₹199 | FOUNDER'S PACK
+== run 4 report=0
+   labels: Back | Star Shards 0 | Rubies 0 | ₹199 | FOUNDER'S PACK
+== run 5 report=0
+   labels: Back | Star Shards 0 | Rubies 0 | ₹199 | FOUNDER'S PACK
+== run 6 report=0
+   labels: Back | Star Shards 0 | Rubies 0 | ₹199 | FOUNDER'S PACK

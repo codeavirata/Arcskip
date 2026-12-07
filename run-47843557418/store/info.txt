@@ -1,0 +1,2 @@
+screen 1080x1920
+sdk_gphone64_x86_64
