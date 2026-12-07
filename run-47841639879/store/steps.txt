@@ -1,0 +1,44 @@
+== home
+   labels: Star Shards 0 | Rubies 0 | Music on, tap to turn off | Sound on, tap to mute everything | Help | Gear | ArcSkip | SECTORS | PLAY | DAILY | DUEL | MISSIONS | LOCKER | RANKS | SHOP
+tap /^Gear$/ at 936 151
+test-shards button at 539 1717 after 2 swipes
+   labels: BANNER | FULL | REWARD | +500 TEST SHARDS
+tap /DEEPEST|SECTOR|NO RUNS/ at 539 1014
+== sectors
+   labels: Back | Sector 01, from 0 points, no medal, not reached ye | Sector 02, from 10 points, no medal, not reached y | Sector 03, from 25 points, no medal, not reached y | Sector 04, from 50 points, no medal, not reached y | Sector 05, from 80 points, no medal, not reached y | Sector 06, from 120 points, no medal, not reached  | Sector 07, from 170 points, no medal, not reached 
+tap /^(ORBS|LOCKER)$/ at 415 1557
+== orbs
+   labels: Back | Previous | Next | Silver | Ember | Nova | Founder Crown | Ruby Core | Fireball | UNLOCK | Star Shards 3000 | Rubies 0
+tap /^UNLOCK/ at 539 1419
+tap /^MISSIONS$/ at 167 1557
+== missions
+   labels: Back
+tap /^RANKS$/ at 663 1557
+== ranks
+   labels: Back | Founder, rank 1 | Founder, rank 4 | Founder, rank 7
+tap /^SHOP$/ at 911 1557
+== shop
+   labels: Back | Star Shards 2850 | Rubies 0 | ₹199 | FOUNDER'S PACK
+tap /^DAILY$/ at 293 1386
+== daily
+   labels: Back | PLAY DAILY | PRACTISE (NO REWARDS)
+== home again
+   labels: Star Shards 2850 | Rubies 0 | Music on, tap to turn off | Sound on, tap to mute everything | Help | Gear | ArcSkip | SECTORS | PLAY | DAILY | DUEL | MISSIONS | LOCKER | RANKS | SHOP
+tap /^PLAY$/ at 539 1202
+== after first PLAY
+   labels: Star Shards 2850 | Rubies 0 | Music on, tap to turn off | Sound on, tap to mute everything | Help | Gear | ArcSkip | SECTORS | PLAY | DAILY | DUEL | MISSIONS | LOCKER | RANKS | SHOP | NEXT | SKIP
+tap /^SKIP$/ at 539 1315
+NOT FOUND /^SKIP$/
+NOT FOUND /^START$/
+NOT FOUND /^NEXT$/
+NOT FOUND /^GOT IT$/
+   labels: Sector 01 | PLAY AGAIN | Home | Trophy | Share
+NOT FOUND /^SKIP$/
+NOT FOUND /^START$/
+NOT FOUND /^NEXT$/
+   labels: Back | Star Shards 2850 | Rubies 0 | ₹199 | FOUNDER'S PACK
+== gameover
+   labels: Back | Star Shards 2850 | Rubies 0 | ₹199 | FOUNDER'S PACK
+NOT FOUND /^PLAY AGAIN$/
+== run 2
+   labels: Back | Star Shards 2850 | Rubies 0 | ₹199 | FOUNDER'S PACK
