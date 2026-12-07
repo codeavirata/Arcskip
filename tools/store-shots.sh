@@ -135,19 +135,23 @@ for k in 1 2 3 4; do
 done
 shot s10-countdown
 sleep 2.5; shot s10b-play-start
-# several runs, each ended by itself; after every few taps look for the Run Report and keep it (the best score is picked afterwards)
-for r in 1 2 3 4 5 6; do
+# several runs, each ended by itself. Tap somewhere harmless on the Run Report (upper right, not the Pro card / buttons)
+# and look for the Run Report every few taps; the best score is picked afterwards.
+for r in $(seq 1 14); do
+  if find_re 'PLAY AGAIN' > /dev/null; then tapre '^PLAY AGAIN$'; sleep 1.2; fi
   got=0
-  for t in $(seq 1 30); do
-    tapf 50 60
-    case $((t % 3)) in 0) sleep 0.45;; 1) sleep 0.8;; 2) sleep 0.6;; esac
-    if [ $((t % 3)) = 0 ]; then shot "r$r-play-$t"; fi
-    if [ $((t % 4)) = 0 ] && find_re 'PLAY AGAIN' > /dev/null; then
-      sleep 1.5; shot "r$r-report-a"; sleep 2; shot "r$r-report-b"; got=1; break
+  per=$(awk -v r="$r" 'BEGIN{printf "%.2f", 0.20 + 0.06 * r}')
+  for t in $(seq 1 45); do
+    tapf 72 25
+    sleep "$per"
+    if [ $((t % 5)) = 0 ]; then
+      if find_re 'PLAY AGAIN' > /dev/null; then
+        shot "r$r-report-a"; sleep 1.5; shot "r$r-report-b"; got=1; break
+      fi
+      shot "r$r-play-$t"
     fi
   done
-  note "== run $r report=$got"; descs
-  if [ "$got" = 1 ]; then tapre '^PLAY AGAIN$'; sleep 2.5; else sleep 3; if find_re 'PLAY AGAIN' > /dev/null; then tapre '^PLAY AGAIN$'; sleep 2.5; fi; fi
+  note "== run $r period=$per report=$got"
 done
 
 adb logcat -d > "$out/logcat.txt" 2>&1
