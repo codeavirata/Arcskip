@@ -44,7 +44,7 @@ export function weekId(ms) {
 }
 
 export function periodFor(scope, ms) {
-  return scope === 'day' ? dayId(ms) : scope === 'week' ? weekId(ms) : 'all';
+  return scope === 'day' || scope === 'xday' ? dayId(ms) : scope === 'week' || scope === 'xweek' ? weekId(ms) : 'all';
 }
 
 /** 3 to 16 letters, digits, spaces, dashes or underscores; anything else is dropped. Null when nothing usable is left or a blocked word is in it. */
@@ -72,10 +72,10 @@ export function checkSubmission(b, env) {
   if (!isInt(b.score, 1, MAX_SCORE)) return 'bad score';
   if (!isInt(b.streak, 0, b.score)) return 'bad streak';
   if (!isInt(b.ticks, 1, RUN_CAP_TICKS)) return 'bad ticks';
-  if (typeof b.sim !== 'string' || !(env.SIM_VERSIONS || 's9').split(',').map((s) => s.trim()).includes(b.sim)) return 'unsupported sim';
+  if (typeof b.sim !== 'string' || !(env.SIM_VERSIONS || 's10').split(',').map((s) => s.trim()).includes(b.sim)) return 'unsupported sim';
   if (typeof b.seed !== 'string' || !/^[A-Za-z0-9]{1,40}$/.test(b.seed)) return 'bad seed';
   if (!isInt(b.build, 0, 10_000_000)) return 'bad build';
-  if (b.rev !== undefined && !isInt(b.rev, 0, 3)) return 'bad rev';
+  if (b.rev !== undefined && !isInt(b.rev, 0, 200)) return 'bad rev';
   if (b.replay !== undefined && (typeof b.replay !== 'string' || b.replay.length > 64 * 1024)) return 'bad replay';
   if (b.ticks < b.score * MIN_TICKS_PER_POINT) return 'implausible';
   return null;
@@ -142,13 +142,15 @@ async function submit(request, env, now) {
 
   const name = cleanName(b.name, env.BLOCKED_WORDS || '');
   const stmts = [];
-  for (const scope of ['day', 'week', 'all']) {
+  // A run that used a continue is ranked on its own board ('x' scopes); the main board holds only runs without one.
+  const assisted = b.rev > 0;
+  for (const scope of (assisted ? ['xday', 'xweek', 'xall'] : ['day', 'week', 'all'])) {
     stmts.push(
       db.prepare(
         `INSERT INTO best (scope, period, player, name, score, streak, ts, assisted) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(scope, period, player) DO UPDATE SET name = excluded.name, score = excluded.score, streak = excluded.streak, ts = excluded.ts, assisted = excluded.assisted
          WHERE excluded.score > best.score`,
-      ).bind(scope, periodFor(scope, now), b.player, name, b.score, b.streak, now, b.rev > 0 ? 1 : 0),
+      ).bind(scope, periodFor(scope, now), b.player, name, b.score, b.streak, now, assisted ? 1 : 0),
     );
   }
   stmts.push(db.prepare('UPDATE best SET name = ? WHERE player = ? AND name <> ?').bind(name, b.player, name));
@@ -161,14 +163,18 @@ async function submit(request, env, now) {
     ).bind(b.player, b.score, b.ticks, b.sim, b.seed, b.build, b.replay ?? null, now),
   );
   await db.batch(stmts);
-  const mine = await db.prepare("SELECT score, ts FROM best WHERE scope = 'all' AND period = 'all' AND player = ?").bind(b.player).first();
-  const rank = mine ? await rankOf(db, 'all', 'all', mine.score, mine.ts) : null;
+  const allScope = assisted ? 'xall' : 'all';
+  const mine = await db.prepare('SELECT score, ts FROM best WHERE scope = ? AND period = ? AND player = ?').bind(allScope, 'all', b.player).first();
+  const rank = mine ? await rankOf(db, allScope, 'all', mine.score, mine.ts) : null;
   return reply(200, { ok: true, rank });
 }
 
 async function leaderboard(url, request, env, now) {
-  const scope = url.searchParams.get('scope') || 'all';
-  if (!['day', 'week', 'all'].includes(scope)) return reply(400, { error: 'bad scope' });
+  const base = url.searchParams.get('scope') || 'all';
+  if (!['day', 'week', 'all'].includes(base)) return reply(400, { error: 'bad scope' });
+  const boardName = url.searchParams.get('board') || 'main';
+  if (!['main', 'assisted'].includes(boardName)) return reply(400, { error: 'bad board' });
+  const scope = boardName === 'assisted' ? 'x' + base : base;
   const limit = Math.min(100, Math.max(1, parseInt(url.searchParams.get('limit') || '50', 10) || 50));
   const player = url.searchParams.get('player') || '';
   const db = env.DB;
@@ -186,7 +192,7 @@ async function leaderboard(url, request, env, now) {
     const row = await db.prepare('SELECT name, score, ts, assisted FROM best WHERE scope = ? AND period = ? AND player = ?').bind(scope, period, player).first();
     if (row) me = { rank: await rankOf(db, scope, period, row.score, row.ts), name: row.name, score: row.score, ...(row.assisted ? { assisted: true } : {}) };
   }
-  return reply(200, { entries, me, total, scope, period }, { 'cache-control': 'private, max-age=10' });
+  return reply(200, { entries, me, total, scope: base, board: boardName, period }, { 'cache-control': 'private, max-age=10' });
 }
 
 export async function handle(request, env, now = Date.now()) {

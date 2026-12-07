@@ -175,6 +175,9 @@ class Services(private val app: Application) {
     /** Game thread: should the orb's death wait for a "continue" offer? The policy decides; no ad ready means no offer. */
     fun shouldOfferRevive(score: Int, endCode: String, revives: Int): Boolean {
         val end = RunEnd.parse(endCode) ?: return false
+        if (runKindNow == RunKind.DUEL || end == RunEnd.CAP || revives >= app.arcskip.sim.Tuning.MAX_REVIVES) return false
+        // Rubies keep a run alive whenever the player can pay, with no ad and no score threshold.
+        if (Economy.canPayContinueRubies(profile)) return true
         if (!rewardedReady) return false
         return ReviveOfferPolicy.decide(PolicyConfig().sanitized(), runKindNow, end, score, store.best, revives).offer
     }
@@ -207,8 +210,14 @@ class Services(private val app: Application) {
     /** Main thread, the game-over card is being built. True when the Continue button should be offered (the game is holding the run open for it). */
     fun reviveOnOffer(held: Boolean, score: Int, previousBest: Int): Boolean {
         if (!held) return false
-        return ads.onRunDied(runKindNow, RunEnd.COLL, score, previousBest).show
+        val offer = ads.onRunDied(runKindNow, RunEnd.COLL, score, previousBest, Economy.canPayContinueRubies(profile))
+        videoOffered = offer.video
+        return offer.show
     }
+
+    /** The open offer includes the rewarded video (and the shard payment), not only Rubies. */
+    @Volatile var videoOffered = false
+        private set
 
     fun watchToContinue(done: (Boolean) -> Unit) {
         ads.requestRevive { r -> done(r is RewardResult.Granted) }
@@ -221,7 +230,7 @@ class Services(private val app: Application) {
     fun continuesUsed(): Int = ads.gate.revivesThisRun
 
     /** The last continue of a run can be paid in Star Shards instead of a video. True when this offer is that one and the player can afford it. */
-    fun canPayContinue(): Boolean = ads.revivesLeft == 1 && Economy.canPayContinue(profile)
+    fun canPayContinue(): Boolean = videoOffered && ads.revivesLeft == 1 && Economy.canPayContinue(profile)
 
     /** Pays for the offered continue with shards (main thread). False when it is not payable now. */
     fun payContinue(): Boolean {
@@ -231,11 +240,11 @@ class Services(private val app: Application) {
     }
 
     /** Any continue of the run (not only the last) can be paid in Rubies; the run still counts as assisted, like every continue. */
-    fun canPayContinueRubies(): Boolean = ads.revivesLeft >= 1 && Economy.canPayContinueRubies(profile)
+    fun canPayContinueRubies(): Boolean = Economy.canPayContinueRubies(profile)
 
     /** Pays for the offered continue with Rubies (main thread). False when it is not payable now. */
     fun payContinueRubies(): Boolean {
-        if (!canPayContinueRubies() || !ads.takeReviveWithShards()) return false
+        if (!canPayContinueRubies() || !ads.takeRevive()) return false
         update { Economy.payContinueRubies(it) }
         return true
     }
@@ -363,7 +372,7 @@ class Services(private val app: Application) {
         BuildConfig.LEADERBOARD_URL.trimEnd('/').takeIf { it.startsWith("https://") }?.let { PublicBoardClient(it) }
 
     /** Loads a board on a worker thread and answers on the main thread. */
-    fun loadBoard(scope: BoardScope, done: (BoardPage) -> Unit) {
+    fun loadBoard(scope: BoardScope, assisted: Boolean, done: (BoardPage) -> Unit) {
         val client = boardClient
         if (client == null) {
             main.post { done(if (testMode) sampleBoard() else BoardPage(emptyList(), null, 0, notConnected = true)) }
@@ -372,12 +381,12 @@ class Services(private val app: Application) {
         io.execute {
             flushBoard()
             val me = store.playerId
-            val page = when (val r = client.top(scope.wire, me, 50)) {
+            val page = when (val r = client.top(scope.wire, me, 50, assisted)) {
                 is BoardFetch.Failed -> BoardPage(emptyList(), null, 0, error = r.reason)
                 is BoardFetch.Ok -> {
                     val b = r.board
                     val m = b.me
-                    if (scope == BoardScope.ALL) { cachedRank = m?.rank ?: 0; main.post { refreshHud() } }
+                    if (scope == BoardScope.ALL && !assisted) { cachedRank = m?.rank ?: 0; main.post { refreshHud() } }
                     BoardPage(
                         b.rows.map { BoardRow(it.rank, it.name, it.score, m != null && it.rank == m.rank && it.name == m.name, it.assisted) },
                         m?.let { BoardRow(it.rank, it.name, it.score, true, it.assisted) },
@@ -413,7 +422,7 @@ class Services(private val app: Application) {
         val pending = prefs.getInt("board_pending_score", 0)
         if (run.score <= sent || run.score <= pending) return
         val replay = if (run.replayJson.length <= 40_000) run.replayJson else ""
-        val body = PublicBoardClient.scoreBody(store.playerId, store.playerName, run.score, run.streak, run.ticks, run.sim.ifEmpty { "s9" }, run.seedId, BuildConfig.VERSION_CODE, replay, run.revives)
+        val body = PublicBoardClient.scoreBody(store.playerId, store.playerName, run.score, run.streak, run.ticks, run.sim.ifEmpty { "s10" }, run.seedId, BuildConfig.VERSION_CODE, replay, run.revives)
         prefs.edit().putInt("board_pending_score", run.score).apply()
         store.pendingBoardBody = body
         io.execute { flushBoard() }

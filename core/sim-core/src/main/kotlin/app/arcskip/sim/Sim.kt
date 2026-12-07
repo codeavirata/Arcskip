@@ -162,7 +162,7 @@ class Sim {
     // ---- replay recorder ------------------------------------------------------------------------------------------------------
     @JvmField val tapTicks = IntArray(MAX_TAPS)
     @JvmField var tapCount = 0
-    @JvmField val reviveTicks = IntArray(4)
+    @JvmField val reviveTicks = IntArray(Tuning.MAX_REVIVES)
     @JvmField var reviveLogged = 0
 
     // ---- events -----------------------------------------------------------------------------------------------------------------
@@ -362,9 +362,35 @@ class Sim {
 
     // ---- orbiting -------------------------------------------------------------------------------------------------
 
+    /**
+     * s10: the best-throw arc points at where the next planet will be when the orb gets there. The release angle that sends a tangent
+     * throw through a point at distance D from the host, from a ring of radius R, is  theta = phi - sigma * acos(R / D)  (phi is the
+     * bearing of that point). The point is the next planet's pose a flight-time ahead, so a drifting planet is led, not chased.
+     */
+    private fun refreshSweet() {
+        if (!hostSweetOn) { hostSweetCentre = 0; return }
+        val ns = (hostIdx + 1) and (PCAP - 1)
+        var tx = pX[ns]
+        val ty = pY[ns]
+        val dx0 = tx - hostX
+        val d0 = distFromSq(lenSq(dx0, ty))
+        val flight = (d0.toLong() / Tuning.SWEET_LAUNCH_TICK.coerceAtLeast(1)).toInt()
+        if (pKind[ns] == M_DRIFT) {
+            val wc = worldClock + flight.toLong() * ONE
+            tx = pX0[ns] + mulQ30(pAmp[ns], Trig.sinQ30(pPh0[ns] + ((pOmega[ns].toLong() * wc) shr 16).toInt()))
+        }
+        val dx = tx - hostX
+        val d2 = lenSq(dx, ty)
+        val r = ringR.toLong()
+        val tangent = if (d2 > r * r) isqrt(d2 - r * r).toInt() else 0
+        val phi = Trig.atan2Brad(ty, dx)
+        hostSweetCentre = phi - hostSigma * (Trig.atan2Brad(tangent, ringR) + Tuning.SWEET_BIAS) + pJit[hostSlot]
+    }
+
     private fun orbitTick(tapNow: Boolean) {
         val kap = if (fever) hostKappa * Tuning.FEVER_NUM / Tuning.FEVER_DEN else hostKappa
         ringR -= fxMul(kap, timeScale)
+        refreshSweet()
         val d = fxMul((hostVt.toLong() * INV_TWO_PI_Q32 / ringR).toInt(), timeScale)
         spin = 0
         theta += hostSigma * d
@@ -689,13 +715,7 @@ class Sim {
         while (spawned < n + 4) spawnPlanet(spawned + 1)
         updatePoses()
 
-        if (hostSweetOn) {
-            val ns = (n + 1) and (PCAP - 1)
-            val phi = Trig.atan2Brad(pY[ns], pX[ns] - hostX)
-            hostSweetCentre = phi + pJit[slot] - hostSigma * BRAD_QUARTER
-        } else {
-            hostSweetCentre = 0
-        }
+        refreshSweet()
         state = ORBITING
         velX = 0
         velY = 0
@@ -890,7 +910,13 @@ class Sim {
             val lo = r0 + fx(40) + margin
             val hi = fx(CORRIDOR_W_U) - r0 - fx(40) - margin
             x = iclamp(prevX + dx, lo, hi)
-            y = prevY + fx(spacing)
+            // s10: the distance between two neighbours stays in a band. A big sideways step used to stretch the throw well past the
+            // vertical spacing; now the distance is capped, so planets are never too far apart, and the vertical spacing floor keeps them from crowding.
+            val sx = (x - prevX).toLong()
+            val dMax = fx(Tuning.SPACING_MAX[t] + Tuning.DIST_SLACK).toLong()
+            var sy = fx(spacing).toLong()
+            if (sx * sx + sy * sy > dMax * dMax) sy = maxOf(fx(Tuning.SPACING_MIN[t]).toLong(), isqrt(maxOf(0L, dMax * dMax - sx * sx)))
+            y = prevY + sy.toInt()
         }
         if (n == 0 && kind == M_DRIFT) kind = M_NONE
 
@@ -956,12 +982,14 @@ class Sim {
             4, 5, 6 -> if (roll < 20) H_SINGLE else if (roll < 45) H_PAIR else if (roll < 70) H_WELL else H_COMET
             else -> if (roll < 10) H_SINGLE else if (roll < 30) H_PAIR else if (roll < 65) H_WELL else H_COMET
         }
-        val frac = if (kind == H_WELL) 50 else 35 + r.below(31)
+        // s10: the hazard sits on the flight line between the two planets, not beside it. The first hazard of a gap is in the middle band; a
+        // second or third one takes the band nearer the planet it flanks, and sits a little to the side, so two never overlap.
+        val frac = if (kind == H_WELL) 50 else if (forceSide == 0) 42 + r.below(17) else if (forceSide < 0) 33 + r.below(8) else 60 + r.below(8)
         val hy = ay + ((by - ay).toLong() * frac / 100).toInt()
-        val midX = (ax + bx) / 2
+        val midX = ax + ((bx - ax).toLong() * frac / 100).toInt()
         val rolledSide = r.sign()
         val side = if (forceSide != 0) forceSide else rolledSide
-        val lateral = fx(r.range(80, 240)) * side
+        val lateral = if (forceSide == 0) fx(r.range(0, 60)) * side else fx(r.range(70, 150)) * side
         val i = freeHazard()
         if (i < 0) return 0
         val ramp = Tuning.ramp(t)
@@ -1018,7 +1046,7 @@ class Sim {
                 hR[j] = radius; hAmp[j] = arm; hOmega[j] = omega; hPh0[j] = ph0 + BRAD_HALF
             }
             H_WELL -> {
-                val off = fx(r.range(-150, 150))
+                val off = fx(r.range(-60, 60))
                 fillHazard(i, H_WELL, n - 1, iclamp(midX + off, fx(150), fx(CORRIDOR_W_U - 150)), hy)
                 hR[i] = fx(Tuning.WELL_RADIUS_U)
                 hSpeed[i] = (Tuning.WELL_G_TICK2.toLong() * ramp / 100).toInt()

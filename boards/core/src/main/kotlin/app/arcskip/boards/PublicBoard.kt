@@ -10,7 +10,7 @@ import java.net.URLEncoder
  * The in-app leaderboard's side of the public board API (the Cloudflare Worker in cloudflare/leaderboard, or any server that speaks the
  * same two calls). Plain java.net so it runs in the app and in the tests that talk to a real local server.
  *
- *   GET  {base}/api/leaderboard?scope=day|week|all&limit=50&player=ID
+ *   GET  {base}/api/leaderboard?scope=day|week|all[&board=assisted]&limit=50&player=ID
  *        -> {"entries":[{"rank":1,"name":"Nova","score":120}, ...],"me":{"rank":..,"name":..,"score":..}|null,"total":N}
  *   POST {base}/api/feedback
  *        {"player","stars":1-5,"comment","build"} -> {"ok":true}   private feedback for the developer, never shown to players
@@ -44,8 +44,8 @@ class PublicBoardClient(
     }
 
     /** Blocking: call from a worker thread. */
-    fun top(scope: String, playerId: String, limit: Int = 50): BoardFetch {
-        val url = baseUrl + "/api/leaderboard?scope=" + enc(scope) + "&limit=" + limit.coerceIn(1, 100) + "&player=" + enc(playerId)
+    fun top(scope: String, playerId: String, limit: Int = 50, assisted: Boolean = false): BoardFetch {
+        val url = baseUrl + "/api/leaderboard?scope=" + enc(scope) + (if (assisted) "&board=assisted" else "") + "&limit=" + limit.coerceIn(1, 100) + "&player=" + enc(playerId)
         val c = open(url)
         try {
             c.requestMethod = "GET"

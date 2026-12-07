@@ -137,6 +137,24 @@ object MonetizationTests {
             h.eq(r.provider.rewardedShows, 3, "three shows in total")
         }
 
+        h.test("revive: a Ruby continue needs no ad and no score, is not limited to three, and never in a duel or after the cap") {
+            val r = Rig()
+            r.coord.onRunStarted()
+            r.provider.rewardedReady = false
+            h.check(!r.coord.onRunDied(RunKind.FREE, RunEnd.COLL, 90, 0).show, "no ad, no Rubies: no offer")
+            val o = r.coord.onRunDied(RunKind.FREE, RunEnd.COLL, 1, 0, rubyContinue = true)
+            h.check(o.show && !o.video, "a Ruby offer shows without an ad or a score")
+            for (n in 1..6) {
+                h.check(r.coord.onRunDied(RunKind.FREE, RunEnd.COLL, 1, 0, rubyContinue = true).show, "Ruby continue $n is offered")
+                h.check(r.coord.takeRevive(), "Ruby continue $n taken")
+            }
+            h.eq(r.coord.gate.revivesThisRun, 6, "all counted, so the run stays assisted")
+            h.eq(r.coord.revivesLeft, 0, "the video continues are used up")
+            h.check(!r.coord.onRunDied(RunKind.FREE, RunEnd.COLL, 90, 0).show, "but the video offer is gone")
+            h.check(!r.coord.onRunDied(RunKind.DUEL, RunEnd.COLL, 90, 0, rubyContinue = true).show, "never in a duel")
+            h.check(!r.coord.onRunDied(RunKind.FREE, RunEnd.CAP, 90, 0, rubyContinue = true).show, "never after the run cap")
+        }
+
         h.test("revive: a continue paid with Star Shards counts like a video one and needs an open offer") {
             val r = Rig()
             r.coord.onRunStarted()

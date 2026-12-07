@@ -115,7 +115,8 @@ class RewardSession(
     }
 }
 
-class ReviveOffer(val show: Boolean, val policy: ReviveDecision)
+/** [show]: any continue is on offer; [video]: the rewarded-video continue (and the shard one) is among them. */
+class ReviveOffer(val show: Boolean, val policy: ReviveDecision, val video: Boolean = show)
 
 enum class InterstitialOutcome { SHOWN, NOT_READY, DEFERRED, NOT_DUE, FAILED }
 
@@ -155,12 +156,15 @@ class AdCoordinator(
     }
 
     /** The orb died. The offer is shown only if the policy allows it AND a rewarded ad is ready. */
-    fun onRunDied(kind: RunKind, end: RunEnd, score: Int, personalBest: Int): ReviveOffer {
+    fun onRunDied(kind: RunKind, end: RunEnd, score: Int, personalBest: Int, rubyContinue: Boolean = false): ReviveOffer {
         val d = ReviveOfferPolicy.decide(cfg, kind, end, score, personalBest, state.revivesThisRun)
-        val show = d.offer && provider.isRewardedReady(RewardedPlacement.REVIVE)
+        val video = d.offer && provider.isRewardedReady(RewardedPlacement.REVIVE)
+        // A Ruby continue needs no video and no score threshold, and is not limited to the policy's count; only duels and the run cap stop it.
+        val ruby = rubyContinue && kind != RunKind.DUEL && end != RunEnd.CAP
+        val show = video || ruby
         reviveOffered = show
         reviveFlowActive = show
-        return ReviveOffer(show, d)
+        return ReviveOffer(show, d, video)
     }
 
     fun declineRevive() {
@@ -182,7 +186,10 @@ class AdCoordinator(
     }
 
     /** The offered continue was paid for with Star Shards instead of a video: counted like any other revive. False when no offer is open. */
-    fun takeReviveWithShards(): Boolean {
+    fun takeReviveWithShards(): Boolean = takeRevive()
+
+    /** An offered continue was paid for with something other than a video (shards, Rubies). False when no offer is open. */
+    fun takeRevive(): Boolean {
         if (!reviveOffered) return false
         state = AdGate.onReviveTaken(state)
         persist()

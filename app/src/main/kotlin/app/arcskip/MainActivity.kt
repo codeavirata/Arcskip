@@ -170,7 +170,7 @@ class MainActivity : Activity() {
         override var playerName: String
             get() = store.playerName
             set(v) { store.playerName = v; store.nameChosen = true }
-        override fun loadBoard(scope: BoardScope, done: (BoardPage) -> Unit) = services.loadBoard(scope, done)
+        override fun loadBoard(scope: BoardScope, assisted: Boolean, done: (BoardPage) -> Unit) = services.loadBoard(scope, assisted, done)
         override val playGamesAvailable: Boolean get() = services.leaderboardAvailable
         override fun openPlayGames() = services.showLeaderboard(this@MainActivity)
         override fun coachFinished() { services.onCoachFinished() }
@@ -205,6 +205,7 @@ class MainActivity : Activity() {
         }
 
         override fun continuesLeft(): Int = services.continuesLeft()
+        override fun videoContinueOffered(): Boolean = services.videoOffered
         override fun continuesUsed(): Int = services.continuesUsed()
         override fun canPayContinue(): Boolean = services.canPayContinue()
         override val continueShardCost: Int get() = app.arcskip.policy.Economy.CONTINUE_SHARDS

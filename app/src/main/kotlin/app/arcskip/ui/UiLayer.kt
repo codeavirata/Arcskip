@@ -43,7 +43,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
 
         // Ranks
         var playerName: String
-        fun loadBoard(scope: BoardScope, done: (BoardPage) -> Unit)
+        fun loadBoard(scope: BoardScope, assisted: Boolean, done: (BoardPage) -> Unit)
         val playGamesAvailable: Boolean
         fun openPlayGames()
         /** The guided first run was played through to its last step (not skipped): the place for its one-time reward. */
@@ -65,6 +65,8 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         fun watchAdToContinue(done: (Boolean) -> Unit)
         /** Continues this run may still use, counting the one on offer (1 to 3 while an offer is open). */
         fun continuesLeft(): Int
+        /** The offer includes the rewarded video (not just Rubies). */
+        fun videoContinueOffered(): Boolean
         /** Continues already used in this run (0 to 2 while an offer is open); the result card marks a run that used any. */
         fun continuesUsed(): Int
         /** True when the offer on screen is the last one of the run and the player has the Star Shards to pay for it. */
@@ -143,6 +145,8 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
     private var kind = PLAYING
     private var screen = Screen.HOME
     private var boardScope = BoardScope.ALL
+    /** The Ranks screen shows the board of runs that used a continue instead of the main one. */
+    private var boardAssisted = false
     private var panelWidth = 0
     private var compact = false // a short window (small phone, landscape, split screen): smaller logo and tiles so the Home screen fits without scrolling
     private var counter: ValueAnimator? = null
@@ -721,13 +725,17 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         c.addView(full(buildLeagueCard()))
         c.addView(Ui.gap(context, 14f))
         val scopes = BoardScope.values()
+        c.addView(full(Segmented(context, listOf("MAIN BOARD", "ASSISTED"), if (boardAssisted) 1 else 0) { i -> boardAssisted = i == 1; goto(Screen.RANKS) }))
+        c.addView(Ui.gap(context, 8f))
         c.addView(full(Segmented(context, scopes.map { it.title }, scopes.indexOf(boardScope)) { i -> boardScope = scopes[i]; goto(Screen.RANKS) }))
-        c.addView(Ui.gap(context, 14f))
+        c.addView(Ui.gap(context, 6f))
+        c.addView(full(Ui.text(context, if (boardAssisted) "Runs that used a continue. They never count on the main board." else "Runs played without a continue.", Ui.MICRO, Ui.DIM, gravity = Gravity.START)))
+        c.addView(Ui.gap(context, 10f))
         val list = card(8f)
         c.addView(full(list))
         val mine = token
         list.addView(Spinner(context), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.topMargin = Ui.dp(context, 36f); it.bottomMargin = Ui.dp(context, 36f) })
-        host.loadBoard(boardScope) { page ->
+        host.loadBoard(boardScope, boardAssisted) { page ->
             post {
                 if (mine != token || screen != Screen.RANKS) return@post
                 list.removeAllViews()
@@ -1267,26 +1275,29 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         }
         c.addView(Ui.gap(context, 16f))
         if (offered) {
-            val left = host.continuesLeft().coerceIn(1, 3)
-            val last = left == 1 && host.canPayContinue()
+            val videoOk = host.videoContinueOffered()
+            val left = host.continuesLeft().coerceIn(0, 3)
+            val last = videoOk && left == 1 && host.canPayContinue()
             val buttons = ArrayList<GlowButton>()
             fun offerFailed() {
                 settleHeld()
                 buttons.forEach { it.visibility = View.GONE }
                 Toast.makeText(context, "The video was not finished, so the run ends here.", Toast.LENGTH_SHORT).show()
             }
-            val cont = GlowButton(context, "CONTINUE", GlowButton.Kind.GOLD, Icon.AD, "Watch a short video  ·  " + left + (if (left == 1) " left" else " left"))
-            buttons.add(cont)
-            cont.setOnClickListener {
-                buttons.forEach { it.isEnabled = false }
-                host.watchAdToContinue { ok ->
-                    post {
-                        if (ok) heldRun = null // the run goes on; its card is built again if it ends again
-                        else offerFailed()
+            if (videoOk) {
+                val cont = GlowButton(context, "CONTINUE", GlowButton.Kind.GOLD, Icon.AD, "Watch a short video  ·  " + left + " left")
+                buttons.add(cont)
+                cont.setOnClickListener {
+                    buttons.forEach { it.isEnabled = false }
+                    host.watchAdToContinue { ok ->
+                        post {
+                            if (ok) heldRun = null // the run goes on; its card is built again if it ends again
+                            else offerFailed()
+                        }
                     }
                 }
+                c.addView(full(cont))
             }
-            c.addView(full(cont))
             if (last) {
                 val pay = GlowButton(context, "CONTINUE", GlowButton.Kind.SECONDARY, Icon.GEM, host.continueShardCost.toString() + " shards  ·  last one")
                 buttons.add(pay)
@@ -1301,7 +1312,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
                 c.addView(full(pay, 6f))
             }
             if (host.canPayContinueRubies()) {
-                val ruby = GlowButton(context, "CONTINUE", GlowButton.Kind.SECONDARY, Icon.RUBY, host.continueRubyCost.toString() + " rubies  ·  you have " + host.rubies)
+                val ruby = GlowButton(context, "CONTINUE", if (videoOk) GlowButton.Kind.SECONDARY else GlowButton.Kind.GOLD, Icon.RUBY, host.continueRubyCost.toString() + " rubies  ·  you have " + host.rubies)
                 buttons.add(ruby)
                 ruby.setOnClickListener {
                     buttons.forEach { it.isEnabled = false }
@@ -1320,7 +1331,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         row.addView(RoundButton(context, Icon.HOME, 52f).also { it.setOnClickListener { settleHeld(); host.leaveGameOver(false); host.toMenu() } })
         if (!duel) {
-            row.addView(RoundButton(context, Icon.TROPHY, 52f).also { it.setOnClickListener { settleHeld(); host.leaveGameOver(false); boardScope = BoardScope.ALL; openAfterMenu = Screen.RANKS; host.toMenu() } })
+            row.addView(RoundButton(context, Icon.TROPHY, 52f).also { it.setOnClickListener { settleHeld(); host.leaveGameOver(false); boardScope = BoardScope.ALL; boardAssisted = used > 0; openAfterMenu = Screen.RANKS; host.toMenu() } })
             row.addView(RoundButton(context, Icon.SHARE, 52f).also { it.setOnClickListener { host.share(score) } })
         }
         c.addView(full(row))

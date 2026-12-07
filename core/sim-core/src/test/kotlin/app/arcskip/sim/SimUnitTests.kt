@@ -249,6 +249,36 @@ object SimUnitTests {
             h.check(!low.hostSweetOn, "tier 0 has no sweet spots")
         }
 
+        h.test("sweet spot (s10): the arc is aimed with the exact tangent, so its centre leads to the next planet") {
+            var checked = 0
+            for (seed in 1L..40L) {
+                val s = Sim()
+                s.reset(seed, Sim.MODE_DAILY, 30, 0)
+                if (!s.hostSweetOn) continue
+                val ns = (s.hostIdx + 1) and (Sim.PCAP - 1)
+                if (s.pKind[ns] == Sim.M_DRIFT) continue // a drifting planet is led, so the straight-line check does not apply
+                for (step in 0 until 3) s.step(false)
+                if (s.state != Sim.ORBITING) continue
+                // the centre without the seeded jitter and the measured bias is the geometric aim
+                val th0 = (s.hostSweetCentre - s.pJit[s.hostSlot] + s.hostSigma * Tuning.SWEET_BIAS).toDouble() / 4294967296.0 * 2 * Math.PI
+                val r = s.ringR / 65536.0
+                val hx = s.hostX / 65536.0
+                val tx = s.pX[ns] / 65536.0
+                val ty = s.pY[ns] / 65536.0
+                val px = hx + r * Math.cos(th0)
+                val py = r * Math.sin(th0)
+                val dx = -s.hostSigma * Math.sin(th0)
+                val dy = s.hostSigma * Math.cos(th0)
+                val miss = Math.abs((tx - px) * dy - (ty - py) * dx)
+                h.check(miss < 2.0, "seed $seed: the tangent line passes ${"%.2f".format(miss)} units from the planet centre")
+                h.check((tx - px) * dx + (ty - py) * dy > 0, "seed $seed: and the planet is ahead of the throw")
+                checked++
+            }
+            h.check(checked >= 10, "enough seeds checked: $checked")
+            // the jitter can no longer push the true aim out of the 10 degree half-width
+            h.check(Tuning.SWEET_JITTER + 0L < Tuning.SWEET_HALF, "jitter stays inside the arc")
+        }
+
         h.test("sweet spot: arc edge is exactly 20 degrees wide and lasts 11 ticks at the start of tier 2") {
             val s = newSim(idx = 30)
             var inArc = 0
@@ -662,8 +692,18 @@ object SimUnitTests {
             while (s.state != Sim.DEAD) s.step(false)
             h.check(s.revive(), "third revive accepted")
             while (s.state != Sim.DEAD) s.step(false)
-            h.check(!s.revive(), "fourth revive refused")
-            h.eq(s.reviveLogged, Tuning.MAX_REVIVES, "three logged")
+            h.check(s.revive(), "a fourth revive is accepted too (Rubies pay for as many as the player wants)")
+            h.eq(s.reviveLogged, 4, "four logged")
+            var n = 4
+            while (n < Tuning.MAX_REVIVES) {
+                while (s.state != Sim.DEAD) s.step(false)
+                if (!s.revive()) break
+                n++
+            }
+            while (s.state != Sim.DEAD) s.step(false)
+            h.eq(n, Tuning.MAX_REVIVES, "up to the hard ceiling")
+            h.check(!s.revive(), "past the ceiling is refused")
+            h.eq(s.reviveLogged, Tuning.MAX_REVIVES, "all logged")
         }
 
         h.test("cap: the run ends at the 45 minute cap and cannot be revived") {

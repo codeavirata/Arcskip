@@ -9,7 +9,7 @@ import app.arcskip.sim.fx.perTickFx
  * Changing anything here (or any table or sim source) requires a new SIM_VERSION.
  */
 object Tuning {
-    const val SIM_VERSION = "s9"
+    const val SIM_VERSION = "s10"
     const val HZ = 120
     const val TICK_NS = 8_333_333L
     /** s8: 45 minutes, so the deep sectors (score in the thousands) are reachable by a perfect run. */
@@ -23,8 +23,8 @@ object Tuning {
     const val TIERS = SECTORS
     const val WORLDS = 5
     const val PER_WORLD = 10
-    /** s8: continues per run (each one is a rewarded video); the replay logs every one. */
-    const val MAX_REVIVES = 3
+    /** s10: hard ceiling on continues per run (a rewarded video allows 3, Rubies allow as many as the player pays for); the replay logs every one. */
+    const val MAX_REVIVES = 200
 
     private fun ext(base: IntArray, limit: Int, t: Int): Int =
         if (t < 10) base[t] else base[9] + (limit - base[9]) * (t - 9) / (t - 9 + 16)
@@ -65,6 +65,8 @@ object Tuning {
     @JvmField val TIER_FROM = starts()
     @JvmField val SPACING_MIN = table(B_SPACING_MIN, 310)
     @JvmField val SPACING_MAX = table(B_SPACING_MAX, 430)
+    /** s10: how far past the largest vertical spacing the centre-to-centre distance of two neighbours may go. */
+    const val DIST_SLACK = 30
     @JvmField val DX_CAP = table(B_DX_CAP, 305)
     @JvmField val R0_U = table(B_R0, 76)
     @JvmField val RCORE_U = table(B_RCORE, 24)
@@ -120,8 +122,10 @@ object Tuning {
     // ---- sweet spot -------------------------------------------------------------------------------------
     /** Half of the 20 degree arc, in Brad. */
     const val SWEET_HALF: Long = 119_304_647L
-    /** 35 degrees of seeded jitter on the arc centre, in Brad. */
-    const val SWEET_JITTER: Int = 417_566_265
+    /** s10: 4 degrees of seeded jitter on the arc centre, in Brad (the true aim always stays inside the 10 degree half-width). */
+    const val SWEET_JITTER: Int = 47_721_859
+    /** s10: 12 degrees added to the geometric tangent: the pull of the planet the orb leaves and the orbit spin bend a throw back, and the sim was measured to land best here. */
+    const val SWEET_BIAS: Int = 143_165_576
     const val SWEET_MIN_TIER = 2
 
     // ---- drift limits (corridor x is absolute, y is relative to the host) -------------------------------------

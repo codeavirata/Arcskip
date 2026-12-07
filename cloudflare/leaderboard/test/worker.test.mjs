@@ -24,9 +24,9 @@ function fakeD1() {
 }
 
 const T = Date.UTC(2026, 11, 3, 10, 0, 0); // Thursday 3 Dec 2026
-const env = () => ({ DB: fakeD1(), SIM_VERSIONS: 's9', BLOCKED_WORDS: 'badword' });
+const env = () => ({ DB: fakeD1(), SIM_VERSIONS: 's10', BLOCKED_WORDS: 'badword' });
 const pid = (n) => 'player-' + String(n).padStart(12, '0');
-const body = (o = {}) => ({ player: pid(1), name: 'Nova', score: 20, streak: 4, ticks: 3000, sim: 's9', seed: 'Gabc123', build: 5, replay: '{"v":1}', ...o });
+const body = (o = {}) => ({ player: pid(1), name: 'Nova', score: 20, streak: 4, ticks: 3000, sim: 's10', seed: 'Gabc123', build: 5, replay: '{"v":1}', ...o });
 const post = (e, o, now = T, ip = '1.1.1.1') =>
   handle(new Request('https://x/api/score', { method: 'POST', body: JSON.stringify(o), headers: { 'cf-connecting-ip': ip } }), e, now);
 const get = (e, q, now = T, ip = '1.1.1.1') => handle(new Request('https://x/api/leaderboard?' + q, { headers: { 'cf-connecting-ip': ip } }), e, now);
@@ -47,7 +47,7 @@ test('names are cleaned and blocked words refused', () => {
 });
 
 test('submission checks: shape, sim version and plausibility', () => {
-  const e = { SIM_VERSIONS: 's9' };
+  const e = { SIM_VERSIONS: 's10' };
   assert.equal(checkSubmission(body(), e), null);
   assert.equal(checkSubmission(body({ score: 0 }), e), 'bad score');
   assert.equal(checkSubmission(body({ streak: 99 }), e), 'bad streak');
@@ -56,9 +56,10 @@ test('submission checks: shape, sim version and plausibility', () => {
   assert.equal(checkSubmission(body({ ticks: 400000 }), e), 'bad ticks');
   assert.equal(checkSubmission(body({ score: 900, ticks: 3000 }), e), 'implausible');
   assert.equal(checkSubmission(body({ replay: 5 }), e), 'bad replay');
-  assert.equal(checkSubmission(body({ rev: 4 }), e), 'bad rev');
+  assert.equal(checkSubmission(body({ rev: 201 }), e), 'bad rev');
   assert.equal(checkSubmission(body({ rev: 'x' }), e), 'bad rev');
   assert.equal(checkSubmission(body({ rev: 3 }), e), null);
+  assert.equal(checkSubmission(body({ rev: 40 }), e), null, 'Rubies allow many continues');
   assert.equal(checkSubmission(null, e), 'bad body');
 });
 
@@ -134,20 +135,30 @@ test('rate limits: a player and an address are slowed down, and the window reset
   assert.equal((await get(f, 'scope=all', T + 200, '6.6.6.6')).status, 200);
 });
 
-test('a run that used a continue is marked assisted on every board, and a later clean best replaces the mark', async () => {
+test('a run that used a continue is ranked on its own board; the main board holds only clean runs', async () => {
   const e = env();
   assert.equal((await post(e, body({ score: 30, rev: 2 }))).status, 200);
   assert.equal((await post(e, body({ player: pid(2), name: 'Clean', score: 25 }))).status, 200);
-  let r = await (await get(e, 'scope=all&player=' + pid(1))).json();
-  assert.equal(r.entries[0].name, 'Nova');
-  assert.equal(r.entries[0].assisted, true, 'the continue is marked');
-  assert.equal(r.entries[1].assisted, undefined, 'a clean run carries no mark');
-  assert.equal(r.me.assisted, true, 'and so does the caller line');
-  // a higher score without a continue takes the line and the mark goes with it
-  assert.equal((await post(e, body({ score: 40, ticks: 4000 }), T + 1000)).status, 200);
-  r = await (await get(e, 'scope=all&player=' + pid(1))).json();
-  assert.equal(r.entries[0].score, 40);
-  assert.equal(r.entries[0].assisted, undefined, 'the clean best is unmarked');
+  let main = await (await get(e, 'scope=all&player=' + pid(1))).json();
+  assert.equal(main.entries.length, 1, 'the assisted run is not on the main board');
+  assert.equal(main.entries[0].name, 'Clean');
+  assert.equal(main.me, null, 'and the assisted player has no main-board line');
+  let side = await (await get(e, 'scope=all&board=assisted&player=' + pid(1))).json();
+  assert.equal(side.board, 'assisted');
+  assert.equal(side.entries.length, 1);
+  assert.equal(side.entries[0].name, 'Nova');
+  assert.equal(side.entries[0].assisted, true);
+  assert.equal(side.me.rank, 1);
+  // day and week boards split the same way
+  assert.equal((await (await get(e, 'scope=day&board=assisted')).json()).entries.length, 1);
+  assert.equal((await (await get(e, 'scope=day')).json()).entries.length, 1);
+  // a clean run by the same player lands on the main board without touching the assisted line
+  assert.equal((await post(e, body({ score: 10, ticks: 2000 }), T + 1000)).status, 200);
+  main = await (await get(e, 'scope=all&player=' + pid(1))).json();
+  assert.equal(main.me.score, 10);
+  side = await (await get(e, 'scope=all&board=assisted&player=' + pid(1))).json();
+  assert.equal(side.me.score, 30);
+  assert.equal((await get(e, 'scope=all&board=bogus')).status, 400);
 });
 
 const fb = (e, o, now = T, ip = '1.1.1.1') =>
