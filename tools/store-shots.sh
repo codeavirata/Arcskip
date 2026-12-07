@@ -76,6 +76,7 @@ sleep 14
 for i in 1 2 3; do shot "s01-home-$i"; sleep 2; done
 note "== home"; descs
 
+if [ "${PLAY_ONLY:-0}" != 1 ]; then
 # test shards (test builds only) so there is something to unlock in the Locker; the button is far down the settings list
 tapre '^Gear$'; sleep 1.5; shot s02-settings
 found=0
@@ -114,6 +115,8 @@ back
 tapre '^DAILY$'; sleep 2.5; shot s08-daily; note "== daily"; descs
 back
 
+fi
+
 # back on the home screen for certain (one BACK too many leaves the app and the launcher is all that is left)
 adb shell am start -n "$pkg/.MainActivity" > /dev/null 2>&1; sleep 4
 shot s09-home-again; note "== home again"; descs
@@ -132,20 +135,20 @@ for k in 1 2 3 4; do
 done
 shot s10-countdown
 sleep 2.5; shot s10b-play-start
-for i in $(seq 1 14); do
-  tapf 50 60; sleep 0.25; shot "s11-play-$i-a"; sleep 0.45; shot "s11-play-$i-b"; sleep 0.5
+# several runs, each ended by itself; after every few taps look for the Run Report and keep it (the best score is picked afterwards)
+for r in 1 2 3 4 5 6; do
+  got=0
+  for t in $(seq 1 30); do
+    tapf 50 60
+    case $((t % 3)) in 0) sleep 0.45;; 1) sleep 0.8;; 2) sleep 0.6;; esac
+    if [ $((t % 3)) = 0 ]; then shot "r$r-play-$t"; fi
+    if [ $((t % 4)) = 0 ] && find_re 'PLAY AGAIN' > /dev/null; then
+      sleep 1.5; shot "r$r-report-a"; sleep 2; shot "r$r-report-b"; got=1; break
+    fi
+  done
+  note "== run $r report=$got"; descs
+  if [ "$got" = 1 ]; then tapre '^PLAY AGAIN$'; sleep 2.5; else sleep 3; if find_re 'PLAY AGAIN' > /dev/null; then tapre '^PLAY AGAIN$'; sleep 2.5; fi; fi
 done
-descs
-# let the run end by itself and keep what follows: game over, Run Report
-for i in $(seq 1 12); do
-  sleep 3; shot "s12-after-$i"
-  if find_re 'PLAY AGAIN' > /dev/null; then note "run report on screen at frame $i"; sleep 2; shot "s12-report-a"; sleep 3; shot "s12-report-b"; break; fi
-  if [ "$i" -le 6 ]; then tapf 50 60; fi
-done
-note "== gameover"; descs
-tapre '^PLAY AGAIN$'; sleep 3; shot s13-second-run
-for i in $(seq 1 8); do tapf 50 60; sleep 0.9; shot "s13-run2-$i"; done
-note "== run 2"; descs
 
 adb logcat -d > "$out/logcat.txt" 2>&1
 if grep -q "FATAL EXCEPTION" "$out/logcat.txt"; then

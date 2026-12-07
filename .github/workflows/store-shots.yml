@@ -11,6 +11,11 @@ on:
         description: "Id of a finished Build APK run whose arcskip-debug-apk artifact to use"
         type: string
         required: true
+      play_only:
+        description: "Skip the menu tour and only play runs (1 = yes)"
+        type: string
+        required: false
+        default: "0"
 
 permissions:
   contents: write # only to push the screenshots to the ci-screenshots branch
@@ -44,7 +49,7 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          script: bash tools/store-shots.sh apk/app-debug.apk shots
+          script: PLAY_ONLY=${{ inputs.play_only }} bash tools/store-shots.sh apk/app-debug.apk shots
 
       - name: Summary
         if: always()
