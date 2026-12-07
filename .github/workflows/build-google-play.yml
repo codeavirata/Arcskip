@@ -63,7 +63,7 @@ jobs:
       - name: Run every JVM suite, both wall scanners and the Android type-check
         run: bash tools/verify-offline.sh --android-typecheck 2>&1 | tee verify.log
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: verify-log
@@ -199,7 +199,7 @@ jobs:
           fi
           grep -m2 -E "Owner:|SHA256:" <<<"$cert" || true
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: arcskip-release-aab
           path: |
