@@ -1,0 +1,63 @@
+name: Store screenshots
+
+# By hand only. Takes the debug APK from an earlier "Build APK" run, runs it on a phone-shaped emulator (1080x1920) and keeps
+# many clean screenshots on the ci-screenshots branch (run-<id>/store/), so the best ones can be picked for the Google Play
+# listing. It changes nothing else and blocks nothing.
+
+on:
+  workflow_dispatch:
+    inputs:
+      apk_run:
+        description: "Id of a finished Build APK run whose arcskip-debug-apk artifact to use"
+        type: string
+        required: true
+
+permissions:
+  contents: write # only to push the screenshots to the ci-screenshots branch
+  actions: read   # to download the APK from the earlier run
+
+jobs:
+  shots:
+    name: Store screenshots (phone)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the debug APK from the earlier run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "${{ inputs.apk_run }}" --repo "$GITHUB_REPOSITORY" -n arcskip-debug-apk -D apk
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Take the screenshots
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash tools/store-shots.sh apk/app-debug.apk shots
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Store screenshots"
+            echo "Verdict: $(cat shots/verdict.txt 2>/dev/null || echo 'emulator did not run')"
+            echo '```'; cat shots/info.txt 2>/dev/null; echo '```'
+            if [ -f shots/crash.txt ]; then echo '```'; cat shots/crash.txt; echo '```'; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish screenshots to the ci-screenshots branch
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/publish-shots.sh shots store
