@@ -21,7 +21,7 @@ object Catalog {
         Cosmetic("orb.default", CosmeticKind.ORB, "Silver", 0, 0xFFDDE6FF.toInt()),
         Cosmetic("orb.ember", CosmeticKind.ORB, "Ember", 150, 0xFFFF9A5A.toInt()),
         Cosmetic("orb.nova", CosmeticKind.ORB, "Nova", 200, 0xFFFF6ED2.toInt()),
-        Cosmetic("orb.founder", CosmeticKind.ORB, "Founder Gold", 0, 0xFFFFD23C.toInt(), founder = true),
+        Cosmetic("orb.founder", CosmeticKind.ORB, "Founder Crown", 0, 0xFFFFD23C.toInt(), founder = true, style = 7),
         Cosmetic("trail.default", CosmeticKind.TRAIL, "Ice", 0, 0xFF6FE7FF.toInt()),
         Cosmetic("trail.comet", CosmeticKind.TRAIL, "Comet", 120, 0xFFFFE9A8.toInt()),
         Cosmetic("trail.violet", CosmeticKind.TRAIL, "Violet", 160, 0xFF9B7BFF.toInt()),
@@ -119,6 +119,15 @@ object Economy {
     /** Shards a finished run is worth by itself: one per 10 points. */
     fun runShards(score: Int): Int = if (score <= 0) 0 else score / 10
 
+    /** Pro: this many percent more Star Shards from every finished run. Shards only buy cosmetics and cannot touch the physics, and missions and purchases are not boosted. */
+    const val PRO_SHARD_BONUS_PCT = 25
+
+    /** [runShards] with the Pro bonus, rounded to the nearest shard (so a Pro never earns less than a free player). */
+    fun runShardsFor(score: Int, pro: Boolean): Int {
+        val base = runShards(score)
+        return if (pro) (base * (100 + PRO_SHARD_BONUS_PCT) + 50) / 100 else base
+    }
+
     fun ownedOrFree(p: Profile, c: Cosmetic): Boolean = c.id in p.owned || (c.price == 0 && !c.founder && !c.premium) || (c.founder && p.founders)
 
     // ---- Rubies ----------------------------------------------------------------------------------------------------------------------
@@ -127,8 +136,33 @@ object Economy {
     const val SHARDS_PER_RUBY = 100
     /** Rubies one player can make from shards per UTC day, so the free route stays a trickle next to the paid packs. */
     const val EXCHANGE_DAILY_CAP = 2
-    /** Rubies that pay for any one continue (video or not); the run still counts as assisted. */
+    /** Rubies for the first continue of a run. Every further continue in the same run costs more, see [continueCost]. */
     const val CONTINUE_RUBIES = 3
+    /** No continue ever costs more than this, so the price stays inside what a wallet spend may carry. */
+    const val CONTINUE_RUBIES_CAP = 60
+
+    /**
+     * Rubies the next continue costs when [revivesTaken] continues were already used in this run (video, shards and Rubies all count):
+     * 3, 5, 8, 12, 17, 23, 30, 38, 47, 57, then [CONTINUE_RUBIES_CAP]. Each one costs two more than the step before it grew by,
+     * so a first rescue is cheap and a long chain of them is a real spend. The run still counts as assisted.
+     */
+    fun continueCost(revivesTaken: Int): Int {
+        val n = revivesTaken.coerceIn(0, 1000).toLong()
+        return minOf(CONTINUE_RUBIES + n * (n + 3) / 2, CONTINUE_RUBIES_CAP.toLong()).toInt()
+    }
+
+    /** How many continues [rubies] pay for in one fresh run, each one at its rising price. */
+    fun continuesFor(rubies: Long): Int {
+        var left = rubies
+        var n = 0
+        while (n < 1000) {
+            val c = continueCost(n)
+            if (left < c) break
+            left -= c
+            n++
+        }
+        return n
+    }
 
     /** Free Rubies: the guided first run, a first gold medal in a world, a finished world, a 7-day Daily streak. */
     const val RUBIES_TUTORIAL = 5L
@@ -160,9 +194,11 @@ object Economy {
     fun buyWithRubies(p: Profile, id: String): Profile =
         if (!canBuyWithRubies(p, id)) p else p.copy(rubies = p.rubies - Catalog.get(id)!!.rubies, owned = p.owned + id)
 
-    fun canPayContinueRubies(p: Profile): Boolean = p.rubies >= CONTINUE_RUBIES
+    /** [revivesTaken] is the number of continues the run has already used. */
+    fun canPayContinueRubies(p: Profile, revivesTaken: Int): Boolean = p.rubies >= continueCost(revivesTaken)
 
-    fun payContinueRubies(p: Profile): Profile = if (!canPayContinueRubies(p)) p else p.copy(rubies = p.rubies - CONTINUE_RUBIES)
+    fun payContinueRubies(p: Profile, revivesTaken: Int): Profile =
+        if (!canPayContinueRubies(p, revivesTaken)) p else p.copy(rubies = p.rubies - continueCost(revivesTaken))
 
     /** Idempotent by [eventId]: the same grant applied twice adds nothing. */
     fun grant(p: Profile, eventId: String, shards: Long): Profile =
@@ -200,7 +236,7 @@ object Economy {
     fun missionsFor(p: Profile, dayId: String): MissionState = p.missions?.takeIf { it.dayId == dayId } ?: MissionState.fresh(dayId)
 
     /** Apply a finished solo or Daily run: mission progress, the run's own shards and one skin-trial run. [kind] DUEL changes nothing. */
-    fun onRunCompleted(p: Profile, dayId: String, kind: RunKind, score: Int, streak: Int, runId: String): RunOutcome {
+    fun onRunCompleted(p: Profile, dayId: String, kind: RunKind, score: Int, streak: Int, runId: String, pro: Boolean = false): RunOutcome {
         if (kind == RunKind.DUEL) return RunOutcome(p, 0, emptyList(), emptyList())
         val defs = Missions.forDay(dayId)
         val before = missionsFor(p, dayId)
@@ -217,7 +253,7 @@ object Economy {
             prog[d.index] = minOf(now, d.target)
             if (old < d.target && prog[d.index] >= d.target) done.add(d.index)
         }
-        val earned = runShards(score)
+        val earned = runShardsFor(score, pro)
         val trial = SkinTrialPolicy.onRunCompleted(p.trials, kind)
         var q = p.copy(missions = MissionState(dayId, prog, before.claimed, before.boosted), trials = trial.trials)
         q = grant(q, "run:$runId", earned.toLong())

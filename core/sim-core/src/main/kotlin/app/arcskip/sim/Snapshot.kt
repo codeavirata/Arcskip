@@ -45,6 +45,8 @@ class SimSnapshot {
     @JvmField val pCore = IntArray(Sim.PCAP)
     @JvmField val pRev = IntArray(Sim.PCAP)
     @JvmField val pKind = IntArray(Sim.PCAP)
+    /** s11: 0 solid, 1 about to vanish, 2 hidden (hide-and-seek planets only). */
+    @JvmField val pHide = IntArray(Sim.PCAP)
 
     @JvmField var hazardCount = 0
     @JvmField val hKind = IntArray(Sim.HCAP)
@@ -54,6 +56,8 @@ class SimSnapshot {
     @JvmField val hPrevY = IntArray(Sim.HCAP)
     @JvmField val hR = IntArray(Sim.HCAP)
     @JvmField val hUsed = IntArray(Sim.HCAP)
+    /** s11: a black hole's core radius, a pirate's charge (0 to 100), a cannonball's heading is its hX/hY change. */
+    @JvmField val hAux = IntArray(Sim.HCAP)
 }
 
 /** Copy the visible state into [out]. Allocation-free. */
@@ -97,13 +101,14 @@ fun Sim.fill(out: SimSnapshot) {
         out.pCore[n] = pRcore[i]
         out.pRev[n] = pRev[i]
         out.pKind[n] = pKind[i]
+        out.pHide[n] = hideState(i)
         n++
     }
     out.planetCount = n
 
     var m = 0
     for (i in 0 until Sim.HCAP) {
-        if (hKind[i] == Sim.H_NONE) continue
+        if (hKind[i] == Sim.H_NONE || (hKind[i] == Sim.H_SHOT && hState[i] == 0)) continue
         out.hKind[m] = hKind[i]
         out.hX[m] = hX[i]
         out.hY[m] = hY[i]
@@ -111,6 +116,11 @@ fun Sim.fill(out: SimSnapshot) {
         out.hPrevY[m] = hPrevY[i]
         out.hR[m] = hR[i]
         out.hUsed[m] = if (hState[i] == 2) 1 else 0
+        out.hAux[m] = when (hKind[i]) {
+            Sim.H_HOLE -> hAmp[i]
+            Sim.H_PIRATE -> if (hSpeed[i] > 0) (hState[i] * 100 / hSpeed[i]).coerceIn(0, 100) else 0
+            else -> 0
+        }
         m++
     }
     out.hazardCount = m

@@ -65,6 +65,16 @@ class WorldRenderer(private val sprites: Sprites) {
         shader = RadialGradient(0f, 0f, 1f, intArrayOf(Color.argb(235, 4, 2, 20), Color.argb(150, 40, 20, 110), Color.argb(0, 80, 50, 200)), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
     }
 
+    private val shipPath = Path().apply {
+        moveTo(0f, -1f); lineTo(0.5f, -0.2f); lineTo(1.1f, 0.5f); lineTo(0.5f, 0.3f); lineTo(0.22f, 0.85f)
+        lineTo(-0.22f, 0.85f); lineTo(-0.5f, 0.3f); lineTo(-1.1f, 0.5f); lineTo(-0.5f, -0.2f); close()
+    }
+    private val hull = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        shader = RadialGradient(-0.3f, -0.4f, 1.6f, intArrayOf(Color.rgb(120, 110, 140), Color.rgb(52, 46, 68), Color.rgb(18, 14, 28)), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+    }
+    private val hullEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Color.argb(240, 255, 70, 110); strokeJoin = Paint.Join.ROUND }
+
     // trail of the orb, per corridor (at most two), sampled by wall clock so it looks the same at 60 and 120 Hz
     private val trailX = Array(2) { FloatArray(TRAIL) }
     private val trailY = Array(2) { FloatArray(TRAIL) }
@@ -165,6 +175,7 @@ class WorldRenderer(private val sprites: Sprites) {
         stepCamera(ci)
         c.translate(0f, camY[ci])
         drawWells(c, s, a)
+        drawHoles(c, s, a)
         drawGhosts(c, ci, nowNs)
         drawPlanets(c, s, a)
         drawHazards(c, s, a)
@@ -251,6 +262,40 @@ class WorldRenderer(private val sprites: Sprites) {
         }
     }
 
+    /** Black holes: a lensing glow, accretion arcs in orange and white spiralling in, a black disc with a bright rim. The faint circle is where the pull starts. */
+    private fun drawHoles(c: Canvas, s: SimSnapshot, a: Float) {
+        for (i in 0 until s.hazardCount) {
+            if (s.hKind[i] != Sim.H_HOLE) continue
+            val x = lx(lerp(s.hPrevX[i], s.hX[i], a))
+            val y = ly(lerp(s.hPrevY[i], s.hY[i], a))
+            val f = fd(x, y)
+            if (f <= 0f) continue
+            val rad = r(s.hR[i])
+            val core = r(s.hAux[i])
+            sprites.glow(c, Sprites.VIOLET, x, y, rad * 0.8f, 0.2f * f)
+            stroke.strokeWidth = 2f
+            stroke.color = faded(Color.argb(60, 190, 160, 255), f)
+            stroke.pathEffect = ghostDash
+            c.drawCircle(x, y, rad, stroke)
+            stroke.pathEffect = null
+            for (k in 0 until 4) {
+                val rr = core * (1.5f + 0.75f * k)
+                arc.set(x - rr, y - rr, x + rr, y + rr)
+                stroke.strokeWidth = 5f - k
+                stroke.color = faded(if (k % 2 == 0) Color.argb(200 - k * 30, 255, 170, 70) else Color.argb(170 - k * 30, 255, 245, 230), f)
+                val sp = nowS * (140f - k * 22f) + k * 90f
+                c.drawArc(arc, sp, 110f, false, stroke)
+                c.drawArc(arc, sp + 180f, 70f, false, stroke)
+            }
+            sprites.glow(c, Sprites.ORANGE, x, y, core * 2.6f, 0.45f * f)
+            fill.color = faded(Color.argb(255, 0, 0, 4), f)
+            c.drawCircle(x, y, core * 1.1f, fill)
+            stroke.strokeWidth = 3f
+            stroke.color = faded(Color.argb(255, 255, 220, 160), f)
+            c.drawCircle(x, y, core * 1.12f, stroke)
+        }
+    }
+
     // ---- planets ------------------------------------------------------------------------------------------------------------
 
     private fun drawPlanets(c: Canvas, s: SimSnapshot, a: Float) {
@@ -259,9 +304,12 @@ class WorldRenderer(private val sprites: Sprites) {
             if (idx < s.hostIdx) continue
             val x = lx(lerp(s.pPrevX[i], s.pX[i], a))
             val y = ly(lerp(s.pPrevY[i], s.pY[i], a))
-            val f = fd(x, y)
+            var f = fd(x, y)
             if (f <= 0f) continue
             val isHost = idx == s.hostIdx
+            val hide = s.pHide[i]
+            if (hide == 2) { drawHiddenPlanet(c, x, y, r(s.pRg[i]), f); continue }
+            if (hide == 1) f *= (0.45f + 0.4f * Math.sin((nowS * 28f).toDouble()).toFloat()).coerceIn(0.1f, 1f)
             val core = r(s.pCore[i])
             val pal = ((idx % Sprites.BODY_COUNT) + Sprites.BODY_COUNT) % Sprites.BODY_COUNT
             val glowKind = GLOW_FOR[pal]
@@ -295,6 +343,18 @@ class WorldRenderer(private val sprites: Sprites) {
                 if (idx == ghostIdx && idx > 0) drawGhostMarker(c, x, y, ringR, f)
             }
         }
+    }
+
+    /** A hide-and-seek planet while it is gone: only a dim dashed ring and a question mark are left, so the player can see where it will come back. */
+    private fun drawHiddenPlanet(c: Canvas, x: Float, y: Float, ringR: Float, f: Float) {
+        val pulse = 0.55f + 0.45f * Math.sin((nowS * 4f).toDouble()).toFloat()
+        stroke.pathEffect = ghostDash
+        stroke.strokeWidth = 3f
+        stroke.color = faded(Color.argb((110 * pulse).toInt() + 30, 200, 190, 255), f)
+        c.drawCircle(x, y, ringR, stroke)
+        stroke.pathEffect = null
+        ghostText.color = faded(Color.argb((150 * pulse).toInt() + 40, 220, 215, 255), f)
+        c.drawText("?", x, y + 11f, ghostText)
     }
 
     /** Your best run ended here: a dashed gold ring and a small BEST tag. It disappears once you have passed it (the planet is no longer ahead). */
@@ -358,7 +418,7 @@ class WorldRenderer(private val sprites: Sprites) {
     private fun drawHazards(c: Canvas, s: SimSnapshot, a: Float) {
         for (i in 0 until s.hazardCount) {
             val k = s.hKind[i]
-            if (k == Sim.H_WELL) continue
+            if (k == Sim.H_WELL || k == Sim.H_HOLE) continue
             val px0 = lerp(s.hPrevX[i], s.hX[i], a)
             val py0 = lerp(s.hPrevY[i], s.hY[i], a)
             val x = lx(px0)
@@ -368,6 +428,10 @@ class WorldRenderer(private val sprites: Sprites) {
             val rad = r(s.hR[i])
             if (k == Sim.H_COMET) {
                 drawComet(c, s, i, x, y, rad, f)
+            } else if (k == Sim.H_PIRATE) {
+                drawPirate(c, s, i, x, y, rad, f)
+            } else if (k == Sim.H_SHOT) {
+                drawShot(c, s, i, x, y, rad, f)
             } else {
                 // an asteroid: red halo, lumpy rock turning slowly, red rim
                 sprites.glow(c, Sprites.RED, x, y, rad * 2.4f, 0.30f * f)
@@ -383,6 +447,44 @@ class WorldRenderer(private val sprites: Sprites) {
                 c.restore()
             }
         }
+    }
+
+    /** A pirate ship: a dark winged hull with a red rim; a ring closes round it as the cannon charges, and the eye glows when it is about to fire. */
+    private fun drawPirate(c: Canvas, s: SimSnapshot, i: Int, x: Float, y: Float, rad: Float, f: Float) {
+        val charge = s.hAux[i] / 100f
+        val hot = if (charge > 0.8f) 0.55f + 0.45f * Math.sin((nowS * 26f).toDouble()).toFloat() else 0f
+        sprites.glow(c, Sprites.RED, x, y, rad * (2.4f + charge), (0.22f + 0.3f * charge) * f)
+        c.save()
+        c.translate(x, y)
+        c.scale(rad, rad)
+        hull.alpha = (255 * f).toInt()
+        c.drawPath(shipPath, hull)
+        hullEdge.strokeWidth = 2.6f / rad
+        hullEdge.alpha = (240 * f).toInt()
+        c.drawPath(shipPath, hullEdge)
+        c.restore()
+        // the eye
+        fill.color = faded(Color.argb(255, 255, (80 + 120 * hot).toInt().coerceIn(0, 255), (60 + 60 * hot).toInt().coerceIn(0, 255)), f)
+        c.drawCircle(x, y - rad * 0.12f, rad * (0.16f + 0.08f * hot), fill)
+        // charge ring
+        if (charge > 0.05f) {
+            arc.set(x - rad * 1.45f, y - rad * 1.45f, x + rad * 1.45f, y + rad * 1.45f)
+            stroke.strokeWidth = 4f
+            stroke.color = faded(Color.argb(210, 255, (200 - 150 * charge).toInt(), 70), f)
+            c.drawArc(arc, -90f, 360f * charge, false, stroke)
+        }
+    }
+
+    /** A cannonball: a hot core with a short tail opposite to its heading. */
+    private fun drawShot(c: Canvas, s: SimSnapshot, i: Int, x: Float, y: Float, rad: Float, f: Float) {
+        var dx = lx(s.hPrevX[i]) - lx(s.hX[i])
+        var dy = ly(s.hPrevY[i]) - ly(s.hY[i])
+        val len = Math.sqrt((dx * dx + dy * dy).toDouble()).toFloat()
+        if (len < 0.01f) { dx = 0f; dy = -1f } else { dx /= len; dy /= len }
+        for (k in 1..4) sprites.glow(c, Sprites.ORANGE, x + dx * k * rad * 1.3f, y + dy * k * rad * 1.3f, rad * (2.2f - 0.4f * k), 0.5f * (1f - k / 5f) * f)
+        sprites.glow(c, Sprites.RED, x, y, rad * 3.2f, 0.7f * f)
+        fill.color = faded(Color.argb(255, 255, 240, 200), f)
+        c.drawCircle(x, y, rad * 0.9f, fill)
     }
 
     private fun drawComet(c: Canvas, s: SimSnapshot, i: Int, x: Float, y: Float, rad: Float, f: Float) {

@@ -72,12 +72,27 @@ class Autopilot(
         var spin = s.hostSigma * ((rate.toLong() * Tuning.SPIN_NUM / Tuning.SPIN_DEN * TWO_PI_Q16) shr 32).toInt()
         val margin = fx(26)
         for (step in 0 until Tuning.FLIGHT_MAX_TICKS) {
-            // the pull, as in Sim.flightTick
+            // the pull, as in Sim.flightTick (s11: wells and black holes first, hidden planets do not pull)
+            for (i in 0 until Sim.HCAP) {
+                val kind = s.hKind[i]
+                if (kind != Sim.H_WELL && kind != Sim.H_HOLE) continue
+                val dx = s.hX[i] - x
+                val dy = s.hY[i] - y
+                val d2 = lenSq(dx, dy)
+                val rw = s.hR[i]
+                if (d2 >= rw.toLong() * rw || d2 == 0L) continue
+                val d = distFromSq(d2)
+                if (d == 0) continue
+                val u = fxDiv(rw - d, rw)
+                val a = fxMul(fxMul(u, u), s.hSpeed[i])
+                vx += (a.toLong() * dx / d).toInt()
+                vy += (a.toLong() * dy / d).toInt()
+            }
             vx += pullX(s, x, y, s.hostX, 0, true)
             vy += pullX(s, x, y, s.hostX, 0, false)
             for (k in 1..4) {
                 val slot = (s.hostIdx + k) and (Sim.PCAP - 1)
-                if (s.pIdx[slot] != s.hostIdx + k) continue
+                if (s.pIdx[slot] != s.hostIdx + k || s.hideState(slot) == 2) continue
                 vx += pullX(s, x, y, s.pX[slot], s.pY[slot], true)
                 vy += pullX(s, x, y, s.pX[slot], s.pY[slot], false)
             }
@@ -91,13 +106,18 @@ class Autopilot(
             y += vy
             for (i in 0 until Sim.HCAP) {
                 val kind = s.hKind[i]
-                if (kind != Sim.H_SINGLE && kind != Sim.H_PAIR) continue
+                if (kind == Sim.H_HOLE) {
+                    val rc = Tuning.ORB_R + s.hAmp[i] + margin
+                    if (lenSq(s.hX[i] - x, s.hY[i] - y) <= rc.toLong() * rc) return false
+                    continue
+                }
+                if (kind != Sim.H_SINGLE && kind != Sim.H_PAIR && kind != Sim.H_BELT && kind != Sim.H_PIRATE && !(kind == Sim.H_SHOT && s.hState[i] == 1)) continue
                 val rr = Tuning.ORB_R + s.hR[i] + margin
                 if (lenSq(s.hX[i] - x, s.hY[i] - y) <= rr.toLong() * rr && s.shield == 0) return false
             }
             for (k in 1..4) {
                 val slot = (s.hostIdx + k) and (Sim.PCAP - 1)
-                if (s.pIdx[slot] != s.hostIdx + k) continue
+                if (s.pIdx[slot] != s.hostIdx + k || s.hideState(slot) == 2) continue
                 val rg = s.pRg[slot]
                 val d2 = lenSq(x - s.pX[slot], y - s.pY[slot])
                 if (d2 <= rg.toLong() * rg) {

@@ -209,8 +209,12 @@ class MainActivity : Activity() {
         override fun continuesUsed(): Int = services.continuesUsed()
         override fun canPayContinue(): Boolean = services.canPayContinue()
         override val continueShardCost: Int get() = app.arcskip.policy.Economy.CONTINUE_SHARDS
+        override fun isPro(): Boolean = services.isPro()
+        override fun founderSince(): String? = services.founderSince()
+        override fun runReport(): app.arcskip.ui.RunReport? = services.runReport(game.lastStats)
+        override fun flightLog(): app.arcskip.policy.FlightLog = services.flightLog()
         override fun canPayContinueRubies(): Boolean = services.canPayContinueRubies()
-        override val continueRubyCost: Int get() = app.arcskip.policy.Economy.CONTINUE_RUBIES
+        override val continueRubyCost: Int get() = services.continueRubyCost()
         override fun payToContinueRubies(): Boolean {
             if (!services.payContinueRubies()) return false
             game.revive()

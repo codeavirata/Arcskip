@@ -7,7 +7,7 @@ import { fakeD1 } from './fake-d1.mjs';
 
 const T = Date.UTC(2026, 11, 3, 10, 0, 0);
 const P = 'player-000000000001';
-const mkEnv = (extra = {}) => ({ DB: fakeD1(), SIM_VERSIONS: 's10', ...extra });
+const mkEnv = (extra = {}) => ({ DB: fakeD1(), SIM_VERSIONS: 's11', ...extra });
 const nonceOf = (n) => n.toString(16).padStart(32, '0');
 let counter = 1;
 

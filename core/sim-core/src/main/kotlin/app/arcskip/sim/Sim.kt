@@ -37,10 +37,20 @@ class Sim {
         const val H_PAIR = 2
         const val H_WELL = 3
         const val H_COMET = 4
+        /** s11, sectors 11+: a belt of rocks sliding across the flight line in one or two rows (each rock is a solid hazard). */
+        const val H_BELT = 5
+        /** s11, sectors 21+: a black hole. Pulls hard inside its radius; the core kills, shield or not. */
+        const val H_HOLE = 6
+        /** s11, sectors 31+: a pirate ship that patrols a gap, charges and fires a cannonball at the orb while it is in that gap. Solid. */
+        const val H_PIRATE = 7
+        /** s11: the cannonball of a pirate (its slot is reserved with the ship). Idle (hState 0) until fired; solid while in flight (hState 1). */
+        const val H_SHOT = 8
 
         const val M_NONE = 0
         const val M_DRIFT = 1
         const val M_PULSE = 2
+        /** s11, sectors 21+: a hide-and-seek planet. It fades out for a third of its cycle and cannot be captured (or pull) while hidden. */
+        const val M_HIDE = 3
 
         const val EV_LOCK = 1 // a = planet index, b = 1 if skip
         const val EV_RELEASE = 2 // a = 1 if sweet spot
@@ -53,6 +63,8 @@ class Sim {
         const val EV_COMET_RIDE = 9
         const val EV_REVIVE = 10
         const val EV_SCORE = 11 // a = points, b = total
+        const val EV_PIRATE_FIRE = 12 // a = hazard slot of the ship
+        const val EV_HOLE_DEATH = 13 // the orb fell into a black hole
 
         fun whyName(w: Int): String = when (w) {
             WHY_AST -> "AST"
@@ -80,6 +92,11 @@ class Sim {
     @JvmField var reviveCount = 0
     @JvmField var tier = 0
     @JvmField var yOrigin = 0L
+    /** Run statistics for the report screen. Not part of the state hash: they never feed back into the run. */
+    @JvmField var releases = 0
+    @JvmField var sweetReleases = 0
+    /** The kind of hazard that ended the run (H_SINGLE ... H_SHOT), or 0 for a drift, a collapsed ring or the run cap. */
+    @JvmField var killKind = 0
 
     // ---- time scale -----------------------------------------------------------------------------------------
     @JvmField var timeScale = ONE
@@ -199,6 +216,9 @@ class Sim {
         fever = false
         shield = 0
         reviveCount = 0
+        releases = 0
+        sweetReleases = 0
+        killKind = 0
         yOrigin = 0L
         timeScale = ONE
         hitStop = 0
@@ -260,6 +280,7 @@ class Sim {
         updateTimeScale()
         worldClock += timeScale
         savePrev()
+        stepPirates()
         updatePoses()
 
         when (state) {
@@ -351,11 +372,70 @@ class Sim {
                     hX[i] = hX0[i]
                     hY[i] = hY0[i]
                 }
-                H_COMET -> {
+                H_COMET, H_BELT -> {
                     val off = ((((hSpeed[i].toLong() * worldClock) shr 16) + hPh0[i]) % span).toInt()
                     hX[i] = if (hDir[i] > 0) Tuning.DRIFT_X_MIN + off else Tuning.DRIFT_X_MAX - off
                     hY[i] = hY0[i]
                 }
+                H_HOLE, H_SHOT -> {
+                    hX[i] = hX0[i]
+                    hY[i] = hY0[i]
+                }
+                H_PIRATE -> {
+                    hX[i] = hX0[i] + mulQ30(hAmp[i], Trig.sinQ30(phase(hPh0[i], hOmega[i])))
+                    hY[i] = hY0[i]
+                }
+            }
+        }
+    }
+
+    /** s11: 0 = the planet in [slot] is solid, 1 = it is about to vanish (flickers), 2 = it is hidden (cannot be captured and has no pull). */
+    fun hideState(slot: Int): Int {
+        if (pKind[slot] != M_HIDE) return 0
+        val q = phase(pPh0[slot], pOmega[slot]) ushr 20
+        return if (q >= Tuning.HIDE_FROM) 2 else if (q >= Tuning.HIDE_WARN) 1 else 0
+    }
+
+    /**
+     * s11: pirates. A ship counts up while the orb sits on, or flies from, the planet just before its gap; when the count reaches its
+     * period it fires one cannonball at where the orb will be. Cannonballs fly straight, in sim time, and die at the edge of the field
+     * or after a fixed life. Runs before [updatePoses], so the new pose of everything follows from this tick's state.
+     */
+    private fun stepPirates() {
+        for (i in 0 until HCAP) {
+            val k = hKind[i]
+            if (k == H_SHOT && hState[i] == 1) {
+                hX0[i] += fxMul(hAmp[i], timeScale)
+                hY0[i] += fxMul(hOmega[i], timeScale)
+                if (timeScale > 0 && --hSpeed[i] <= 0) hState[i] = 0
+                else if (hX0[i] < Tuning.DRIFT_X_MIN || hX0[i] > Tuning.DRIFT_X_MAX || hY0[i] < Tuning.DRIFT_Y_MIN || hY0[i] > Tuning.DRIFT_Y_MAX) hState[i] = 0
+            } else if (k == H_PIRATE) {
+                val j = hDir[i]
+                if (j < 0 || hKind[j] != H_SHOT || hGap[j] != hGap[i] || hState[j] != 0) continue
+                if (hostIdx != hGap[i] || (state != ORBITING && state != FLYING)) continue
+                if (timeScale > 0) hState[i]++
+                if (hState[i] < hSpeed[i]) continue
+                hState[i] = 0
+                // aim a little ahead of a flying orb, straight at a waiting one
+                val v = Tuning.SHOT_TICK
+                val dx0 = orbX - hX[i]
+                val dy0 = orbY - hY[i]
+                val d0 = distFromSq(lenSq(dx0, dy0))
+                if (d0 <= 0) continue
+                val lead = (d0.toLong() / v).toInt().coerceIn(0, 80)
+                val tx = orbX + (if (state == FLYING) velX * lead else 0)
+                val ty = orbY + (if (state == FLYING) velY * lead else 0)
+                val dx = tx - hX[i]
+                val dy = ty - hY[i]
+                val d = distFromSq(lenSq(dx, dy))
+                if (d <= 0) continue
+                hState[j] = 1
+                hX0[j] = hX[i]
+                hY0[j] = hY[i]
+                hAmp[j] = (v.toLong() * dx / d).toInt()
+                hOmega[j] = (v.toLong() * dy / d).toInt()
+                hSpeed[j] = Tuning.SHOT_LIFE_TICKS
+                emit(EV_PIRATE_FIRE, i, 0)
             }
         }
     }
@@ -415,6 +495,8 @@ class Sim {
         flightTicks = 0
         recordTap()
         clearArmed()
+        releases++
+        if (sweet) sweetReleases++
         if (sweet) {
             shield = 1
             award(Tuning.PTS_SWEET)
@@ -436,12 +518,12 @@ class Sim {
     @JvmField var magnus = true
 
     private fun flightTick() {
-        for (i in 0 until HCAP) if (hKind[i] == H_WELL) applyWell(i)
+        for (i in 0 until HCAP) if (hKind[i] == H_WELL || hKind[i] == H_HOLE) applyWell(i)
         if (planetGravity) pull(hostX, 0)
         var g = hostIdx + 1
         while (planetGravity && g <= hostIdx + 4) {
             val slot = g and (PCAP - 1)
-            if (pIdx[slot] == g) pull(pX[slot], pY[slot])
+            if (pIdx[slot] == g && hideState(slot) != 2) pull(pX[slot], pY[slot])
             g++
         }
         if (spin != 0 && magnus) {
@@ -527,14 +609,26 @@ class Sim {
     private fun testAsteroids() {
         for (i in 0 until HCAP) {
             val k = hKind[i]
-            if (k != H_SINGLE && k != H_PAIR) continue
+            if (k == H_HOLE) {
+                // s11: nothing leaves a black hole, shield or not
+                val rc = ORB_R_FX + hAmp[i]
+                if (lenSq(hX[i] - orbX, hY[i] - orbY) <= rc.toLong() * rc) {
+                    killKind = H_HOLE
+                    emit(EV_HOLE_DEATH, i, 0)
+                    die(WHY_AST)
+                    return
+                }
+                continue
+            }
+            if (k != H_SINGLE && k != H_PAIR && k != H_BELT && k != H_PIRATE && !(k == H_SHOT && hState[i] == 1)) continue
             val rr = ORB_R_FX + hR[i]
             if (lenSq(hX[i] - orbX, hY[i] - orbY) <= rr.toLong() * rr) {
                 if (shield > 0) {
                     shield = 0
-                    hKind[i] = H_NONE
+                    if (k == H_SHOT) hState[i] = 0 else hKind[i] = H_NONE
                     emit(EV_SHIELD_BREAK, i, 0)
                 } else {
+                    killKind = k
                     die(WHY_AST)
                     return
                 }
@@ -566,7 +660,7 @@ class Sim {
         var n = hostIdx + 1
         while (n <= hostIdx + 4) {
             val slot = n and (PCAP - 1)
-            if (pIdx[slot] == n) {
+            if (pIdx[slot] == n && hideState(slot) != 2) {
                 val rg = pRg[slot]
                 if (lenSq(orbX - pX[slot], orbY - pY[slot]) <= rg.toLong() * rg) {
                     lock(n, slot)
@@ -592,7 +686,7 @@ class Sim {
     private fun updateNearMiss() {
         for (i in 0 until HCAP) {
             val k = hKind[i]
-            if (k != H_SINGLE && k != H_PAIR) continue
+            if (k != H_SINGLE && k != H_PAIR && k != H_BELT) continue
             val band = ORB_R_FX + hR[i] + fx(Tuning.NEAR_BAND_AST)
             val inside = lenSq(hX[i] - orbX, hY[i] - orbY) <= band.toLong() * band
             val st = hState[i]
@@ -606,7 +700,7 @@ class Sim {
         var n = hostIdx + 1
         while (n <= hostIdx + 4) {
             val slot = n and (PCAP - 1)
-            if (pIdx[slot] == n) {
+            if (pIdx[slot] == n && hideState(slot) != 2) {
                 val band = pRg[slot] + fx(Tuning.NEAR_BAND_RING)
                 val inside = lenSq(orbX - pX[slot], orbY - pY[slot]) <= band.toLong() * band
                 val st = pNear[slot]
@@ -628,7 +722,7 @@ class Sim {
     }
 
     private fun clearArmed() {
-        for (i in 0 until HCAP) if (hState[i] == 1) hState[i] = 0
+        for (i in 0 until HCAP) if (hState[i] == 1 && (hKind[i] == H_SINGLE || hKind[i] == H_PAIR || hKind[i] == H_BELT)) hState[i] = 0
         for (i in 0 until PCAP) if (pNear[i] == 1) pNear[i] = 0
     }
 
@@ -750,6 +844,7 @@ class Sim {
         if (state != DEAD || endWhy == WHY_CAP || reviveCount >= Tuning.MAX_REVIVES) return false
         reviveTicks[reviveLogged++] = tick
         reviveCount++
+        killKind = 0
         state = ORBITING
         endWhy = WHY_NONE
         ringR = hostR0
@@ -944,6 +1039,17 @@ class Sim {
         pJit[slot] = (((r.nextLong() ushr 1) % (2L * Tuning.SWEET_JITTER + 1)) - Tuning.SWEET_JITTER).toInt()
         pNear[slot] = 0
 
+        // s11: from sector 21 every other planet may play hide and seek. Its own seeded draw comes after all the s10 draws, so they are unchanged.
+        if (kind == M_NONE && n >= 2 && (n and 1) == 0 && Tuning.hidePct(t) > 0) {
+            r.reseed(hashN(seed, n, Tuning.SALT_HIDE))
+            if (r.chance(Tuning.hidePct(t))) {
+                pKind[slot] = M_HIDE
+                pPh0[slot] = (r.nextLong() ushr 32).toInt()
+                pOmega[slot] = ((1L shl 32) * 1000 / (Tuning.HZ.toLong() * r.range(2800, 4000))).toInt()
+                pAmp[slot] = 0
+            }
+        }
+
         if (n >= 1) spawnHazard(n, t, prevX, prevY, x, y)
         lastX = x
         lastY = y
@@ -955,7 +1061,93 @@ class Sim {
         return -1
     }
 
+    private fun freeCount(): Int {
+        var c = 0
+        for (i in 0 until HCAP) if (hKind[i] == H_NONE) c++
+        return c
+    }
+
+    /**
+     * s11: a belt, a black hole or a pirate ship takes the place of the gap's ordinary hazards. Returns false when the draw says no or there
+     * is no room for it (the ordinary roll then runs as in s10).
+     */
+    private fun spawnSpecial(n: Int, t: Int, ax: Int, ay: Int, bx: Int, by: Int): Boolean {
+        val pct = Tuning.specialPct(t)
+        if (pct <= 0) return false
+        val r = rng
+        r.reseed(hashN(seed, n, Tuning.SALT_SPECIAL))
+        if (!r.chance(pct)) return false
+        val roll = r.below(100)
+        val kind = when {
+            t < 20 -> H_BELT
+            t < 30 -> if (roll < 45) H_BELT else H_HOLE
+            t < 40 -> if (roll < 30) H_BELT else if (roll < 60) H_HOLE else H_PIRATE
+            else -> if (roll < 25) H_BELT else if (roll < 55) H_HOLE else H_PIRATE
+        }
+        val ramp = Tuning.ramp(t)
+        val hy = ay + ((by - ay).toLong() * 50 / 100).toInt()
+        val midX = ax + ((bx - ax).toLong() * 50 / 100).toInt()
+        val side = r.sign()
+        when (kind) {
+            H_BELT -> {
+                val rows = if (t >= 40) 2 else 1
+                val perDraw = r.below(2)
+                val per = if (rows == 2) 3 else 3 + perDraw
+                if (freeCount() < rows * per) return false
+                val span = Tuning.COMET_SPAN_U
+                val beltRamp = 100 + (ramp - 100) / 2
+                var dir = r.sign()
+                for (row in 0 until rows) {
+                    val sp = r.range(60, 95) * beltRamp / 100
+                    val rowY = hy + (if (rows == 1) 0 else (row * 2 - 1) * fx(46))
+                    val base = r.below(span)
+                    val rad = fx(r.range(Tuning.BELT_R_MIN, if (rows == 2) Tuning.BELT_R_MAX - 3 else Tuning.BELT_R_MAX))
+                    for (k in 0 until per) {
+                        val i = freeHazard()
+                        fillHazard(i, H_BELT, n - 1, 0, rowY)
+                        hR[i] = rad
+                        hSpeed[i] = fx(sp) / Tuning.HZ
+                        hDir[i] = dir
+                        hPh0[i] = fx((base + k * span / per + r.range(-span / (per * 6), span / (per * 6)) + span) % span)
+                    }
+                    dir = -dir
+                }
+            }
+            H_HOLE -> {
+                val off = side * fx(r.range(0, 70))
+                val i = freeHazard()
+                if (i < 0) return false
+                fillHazard(i, H_HOLE, n - 1, iclamp(midX + off, fx(210), fx(CORRIDOR_W_U - 210)), hy)
+                hR[i] = fx(Tuning.HOLE_RADIUS_U)
+                hAmp[i] = fx(Tuning.HOLE_CORE_U)
+                hSpeed[i] = (Tuning.WELL_G_TICK2.toLong() * ramp / 100 * 12 / 5).toInt()
+            }
+            else -> { // pirate
+                if (freeCount() < 2) return false
+                val i = freeHazard()
+                hKind[i] = H_PIRATE // reserve i so the second search skips it
+                val j = freeHazard()
+                hKind[i] = H_NONE
+                val aU = r.range(120, 200)
+                val v = r.range(50, 90) * ramp / 100
+                val period = r.range(110, 150)
+                fillHazard(i, H_PIRATE, n - 1, iclamp(midX, fx(aU) + fx(Tuning.PIRATE_R_U) + fx(60), fx(CORRIDOR_W_U) - fx(aU) - fx(Tuning.PIRATE_R_U) - fx(60)), hy)
+                hR[i] = fx(Tuning.PIRATE_R_U)
+                hAmp[i] = fx(aU)
+                hOmega[i] = r.sign() * (v.toLong() * INV_TWO_PI_Q32 / (aU.toLong() * Tuning.HZ)).toInt()
+                hPh0[i] = (r.nextLong() ushr 32).toInt()
+                hSpeed[i] = period
+                hState[i] = period * 40 / 100
+                hDir[i] = j
+                fillHazard(j, H_SHOT, n - 1, 0, hy)
+                hR[j] = fx(Tuning.SHOT_R_U)
+            }
+        }
+        return true
+    }
+
     private fun spawnHazard(n: Int, t: Int, ax: Int, ay: Int, bx: Int, by: Int) {
+        if (t >= 10 && spawnSpecial(n, t, ax, ay, bx, by)) return
         val side = spawnHazardOne(n, t, ax, ay, bx, by, Tuning.SALT_HAZARD, 0)
         if (side == 0) return
         // s6: from level 6 a gap can hold a second hazard, on the other side of the corridor, from its own seeded draw

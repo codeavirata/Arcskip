@@ -42,7 +42,7 @@ object IntegrationTests {
             val ev = IntArray(16)
             val ends = IntArray(8)
             val tiersReached = IntArray(Tuning.TIERS)
-            val hazardSeen = IntArray(5)
+            val hazardSeen = IntArray(9)
             val sim = Sim()
             val bots = listOf(
                 Autopilot(), Autopilot(preferSkip = true), Autopilot(preferSkip = true, waitForSweet = true),
@@ -66,11 +66,11 @@ object IntegrationTests {
             println("       $runs runs, $ticks ticks")
             println("       events: lock=${ev[Sim.EV_LOCK]} release=${ev[Sim.EV_RELEASE]} near=${ev[Sim.EV_NEAR_MISS]} shieldBreak=${ev[Sim.EV_SHIELD_BREAK]} " +
                 "feverOn=${ev[Sim.EV_FEVER_ON]} feverOff=${ev[Sim.EV_FEVER_OFF]} tier=${ev[Sim.EV_TIER]} comet=${ev[Sim.EV_COMET_RIDE]} revive=${ev[Sim.EV_REVIVE]} death=${ev[Sim.EV_DEATH]}")
-            println("       ends: AST=${ends[1]} DRIFT=${ends[2]} COLL=${ends[3]} CAP=${ends[4]}; hazards seen single=${hazardSeen[1]} pair=${hazardSeen[2]} well=${hazardSeen[3]} comet=${hazardSeen[4]}")
+            println("       ends: AST=${ends[1]} DRIFT=${ends[2]} COLL=${ends[3]} CAP=${ends[4]}; hazards seen single=${hazardSeen[1]} pair=${hazardSeen[2]} well=${hazardSeen[3]} comet=${hazardSeen[4]} belt=${hazardSeen[5]} hole=${hazardSeen[6]} pirate=${hazardSeen[7]} shot=${hazardSeen[8]}")
             for (e in intArrayOf(Sim.EV_LOCK, Sim.EV_RELEASE, Sim.EV_NEAR_MISS, Sim.EV_SHIELD_BREAK, Sim.EV_FEVER_ON, Sim.EV_FEVER_OFF, Sim.EV_TIER, Sim.EV_COMET_RIDE, Sim.EV_REVIVE, Sim.EV_DEATH)) {
                 h.check(ev[e] > 0, "event type $e occurred in play")
             }
-            for (k in 1..4) h.check(hazardSeen[k] > 0, "hazard kind $k was on the board")
+            for (k in 1..8) h.check(hazardSeen[k] > 0, "hazard kind $k was on the board")
             for (t in 0 until 5) h.check(tiersReached[t] > 0, "tier $t reached")
             h.check(ends[1] > 0 && ends[2] > 0 && ends[3] > 0, "asteroid, drift and collapse deaths all occurred")
         }

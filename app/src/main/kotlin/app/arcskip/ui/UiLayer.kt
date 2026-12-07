@@ -20,6 +20,7 @@ import android.widget.TextView
 import android.widget.Toast
 import app.arcskip.BuildConfig
 import app.arcskip.engine.render.UiState
+import app.arcskip.policy.Economy
 import app.arcskip.policy.RubyRewards
 import app.arcskip.policy.SectorBook
 import app.arcskip.sim.Tuning
@@ -76,6 +77,13 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         /** Pays for the offered continue with Star Shards and revives. False when it cannot be paid now. */
         fun payToContinue(): Boolean
         /** Any offered continue can be paid in Rubies when the player has them. The run still counts as assisted. */
+        /** Pro is owned (it is the "remove ads" product, sold as ArcSkip Pro). */
+        fun isPro(): Boolean
+        /** "07.12.2026" when the Founder's Pack is owned, else null. */
+        fun founderSince(): String?
+        /** What the run that just ended did; null before the first. */
+        fun runReport(): RunReport?
+        fun flightLog(): app.arcskip.policy.FlightLog
         fun canPayContinueRubies(): Boolean
         val continueRubyCost: Int
         fun payToContinueRubies(): Boolean
@@ -137,7 +145,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         fun testShards()
     }
 
-    private enum class Screen { HOME, HOWTO, SETTINGS, RANKS, SHOP, DAILY, MISSIONS, LOCKER, SECTORS }
+    private enum class Screen { HOME, HOWTO, SETTINGS, RANKS, SHOP, DAILY, MISSIONS, LOCKER, SECTORS, PILOT }
 
     private val scroll = ScrollView(ctx)
     private val holder = FrameLayout(ctx)
@@ -263,6 +271,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
                 Screen.MISSIONS -> buildMissions()
                 Screen.LOCKER -> buildLocker()
                 Screen.SECTORS -> buildSectors()
+                Screen.PILOT -> buildPilot()
             },
         )
     }
@@ -638,7 +647,8 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         c.addView(full(NavRow(context, "Rate on Google Play", "Opens the store page. Rating there is always your choice and earns nothing", null) { host.openPlayListing() }, 8f))
         c.addView(Ui.gap(context, 18f))
         c.addView(full(Ui.label(context, "Support").also { it.gravity = Gravity.START }))
-        c.addView(full(NavRow(context, "Remove ads", if (host.shopState().removeAds) "Thank you, ads are off" else "One purchase, no banners or full-screen ads", null, Ui.GOLD) { goto(Screen.SHOP) }, 8f))
+        c.addView(full(NavRow(context, "ArcSkip Pro", if (host.shopState().removeAds) "Thank you. Ads are off and your Flight Log is open" else "No ads, +" + Economy.PRO_SHARD_BONUS_PCT + "% shards, Run Report and Flight Log", null, Ui.CYAN) { goto(Screen.SHOP) }, 8f))
+        c.addView(full(NavRow(context, "Pilot card", if (host.founderSince() != null) "Founder since " + host.founderSince() else "Your record, Flight Log and Founder crest", null, Ui.GOLD) { goto(Screen.PILOT) }, 8f))
         if (host.adPreviewAvailable) {
             c.addView(Ui.gap(context, 18f))
             c.addView(full(Ui.label(context, "Ad preview (test build)", Ui.GOLD).also { it.gravity = Gravity.START }))
@@ -809,6 +819,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         }
         row.addView(badge, LinearLayout.LayoutParams(Ui.dp(context, 32f), Ui.dp(context, 32f)))
         row.addView(Ui.text(context, if (r.me) r.name + "  (you)" else r.name, Ui.BODY, if (r.me) Ui.CYAN else Ui.TEXT, bold = r.me, gravity = Gravity.START).also { it.setPadding(Ui.dp(context, 12f), 0, 0, 0); it.maxLines = 1; it.ellipsize = android.text.TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        if (r.me && host.founderSince() != null) row.addView(IconView(context, Icon.STAR, Ui.GOLD).also { it.contentDescription = "Founder" }, LinearLayout.LayoutParams(Ui.dp(context, 16f), Ui.dp(context, 16f)).also { it.rightMargin = Ui.dp(context, 8f) })
         if (r.assisted) row.addView(Ui.text(context, "ASSISTED", Ui.MICRO, Ui.PINK, bold = true, spacing = 0.1f).also { it.setPadding(0, 0, Ui.dp(context, 8f), 0); it.contentDescription = "This run used a continue" })
         row.addView(Ui.text(context, Ui.grouped(r.score), 16f, if (medal != 0) medal else Ui.TEXT, bold = true))
         return row
@@ -830,8 +841,42 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         have.addView(currencyChip(Icon.RUBY, Ui.RED, st.rubies, "Rubies", 20f, 18f), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.leftMargin = Ui.dp(context, 8f) })
         c.addView(full(have))
 
-        // 2. Rubies: packs
-        c.addView(sectionHead("Get Rubies", "Orbs, trails, palettes and continues"))
+        // 2. three different things, said in three words each
+        val pitch = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        pitch.addView(weighted(pitchChip("PRO", "Play better", Ui.CYAN), 0f, 3f))
+        pitch.addView(weighted(pitchChip("FOUNDER", "Be remembered", Ui.GOLD), 3f, 3f))
+        pitch.addView(weighted(pitchChip("RUBIES", "Make it yours", Ui.RED), 3f, 0f))
+        c.addView(full(pitch, 14f))
+
+        // 3. Pro: for the player who plays every day
+        c.addView(sectionHead("ArcSkip Pro", "For players who fly every day. One purchase, yours for good."))
+        c.addView(full(perkCard(
+            "PRO", Ui.CYAN, Icon.AD,
+            listOf(
+                "No banners and no full-screen ads. A video to continue stays your choice.",
+                "+" + Economy.PRO_SHARD_BONUS_PCT + "% Star Shards from every run you finish.",
+                "Run Report after every run: your sweet throws, planets locked and what ended it.",
+                "Flight Log: your lifetime accuracy, best combo and what ends your runs most.",
+            ),
+            s.removeAds, s.removeAdsPrice, "OPEN FLIGHT LOG", { goto(Screen.PILOT) }, { buy(true) },
+        )))
+
+        // 4. Founder: for the supporter who wants to stand out
+        c.addView(sectionHead("Founder's Pack", "For the first supporters. Items you cannot buy any other way."))
+        c.addView(full(Poster(context, "FOUNDER'S", "PACK", "Crown, flame and dusk", "EXCLUSIVE")))
+        c.addView(full(perkCard(
+            "FOUNDER", Ui.GOLD, Icon.HEART,
+            listOf(
+                "Founder Crown: a golden orb with a halo and a crown. Not for sale with Rubies.",
+                "Founder Flame trail and Founder Dusk palette.",
+                "A gold Founder crest on your Pilot card and your own row on the board.",
+                "The day you joined, kept on your Pilot card for good.",
+            ),
+            s.founders, s.foundersPrice, "OPEN PILOT CARD", { goto(Screen.PILOT) }, { buy(false) },
+        ), 10f))
+
+        // 5. Rubies: for the collector and the comeback
+        c.addView(sectionHead("Rubies", "Pay as you go: orbs, trails, palettes and continues. They never change the physics."))
         val packs = host.rubyPacks()
         for (pair in packs.chunked(2)) {
             val r = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
@@ -840,27 +885,47 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
             }
             c.addView(full(r, 8f))
         }
-
-        // 3. the free way
-        c.addView(sectionHead("Earn Rubies free", "Play and they come"))
-        c.addView(full(buildRubyCard(st)))
+        c.addView(full(buildRubyCard(st), 12f))
         c.addView(full(Ui.text(context, "Free Rubies: guided first run 5  ·  first gold medal in a world 5  ·  a finished world 10  ·  every 7-day Daily streak 3", 12.5f, Ui.DIM, gravity = Gravity.START).also { it.setLineSpacing(0f, 1.2f) }, 8f))
-
-        // 4. where they go
-        c.addView(sectionHead("Spend them", "They never change the physics"))
-        c.addView(full(NavRow(context, "Premium orbs", "Fireball, Diamond, Neutron Star, Starship and more", "from 80") { lockerKind = "ORB"; lockerIdx = -1; goto(Screen.LOCKER) }))
+        c.addView(full(NavRow(context, "Premium orbs", "Fireball, Diamond, Neutron Star, Starship and more", "from 80") { lockerKind = "ORB"; lockerIdx = -1; goto(Screen.LOCKER) }, 12f))
         c.addView(full(NavRow(context, "Trails and palettes", "A new glow behind the orb, a new sky", "from 120") { lockerKind = "TRAIL"; lockerIdx = -1; goto(Screen.LOCKER) }, 8f))
-        c.addView(full(Ui.text(context, "A continue costs " + host.continueRubyCost + " Rubies, as often as you like. Runs that use one go to the assisted board.", 12.5f, Ui.DIM, gravity = Gravity.START).also { it.setLineSpacing(0f, 1.2f) }, 8f))
+        c.addView(full(Ui.text(context, "A continue costs " + Economy.CONTINUE_RUBIES + " Rubies, and every one you take in the same run costs more than the last. Runs that use one go to the assisted board.", 12.5f, Ui.DIM, gravity = Gravity.START).also { it.setLineSpacing(0f, 1.2f) }, 8f))
 
-        // 5. support the game
-        c.addView(sectionHead("Support ArcSkip", "One-time purchases"))
-        c.addView(full(Poster(context, "FOUNDER'S", "PACK", "Orb, trail and palette", "BEST VALUE")))
-        if (s.founders) c.addView(full(Ui.display(context, "OWNED", 22f, Ui.GREEN, 0.2f), 10f))
-        else c.addView(full(GlowButton(context, s.foundersPrice, GlowButton.Kind.PRIMARY, null).also { it.setOnClickListener { buy(false) } }, 10f))
-        c.addView(full(productCard("REMOVE ADS", "No banners and no full-screen ads between runs. Watching an ad to continue a run stays your choice.", s.removeAds, s.removeAdsPrice, Ui.CYAN, Icon.AD) { buy(true) }, 16f))
-        c.addView(full(GlowButton(context, "RESTORE PURCHASES", GlowButton.Kind.GHOST).also { it.setOnClickListener { host.restorePurchases { msg -> post { Toast.makeText(context, msg, Toast.LENGTH_SHORT).show(); goto(Screen.SHOP) } } } }, 14f))
+        c.addView(full(GlowButton(context, "RESTORE PURCHASES", GlowButton.Kind.GHOST).also { it.setOnClickListener { host.restorePurchases { msg -> post { Toast.makeText(context, msg, Toast.LENGTH_SHORT).show(); goto(Screen.SHOP) } } } }, 18f))
         bannerPad(c)
         return c
+    }
+
+    /** One third of the strip at the top of the Shop: a name and what it is for, in the colour of its card below. */
+    private fun pitchChip(name: String, line: String, accent: Int): LinearLayout = column().apply {
+        val p = Ui.dp(context, 8f)
+        setPadding(p, p, p, p)
+        background = Ui.glass(context, 3f, accent = (accent and 0x00FFFFFF) or (0xA0 shl 24))
+        addView(Ui.text(context, name, Ui.MICRO, accent, bold = true, spacing = 0.14f))
+        addView(Ui.text(context, line, 12.5f, Ui.TEXT, bold = true))
+    }
+
+    /** A one-time offer: what it is, the list of things it gives, and either its price or "OWNED" with a way to open what it unlocked. */
+    private fun perkCard(title: String, accent: Int, icon: Icon, perks: List<String>, owned: Boolean, price: String, openLabel: String, onOpen: () -> Unit, onBuy: () -> Unit): LinearLayout {
+        val card = column().apply {
+            val p = Ui.dp(context, 16f)
+            setPadding(p, p, p, p)
+            background = Ui.glass(context, 3f, accent = (accent and 0x00FFFFFF) or (0xB0 shl 24))
+        }
+        val head = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        head.addView(IconView(context, icon, accent), LinearLayout.LayoutParams(Ui.dp(context, 26f), Ui.dp(context, 26f)))
+        head.addView(Ui.display(context, title, 26f, Ui.TEXT, 0.06f, Gravity.START).also { it.setPadding(Ui.dp(context, 10f), 0, 0, 0) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        if (owned) head.addView(Ui.text(context, "OWNED", Ui.LABEL, Ui.GREEN, bold = true, spacing = 0.2f))
+        card.addView(full(head))
+        for ((i, line) in perks.withIndex()) {
+            val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+            row.addView(IconView(context, Icon.CHECK, accent), LinearLayout.LayoutParams(Ui.dp(context, 18f), Ui.dp(context, 18f)).also { it.topMargin = Ui.dp(context, 2f) })
+            row.addView(Ui.text(context, line, 13.5f, Ui.TEXT, gravity = Gravity.START).also { it.setLineSpacing(0f, 1.2f); it.setPadding(Ui.dp(context, 10f), 0, 0, 0) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            card.addView(full(row, if (i == 0) 12f else 8f))
+        }
+        if (owned) card.addView(full(GlowButton(context, openLabel, GlowButton.Kind.SECONDARY, null).also { it.setOnClickListener { onOpen() } }, 14f))
+        else card.addView(full(GlowButton(context, price, GlowButton.Kind.GOLD, null).also { it.setOnClickListener { onBuy() } }, 14f))
+        return card
     }
 
     /** A section title with a one-line reason, so each part of the shop says what it is for. */
@@ -887,7 +952,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         row.addView(IconView(context, Icon.RUBY, Ui.RED), LinearLayout.LayoutParams(Ui.dp(context, 22f), Ui.dp(context, 22f)))
         row.addView(Ui.display(context, pk.rubies.toString(), 34f, Ui.TEXT, 0.02f, Gravity.START).also { it.setPadding(Ui.dp(context, 6f), 0, 0, 0) })
         card.addView(row)
-        card.addView(Ui.text(context, "about " + (pk.rubies / host.continueRubyCost) + " continues", 12f, Ui.DIM, gravity = Gravity.START))
+        card.addView(Ui.text(context, "about " + Economy.continuesFor(pk.rubies.toLong()) + " continues in a run", 12f, Ui.DIM, gravity = Gravity.START))
         card.addView(Ui.gap(context, 8f))
         card.addView(full(GlowButton(context, pk.price, GlowButton.Kind.GOLD, null).also { b ->
             b.heightDp = 46f
@@ -911,24 +976,123 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         return card
     }
 
-    private fun productCard(title: String, body: String, owned: Boolean, price: String, accent: Int, icon: Icon, onBuy: () -> Unit): LinearLayout {
+    private fun buy(removeAds: Boolean) {
+        host.buy(removeAds) { msg -> post { Toast.makeText(context, msg, Toast.LENGTH_SHORT).show(); if (screen == Screen.SHOP) goto(Screen.SHOP) } }
+    }
+
+    // ---- Pro: Run Report, Flight Log ------------------------------------------------------------------------------------
+
+    /** After a run: the full Pro report, or a single tappable line showing what Pro would add. */
+    private fun buildRunReport(): LinearLayout {
         val card = column().apply {
-            val p = Ui.dp(context, 16f)
+            val p = Ui.dp(context, 14f)
             setPadding(p, p, p, p)
-            background = Ui.glass(context, 3f, accent = (accent and 0x00FFFFFF) or (0xB0 shl 24))
+            background = Ui.glass(context, 3f, accent = (Ui.CYAN and 0x00FFFFFF) or (0xA0 shl 24))
         }
+        val pro = host.isPro()
+        val rep = host.runReport()
         val head = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        head.addView(IconView(context, icon, accent), LinearLayout.LayoutParams(Ui.dp(context, 26f), Ui.dp(context, 26f)))
-        head.addView(Ui.display(context, title, 26f, Ui.TEXT, 0.06f, Gravity.START).also { it.setPadding(Ui.dp(context, 10f), 0, 0, 0) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        if (owned) head.addView(Ui.text(context, "OWNED", Ui.LABEL, Ui.GREEN, bold = true, spacing = 0.2f))
+        head.addView(Ui.display(context, "RUN REPORT", 18f, Ui.TEXT, 0.06f, Gravity.START), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        head.addView(Ui.text(context, "PRO", Ui.MICRO, Ui.CYAN, bold = true, spacing = 0.2f))
         card.addView(full(head))
-        card.addView(full(Ui.text(context, body, 13.5f, Ui.DIM, gravity = Gravity.START).also { it.setLineSpacing(0f, 1.2f) }, 10f))
-        if (!owned) card.addView(full(GlowButton(context, price, GlowButton.Kind.GOLD, null).also { it.setOnClickListener { onBuy() } }, 10f))
+        if (pro && rep != null) {
+            card.addView(full(statLine("Sweet throws", rep.sweet.toString() + " of " + rep.releases + "  (" + rep.sweetPct + "%)", Ui.CYAN), 8f))
+            card.addView(full(statLine("Planets locked", rep.catches.toString(), Ui.TEXT), 2f))
+            card.addView(full(statLine("Ended by", rep.cause, Ui.PINK), 2f))
+            card.addView(full(Ui.text(context, tipFor(rep), 12.5f, Ui.DIM, gravity = Gravity.START).also { it.setLineSpacing(0f, 1.2f) }, 8f))
+        } else if (pro) {
+            card.addView(full(Ui.text(context, "No report for a replayed run.", 12.5f, Ui.DIM, gravity = Gravity.START), 6f))
+        } else {
+            card.addView(full(Ui.text(context, "See how many throws were sweet, what ended the run, and a tip for the next one.", 13f, Ui.DIM, gravity = Gravity.START).also { it.setLineSpacing(0f, 1.2f) }, 6f))
+            card.addView(full(Ui.text(context, "UNLOCK WITH PRO", Ui.LABEL, Ui.CYAN, bold = true, spacing = 0.14f, gravity = Gravity.START), 8f))
+            card.isClickable = true
+            card.setOnClickListener { settleHeld(); host.leaveGameOver(false); openAfterMenu = Screen.SHOP; host.toMenu() }
+        }
         return card
     }
 
-    private fun buy(removeAds: Boolean) {
-        host.buy(removeAds) { msg -> post { Toast.makeText(context, msg, Toast.LENGTH_SHORT).show(); if (screen == Screen.SHOP) goto(Screen.SHOP) } }
+    /** One plain-spoken tip from the numbers of the run, so the report is something to act on and not only to read. */
+    private fun tipFor(r: RunReport): String = when {
+        r.releases < 3 -> "Too short to read. Fly a little further and the tips begin."
+        r.sweetPct < 40 -> "Aim for the bright arc on the ring. Throws inside it fly straight to the next planet."
+        r.cause == "Black hole" -> "Black holes pull the orb in. Throw early and wide, away from the dark disc."
+        r.cause == "Pirates" -> "Pirates fire along their line. Cross it quickly, or wait for the shot to pass."
+        r.cause == "Asteroid belt" -> "Slip through a gap in the belt. Do not cut across a rock."
+        r.cause == "Drifted away" -> "Late release. Let go a touch sooner so the orb reaches the next ring."
+        r.sweetPct >= 80 -> "Clean flying. The next gain is in the combo, so keep the catches coming."
+        else -> "A steady run. Hold for the arc a little longer before you release."
+    }
+
+    // ---- Pilot card: record, Flight Log, Founder crest --------------------------------------------------------------------
+
+    private fun buildPilot(): LinearLayout {
+        val c = page("Pilot card")
+        val since = host.founderSince()
+        val pro = host.isPro()
+        val log = host.flightLog()
+
+        // the card itself
+        val card = column().apply {
+            val p = Ui.dp(context, 18f)
+            setPadding(p, p, p, p)
+            background = Ui.glass(context, 3f, accent = ((if (since != null) Ui.GOLD else Ui.CYAN) and 0x00FFFFFF) or (0xC0 shl 24))
+        }
+        card.addView(Ui.text(context, if (since != null) "FOUNDER" else "PILOT", Ui.MICRO, if (since != null) Ui.GOLD else Ui.CYAN, bold = true, spacing = 0.3f, gravity = Gravity.START))
+        card.addView(Ui.display(context, host.playerName.ifEmpty { "Pilot" }.uppercase(), 34f, Ui.TEXT, 0.04f, Gravity.START).also { it.maxLines = 1 })
+        card.addView(full(statLine("Best score", Ui.grouped(store.best), Ui.GOLD), 10f))
+        card.addView(full(statLine("Deepest sector", String.format("%02d", log.bestSector + 1), Ui.TEXT), 2f))
+        card.addView(full(statLine("Best combo", "x" + log.bestStreak, Ui.TEXT), 2f))
+        if (since != null) card.addView(full(Ui.text(context, "Founder since " + since + ". Thank you for being here first.", 13f, Ui.GOLD, gravity = Gravity.START), 10f))
+        c.addView(full(card))
+
+        // Founder block: the certificate, or the way to get it
+        if (since == null) {
+            c.addView(sectionHead("Founder crest", "Only the first supporters can wear it."))
+            c.addView(full(NavRow(context, "Founder's Pack", "Crown orb, Flame trail, Dusk palette and this crest", null, Ui.GOLD) { goto(Screen.SHOP) }))
+        }
+
+        // Flight Log block: the numbers, or the way to open them
+        c.addView(sectionHead("Flight Log", if (pro) "Your lifetime throws and what ends your runs." else "A Pro feature: your lifetime accuracy and what ends your runs."))
+        if (!pro) {
+            c.addView(full(Ui.text(context, "Every run you fly adds to a log of how you throw. Pro opens it.", 13.5f, Ui.DIM, gravity = Gravity.START).also { it.setLineSpacing(0f, 1.2f) }))
+            c.addView(full(NavRow(context, "ArcSkip Pro", "No ads, +" + Economy.PRO_SHARD_BONUS_PCT + "% shards, Run Report, Flight Log", null, Ui.CYAN) { goto(Screen.SHOP) }, 10f))
+        } else {
+            val box = column().apply {
+                val p = Ui.dp(context, 14f)
+                setPadding(p, p, p, p)
+                background = Ui.glass(context, 3f, accent = (Ui.CYAN and 0x00FFFFFF) or (0xA0 shl 24))
+            }
+            box.addView(full(statLine("Runs flown", log.runs.toString(), Ui.TEXT)))
+            box.addView(full(statLine("Planets locked", log.catches.toString(), Ui.TEXT), 2f))
+            box.addView(full(statLine("Sweet throws", log.sweetPct.toString() + "%", Ui.CYAN), 2f))
+            val top = log.topCause()
+            box.addView(full(statLine("Most often ended by", top?.label ?: "-", Ui.PINK), 2f))
+            c.addView(full(box))
+            if (log.runs > 0) {
+                c.addView(full(Ui.label(context, "What ended your runs", Ui.DIM, Ui.LABEL).also { it.gravity = Gravity.START }, 14f))
+                val most = log.lost.values.maxOrNull() ?: 1
+                for (cause in app.arcskip.policy.DeathCause.values()) {
+                    val n = log.lostTo(cause)
+                    if (n <= 0) continue
+                    c.addView(full(causeBar(cause.label, n, most), 6f))
+                }
+            }
+        }
+        bannerPad(c)
+        return c
+    }
+
+    /** A label, a bar scaled to the most common cause, and the count. */
+    private fun causeBar(label: String, n: Int, most: Int): LinearLayout = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        addView(Ui.text(context, label, 13f, Ui.TEXT, gravity = Gravity.START), LinearLayout.LayoutParams(Ui.dp(context, 120f), ViewGroup.LayoutParams.WRAP_CONTENT))
+        val track = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        val w = (n * 100f / maxOf(most, 1)).coerceIn(4f, 100f)
+        track.addView(View(context).apply { setBackgroundColor(Ui.PINK) }, LinearLayout.LayoutParams(0, Ui.dp(context, 8f), w))
+        track.addView(View(context), LinearLayout.LayoutParams(0, Ui.dp(context, 8f), 100f - w))
+        addView(track, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        addView(Ui.text(context, n.toString(), 13f, Ui.DIM, bold = true).also { it.setPadding(Ui.dp(context, 10f), 0, 0, 0) })
     }
 
     // ---- League card (on the Ranks screen) ---------------------------------------------------------------------------
@@ -1264,6 +1428,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
                 stats.addView(full(statLine("Medal", if (!worldOpen && !offered) "WORLD LOCKED" else Medal.name(medal).uppercase(), if (!worldOpen && !offered) Ui.DIM else Medal.color(medal)), 2f))
             }
             c.addView(full(stats, 16f))
+            c.addView(full(buildRunReport(), 10f))
             val shards = host.runShards(score)
             val ready = host.missions().count { it.done && !it.claimed }
             if (shards > 0) {

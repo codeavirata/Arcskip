@@ -9,7 +9,7 @@ import app.arcskip.sim.fx.perTickFx
  * Changing anything here (or any table or sim source) requires a new SIM_VERSION.
  */
 object Tuning {
-    const val SIM_VERSION = "s10"
+    const val SIM_VERSION = "s11"
     const val HZ = 120
     const val TICK_NS = 8_333_333L
     /** s8: 45 minutes, so the deep sectors (score in the thousands) are reachable by a perfect run. */
@@ -87,6 +87,25 @@ object Tuning {
     fun triadPct(t: Int): Int = if (t < 20) 0 else minOf(60, 20 + 2 * (t - 20))
     fun cometTwinPct(t: Int): Int = if (t < 30) 0 else minOf(60, 25 + 2 * (t - 30))
     fun triplePct(t: Int): Int = if (t < 40) 0 else minOf(60, 20 + 3 * (t - 40))
+
+    // ---- s11: late-game hazards (sectors 11 and up; sectors 1 to 10 are unchanged) ------------------------------------------------
+    // World 2 (sectors 11-20): asteroid belts. World 3 (21-30): black holes and hide-and-seek planets. World 4 (31-40): pirate ships.
+    // World 5 (41-50): all of them, more often. A gap holds either one of these special hazards or the ordinary hazards of s10, never both.
+    /** Percent chance that the gap in front of a planet holds a special hazard instead of an ordinary one. */
+    fun specialPct(t: Int): Int = if (t < 10) 0 else minOf(44, 14 + 2 * (t - 10))
+    /** Percent chance that an eligible planet (every other one, from sector 21) hides and shows in a cycle. */
+    fun hidePct(t: Int): Int = if (t < 20) 0 else minOf(40, 12 + 2 * (t - 20))
+    const val HIDE_WARN = 2700
+    const val HIDE_FROM = 3000
+    /** A pirate's cannonball: speed, life in ticks, radius. */
+    @JvmField val SHOT_TICK = perTickFx(520, HZ)
+    const val SHOT_LIFE_TICKS = 170
+    const val SHOT_R_U = 10
+    const val PIRATE_R_U = 30
+    const val HOLE_RADIUS_U = 250
+    const val HOLE_CORE_U = 30
+    const val BELT_R_MIN = 15
+    const val BELT_R_MAX = 23
 
     /** Distance between the orbit ring and the planet core at which the ring is considered collapsed. */
     const val DELTA_U = 4
@@ -171,6 +190,8 @@ object Tuning {
     const val SALT_HAZARD3 = 5
     const val SALT_HAZARD4 = 6
     const val SALT_HAZARD5 = 7
+    const val SALT_SPECIAL = 8
+    const val SALT_HIDE = 9
 
     /** Tier for a planet index (Daily/league) or a running score (free play). */
     fun tierOf(v: Int): Int {

@@ -108,9 +108,9 @@ and `Services`.
 | Feature | Where it shows | How it is decided |
 | --- | --- | --- |
 | Continue (watch a video, keep the run) | Game Over, once per run | the game holds the death open while `ReviveOfferPolicy` and "a rewarded ad is loaded" both say yes; leaving the card settles it |
-| Full-screen ad | when leaving Game Over, after 3 runs and 90 s of play | `InterstitialPolicy`; never after Remove Ads, never in a duel |
+| Full-screen ad | when leaving Game Over, after 3 runs and 90 s of play | `InterstitialPolicy`; never after Pro, never in a duel |
 | Banner | Home and the other menu screens | `BannerPolicy`; never in play |
-| Remove ads / Founder's pack | Shop | Play Billing; products `remove_forced_ads`, `founders_pack` |
+| ArcSkip Pro / Founder's pack / Rubies | Shop | Play Billing; products `remove_forced_ads` (Pro: no ads, +25% shards, Run Report, Flight Log), `founders_pack` (Crown orb, Flame trail, Dusk palette, crest, join date), `rubies_*` (consumable) |
 | Global leaderboard | Ranks (Today / Week / All time) | `GET /api/leaderboard`, `POST /api/score` of `cloudflare/leaderboard` (a Cloudflare Worker + D1) |
 
 | Daily Seed | Daily | `DailyAttemptPolicy`: first run free, extra attempts by rewarded video (max per day), practice any time; same planets for everyone that UTC day |

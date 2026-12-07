@@ -11,6 +11,28 @@ object PolicyTests {
     private val adsOff = Entitlements(removeAds = true)
 
     init {
+        h.test("flight log: a Pro player's counters only grow, are clamped, and survive the text") {
+            var f = FlightLog()
+            h.eq(f.sweetPct, 0, "empty log, no division by zero")
+            h.check(f.topCause() == null, "no cause yet")
+            f = f.add(sector = 4, catches = 12, streak = 3, releases = 14, sweet = 7, cause = DeathCause.RING)
+            f = f.add(sector = 12, catches = 30, streak = 8, releases = 33, sweet = 20, cause = DeathCause.BELT)
+            f = f.add(sector = 9, catches = 5, streak = 1, releases = 6, sweet = 99, cause = DeathCause.BELT)
+            h.eq(f.runs, 3, "three runs")
+            h.eq(f.catches, 47L, "planets locked add up")
+            h.eq(f.sweet, 7L + 20L + 6L, "sweet throws cannot exceed throws in one run")
+            h.eq(f.sweetPct, (33 * 100 / 53), "share of sweet throws")
+            h.eq(f.bestStreak, 8, "best combo")
+            h.eq(f.bestSector, 12, "deepest sector")
+            h.check(f.topCause() == DeathCause.BELT, "belts ended the most runs")
+            val back = FlightLogCodec.decode(FlightLogCodec.encode(f))
+            h.eq(FlightLogCodec.encode(back), FlightLogCodec.encode(f), "the text round-trips")
+            h.eq(FlightLogCodec.decode("garbage").runs, 0, "garbage is an empty log")
+            h.eq(FlightLogCodec.decode(null).runs, 0, "null is an empty log")
+            h.eq(FlightLogCodec.decode("1;x;1;1;1;1;1;RING:1").runs, 0, "a damaged number is an empty log")
+            h.eq(FlightLog().add(99, -5, -2, -9, -3, DeathCause.CAP).bestSector, 50, "sector is clamped")
+        }
+
         h.test("config: sanitized can only make the game gentler, never more aggressive") {
             val hostile = PolicyConfig(
                 reviveMinScore = -5, reviveNearBestPct = 90, interstitialMinRuns = 0, interstitialMinPlayMs = 1,
@@ -306,8 +328,22 @@ object PolicyTests {
             h.check(!Economy.canBuyWithRubies(r, "orb.ruby"), "not twice")
             h.check(!Economy.canBuyWithRubies(Profile(rubies = 1000), "orb.ember"), "a shard item is not a ruby item")
             h.eq(Economy.equip(r, "orb.ruby").equipped[CosmeticKind.ORB], "orb.ruby", "an owned premium item can be worn")
-            h.eq(Economy.payContinueRubies(Profile(rubies = 3)).rubies, 0L, "a continue costs 3 rubies")
-            h.eq(Economy.payContinueRubies(Profile(rubies = 2)).rubies, 2L, "and cannot be paid with 2")
+            h.eq(Economy.payContinueRubies(Profile(rubies = 3), 0).rubies, 0L, "the first continue of a run costs 3 rubies")
+            h.eq(Economy.payContinueRubies(Profile(rubies = 2), 0).rubies, 2L, "and cannot be paid with 2")
+            h.eq((0..10).map { Economy.continueCost(it) }, listOf(3, 5, 8, 12, 17, 23, 30, 38, 47, 57, 60), "each continue in a run costs more, up to the cap")
+            h.eq(Economy.continueCost(-4), 3, "a negative count is the first continue")
+            h.eq(Economy.continueCost(200), Economy.CONTINUE_RUBIES_CAP, "the cap holds at the revive limit")
+            h.check((1..200).all { Economy.continueCost(it) >= Economy.continueCost(it - 1) }, "the price never falls inside a run")
+            h.eq(Economy.payContinueRubies(Profile(rubies = 10), 2).rubies, 2L, "the third continue costs 8")
+            h.check(!Economy.canPayContinueRubies(Profile(rubies = 7), 2), "7 rubies cannot buy a third continue")
+            h.eq(Economy.continuesFor(50), 5, "50 rubies pay for 3+5+8+12+17 = 45, five continues")
+            h.eq(Economy.continuesFor(2), 0, "2 rubies pay for none")
+            h.eq(Economy.runShardsFor(100, false), 10, "a free run of 100 earns 10 shards")
+            h.eq(Economy.runShardsFor(100, true), 13, "Pro earns a quarter more, rounded to the nearest")
+            h.eq(Economy.runShardsFor(0, true), 0, "nothing for nothing")
+            h.check((0..3000 step 7).all { Economy.runShardsFor(it, true) >= Economy.runShardsFor(it, false) }, "Pro never earns less")
+            h.eq(Economy.onRunCompleted(Profile(), "20261207", RunKind.FREE, 100, 2, "a", pro = true).shardsEarned, 13, "the bonus is paid by the run")
+            h.eq(Economy.onRunCompleted(Profile(), "20261207", RunKind.FREE, 100, 2, "b").shardsEarned, 10, "and not paid to a free player")
             val g = Economy.grantRubies(Profile(), "coach", Economy.RUBIES_TUTORIAL)
             h.eq(g.rubies, 5L, "the guided first run pays 5")
             h.eq(Economy.grantRubies(g, "coach", Economy.RUBIES_TUTORIAL).rubies, 5L, "once only")

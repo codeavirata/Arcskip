@@ -28,7 +28,13 @@ import app.arcskip.boards.StoredSession
 import app.arcskip.boards.SubmitResult
 import app.arcskip.boards.UploadStats
 import app.arcskip.boards.UploadStatsStore
+import app.arcskip.sim.Sim
 import app.arcskip.sim.Tuning
+import app.arcskip.engine.loop.RunStats
+import app.arcskip.policy.DeathCause
+import app.arcskip.policy.FlightLog
+import app.arcskip.policy.FlightLogCodec
+import app.arcskip.ui.RunReport
 import app.arcskip.boards.HttpsWalletTransport
 import app.arcskip.boards.PinnedTls
 import app.arcskip.boards.Wallet
@@ -185,7 +191,7 @@ class Services(private val app: Application) {
         val end = RunEnd.parse(endCode) ?: return false
         if (runKindNow == RunKind.DUEL || end == RunEnd.CAP || revives >= Tuning.MAX_REVIVES) return false
         // Rubies keep a run alive whenever the player can pay, with no ad and no score threshold.
-        if (Economy.canPayContinueRubies(profile)) return true
+        if (Economy.canPayContinueRubies(profile, revives)) return true
         if (!rewardedReady) return false
         return ReviveOfferPolicy.decide(PolicyConfig().sanitized(), runKindNow, end, score, store.best, revives).offer
     }
@@ -218,7 +224,7 @@ class Services(private val app: Application) {
     /** Main thread, the game-over card is being built. True when the Continue button should be offered (the game is holding the run open for it). */
     fun reviveOnOffer(held: Boolean, score: Int, previousBest: Int): Boolean {
         if (!held) return false
-        val offer = ads.onRunDied(runKindNow, RunEnd.COLL, score, previousBest, Economy.canPayContinueRubies(profile))
+        val offer = ads.onRunDied(runKindNow, RunEnd.COLL, score, previousBest, Economy.canPayContinueRubies(profile, ads.gate.revivesThisRun))
         videoOffered = offer.video
         return offer.show
     }
@@ -248,13 +254,18 @@ class Services(private val app: Application) {
     }
 
     /** Any continue of the run (not only the last) can be paid in Rubies; the run still counts as assisted, like every continue. */
-    fun canPayContinueRubies(): Boolean = Economy.canPayContinueRubies(profile)
+    fun canPayContinueRubies(): Boolean = Economy.canPayContinueRubies(profile, ads.gate.revivesThisRun)
+
+    /** Rubies the offered continue costs: it rises with every continue already used in this run. */
+    fun continueRubyCost(): Int = Economy.continueCost(ads.gate.revivesThisRun)
 
     /** Pays for the offered continue with Rubies (main thread). False when it is not payable now. */
     fun payContinueRubies(): Boolean {
-        if (!canPayContinueRubies() || !ads.takeRevive()) return false
-        update { Economy.payContinueRubies(it) }
-        walletNote(WalletOp.spend("sp:" + java.util.UUID.randomUUID().toString().replace("-", "").take(24), Economy.CONTINUE_RUBIES, "continue"))
+        val taken = ads.gate.revivesThisRun
+        val cost = Economy.continueCost(taken)
+        if (!Economy.canPayContinueRubies(profile, taken) || !ads.takeRevive()) return false
+        update { Economy.payContinueRubies(it, taken) }
+        walletNote(WalletOp.spend("sp:" + java.util.UUID.randomUUID().toString().replace("-", "").take(24), cost, "continue"))
         return true
     }
 
@@ -494,7 +505,7 @@ class Services(private val app: Application) {
         val pending = prefs.getInt("board_pending_score", 0)
         if (run.score <= sent || run.score <= pending) return
         val replay = if (run.replayJson.length <= 40_000) run.replayJson else ""
-        val body = PublicBoardClient.scoreBody(store.playerId, store.playerName, run.score, run.streak, run.ticks, run.sim.ifEmpty { "s10" }, run.seedId, BuildConfig.VERSION_CODE, replay, run.revives)
+        val body = PublicBoardClient.scoreBody(store.playerId, store.playerName, run.score, run.streak, run.ticks, run.sim.ifEmpty { "s11" }, run.seedId, BuildConfig.VERSION_CODE, replay, run.revives)
         prefs.edit().putInt("board_pending_score", run.score).apply()
         store.pendingBoardBody = body
         io.execute { flushBoard() }
@@ -603,6 +614,47 @@ class Services(private val app: Application) {
     private fun syncFounders() {
         val on = entitlements().foundersPack
         if (profile.founders != on) update { Economy.withFounders(it, on) }
+        // the Founder's certificate: the day this device first saw the pack, kept for good
+        if (on && prefs.getString("founder_since", null) == null) prefs.edit().putString("founder_since", dayId()).apply()
+    }
+
+    // ---- Pro and Founder ----------------------------------------------------------------------------------------------
+
+    /** Pro (the product the Shop sells as "ArcSkip Pro"; its Play id is still remove_forced_ads): no ads, +25 percent shards, the Run Report and the Flight Log. */
+    fun isPro(): Boolean = entitlements().removeAds
+
+    /** "07.12.2026": the day the Founder's Pack was first seen on this device, or null without the pack. */
+    fun founderSince(): String? {
+        if (!profile.founders) return null
+        val d = prefs.getString("founder_since", null) ?: return null
+        return if (d.length == 8) d.substring(6) + "." + d.substring(4, 6) + "." + d.substring(0, 4) else null
+    }
+
+    @Volatile private var flight: FlightLog = FlightLogCodec.decode(prefs.getString("flight_log", null))
+
+    /** The lifetime Flight Log. Every player's runs are counted, so a player who buys Pro later finds their history already there. */
+    fun flightLog(): FlightLog = flight
+
+    private fun causeOf(st: RunStats): DeathCause = when {
+        st.endWhy == Sim.WHY_CAP -> DeathCause.CAP
+        st.endWhy == Sim.WHY_DRIFT -> DeathCause.DRIFT
+        st.endWhy == Sim.WHY_COLL -> DeathCause.RING
+        st.killKind == Sim.H_BELT -> DeathCause.BELT
+        st.killKind == Sim.H_HOLE -> DeathCause.HOLE
+        st.killKind == Sim.H_PIRATE || st.killKind == Sim.H_SHOT -> DeathCause.PIRATE
+        else -> DeathCause.ROCK
+    }
+
+    private fun noteFlight(st: RunStats) {
+        val n = flight.add(st.sector, st.catches, st.maxStreak, st.releases, st.sweetReleases, causeOf(st))
+        flight = n
+        prefs.edit().putString("flight_log", FlightLogCodec.encode(n)).apply()
+    }
+
+    /** The Run Report for the run on screen (Pro shows it, others see a teaser). Null before any run has ended. */
+    fun runReport(st: RunStats?): RunReport? {
+        if (st == null) return null
+        return RunReport(st.releases, st.sweetReleases, st.catches, st.maxStreak, st.sector, causeOf(st).label)
     }
 
     /** A finished run (game thread): the run's shards, mission progress, the trial run, and the personal-best marker. */
@@ -610,7 +662,7 @@ class Services(private val app: Application) {
         val counted = !(daily && dailyPractice)
         update { p ->
             var q = p
-            if (counted) q = Economy.onRunCompleted(q, dayId(), if (daily) RunKind.DAILY else RunKind.FREE, run.score, run.streak, run.seedId + ":" + run.ticks + ":" + System.currentTimeMillis()).profile
+            if (counted) q = Economy.onRunCompleted(q, dayId(), if (daily) RunKind.DAILY else RunKind.FREE, run.score, run.streak, run.seedId + ":" + run.ticks + ":" + System.currentTimeMillis(), isPro()).profile
             Economy.noteBestIdx(q, if (daily) run.seedId else null, run.endIdx)
         }
         if (daily && counted) {
@@ -618,13 +670,14 @@ class Services(private val app: Application) {
             val oldScore = if (old != null && old.size == 2 && old[0] == run.seedId) old[1].toIntOrNull() ?: 0 else 0
             if (run.score > oldScore) prefs.edit().putString("daily_best", run.seedId + ":" + run.score).apply()
         }
-        lastRunShards = if (counted) Economy.runShards(run.score) else 0
+        lastRunShards = if (counted) Economy.runShardsFor(run.score, isPro()) else 0
+        run.stats?.let { noteFlight(it) }
     }
 
     /** Star Shards the run that just ended earned. A run held open for a revive offer is not recorded yet, so it is estimated from its score. */
     @Volatile private var lastRunShards = 0
 
-    fun runShards(score: Int, held: Boolean): Int = if (held) (if (runKindNow == RunKind.DAILY && dailyPractice) 0 else Economy.runShards(score)) else lastRunShards
+    fun runShards(score: Int, held: Boolean): Int = if (held) (if (runKindNow == RunKind.DAILY && dailyPractice) 0 else Economy.runShardsFor(score, isPro())) else lastRunShards
 
     /** The planet to mark as "BEST" for the next run: this player's furthest planet in a free run, or on today's Daily seed. */
     fun ghostIdx(dailySeed: String?): Int = if (dailySeed == null) profile.bestFreeIdx else profile.bestDailyIdx[dailySeed] ?: 0

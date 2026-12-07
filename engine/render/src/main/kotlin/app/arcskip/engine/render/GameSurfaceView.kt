@@ -19,6 +19,7 @@ import app.arcskip.adaptive.posture.InputBridge
 import app.arcskip.adaptive.posture.InputSink
 import app.arcskip.duel.DuelSession
 import app.arcskip.engine.host.GameHost
+import app.arcskip.engine.loop.RunStats
 import app.arcskip.engine.loop.SoloSession
 import app.arcskip.hud.draw.HudFrame
 import app.arcskip.hud.draw.HudRenderer
@@ -28,7 +29,7 @@ import app.arcskip.sim.Sim
 import java.security.SecureRandom
 
 /** A finished solo run as plain data, so the code that uploads it never sees the sim. [replayJson] is the canonical replay exactly as it will be hashed and sent. */
-class FinishedRun(val mode: String, val seedId: String, val score: Int, val streak: Int, val ticks: Int, val replayJson: String, val sim: String = "", val endIdx: Int = 0, val revives: Int = 0)
+class FinishedRun(val mode: String, val seedId: String, val score: Int, val streak: Int, val ticks: Int, val replayJson: String, val sim: String = "", val endIdx: Int = 0, val revives: Int = 0, val stats: RunStats? = null)
 
 fun interface RunListener { fun onRunFinished(run: FinishedRun) }
 
@@ -149,8 +150,12 @@ class GameSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.Ca
     @Volatile var reviveOffer: ((Int, String, Int) -> Boolean)? = null
         set(v) {
             field = v
-            host.reviveOffer = if (v == null) null else { solo -> v(solo.sim.score, Sim.whyName(solo.sim.endWhy), solo.sim.reviveCount) }
+            host.reviveOffer = if (v == null) null else { solo -> lastStats = RunStats.of(solo.sim); v(solo.sim.score, Sim.whyName(solo.sim.endWhy), solo.sim.reviveCount) }
         }
+
+    /** What the run that just died (or ended) did, for the Run Report. Written on the game thread, read anywhere. */
+    @Volatile var lastStats: RunStats? = null
+        private set
 
     /** True while a death is waiting for the revive offer to be answered. */
     val reviveHeld: Boolean get() = host.reviveHeld
@@ -287,7 +292,9 @@ class GameSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.Ca
         val r = ReplayData.fromSim(solo.sim, solo.seedId)
         val json = ReplayCodec.encode(r)
         Log.i(TAG, "run ended: score=${solo.sim.score} ticks=${solo.sim.tick} why=${Sim.whyName(solo.sim.endWhy)} bytes=${json.length}")
-        runListener?.onRunFinished(FinishedRun(r.mode, r.seedId, r.endScore, r.endStreak, r.endTick, json, r.sim, solo.sim.hostIdx, r.rev.size))
+        val stats = RunStats.of(solo.sim)
+        lastStats = stats
+        runListener?.onRunFinished(FinishedRun(r.mode, r.seedId, r.endScore, r.endStreak, r.endTick, json, r.sim, solo.sim.hostIdx, r.rev.size, stats))
     }
 
     private companion object {

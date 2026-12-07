@@ -18,6 +18,11 @@ class ShopState(
     val testMode: Boolean,
 )
 
+/** What the Run Report shows for the run that just ended: throws, how many were inside the Sweet Spot arc, planets locked, best combo, sector, and what ended it. */
+class RunReport(val releases: Int, val sweet: Int, val catches: Int, val maxStreak: Int, val sector: Int, val cause: String) {
+    val sweetPct: Int get() = if (releases <= 0) 0 else sweet * 100 / releases
+}
+
 /** Ads a test build can show on demand from the settings screen, to see how they will look. */
 enum class AdPreview { BANNER, INTERSTITIAL, REWARDED }
 

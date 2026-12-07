@@ -21,6 +21,7 @@ object OrbStyles {
     const val STARSHIP = 4
     const val RUBY = 5
     const val PRISM = 6
+    const val CROWN = 7
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND }
@@ -38,6 +39,7 @@ object OrbStyles {
             STARSHIP -> starship(c, x, y, r, heading, t, a)
             RUBY -> ruby(c, x, y, r, tint, t, a)
             PRISM -> prism(c, x, y, r, t, a)
+            CROWN -> crown(c, x, y, r, t, a)
         }
     }
 
@@ -173,6 +175,46 @@ object OrbStyles {
         c.drawCircle(x, y, r, fill); fill.shader = null
         line.strokeWidth = r * 0.1f; line.color = Color.argb(al(210, a), 255, 255, 255)
         c.drawCircle(x, y, r, line)
+    }
+
+    /** The Founder Crown: a gold sphere inside a slowly turning halo of rays, with a small crown on top. Not for sale with Rubies. */
+    private fun crown(c: Canvas, x: Float, y: Float, r: Float, t: Float, a: Float) {
+        // halo: eight soft rays that turn once every 12 seconds
+        val spin = t * 0.52f
+        fill.color = Color.argb(al(70, a), 255, 214, 80)
+        for (k in 0 until 8) {
+            val an = spin + k * 0.7853982f
+            val ca = Math.cos(an.toDouble()).toFloat(); val sa = Math.sin(an.toDouble()).toFloat()
+            val pa = -sa; val pb = ca
+            path.reset()
+            path.moveTo(x + ca * r * 1.05f + pa * r * 0.1f, y + sa * r * 1.05f + pb * r * 0.1f)
+            path.lineTo(x + ca * r * 1.85f, y + sa * r * 1.85f)
+            path.lineTo(x + ca * r * 1.05f - pa * r * 0.1f, y + sa * r * 1.05f - pb * r * 0.1f)
+            path.close()
+            c.drawPath(path, fill)
+        }
+        // body
+        fill.shader = RadialGradient(x - r * 0.3f, y - r * 0.35f, r * 1.4f, intArrayOf(Color.argb(al(255, a), 255, 250, 205), Color.argb(al(255, a), 255, 205, 40), Color.argb(al(255, a), 160, 95, 0)), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
+        c.drawCircle(x, y, r, fill); fill.shader = null
+        line.strokeWidth = r * 0.1f; line.color = Color.argb(al(230, a), 255, 236, 150)
+        c.drawCircle(x, y, r, line)
+        // crown: a band with three points, set on top and a little forward
+        val cw = r * 0.9f; val ch = r * 0.62f; val base = y - r * 0.55f
+        path.reset()
+        path.moveTo(x - cw * 0.5f, base)
+        path.lineTo(x - cw * 0.5f, base - ch * 0.6f)
+        path.lineTo(x - cw * 0.25f, base - ch * 0.3f)
+        path.lineTo(x, base - ch)
+        path.lineTo(x + cw * 0.25f, base - ch * 0.3f)
+        path.lineTo(x + cw * 0.5f, base - ch * 0.6f)
+        path.lineTo(x + cw * 0.5f, base)
+        path.close()
+        fill.color = Color.argb(al(255, a), 255, 244, 190); c.drawPath(path, fill)
+        line.strokeWidth = r * 0.07f; line.color = Color.argb(al(255, a), 150, 90, 0)
+        c.drawPath(path, line)
+        // a jewel that pulses
+        val g = 0.6f + 0.4f * Math.sin((t * 3.2f).toDouble()).toFloat()
+        fill.color = Color.argb(al((255 * g).toInt(), a), 255, 60, 80); c.drawCircle(x, base - ch * 0.25f, r * 0.11f, fill)
     }
 
     private fun withAlpha(c: Int, a: Int) = Color.argb(a, Color.red(c), Color.green(c), Color.blue(c))
