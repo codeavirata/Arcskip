@@ -69,16 +69,29 @@ data class PolicyConfig(
 
 // ---- Revive offer -------------------------------------------------------------------------------------------
 
-enum class ReviveReason { OFFER_SCORE, OFFER_NEAR_BEST, DUEL, ALREADY_REVIVED, RUN_CAP, SCORE_TOO_LOW }
+enum class ReviveReason { OFFER_SCORE, OFFER_NEAR_BEST, DUEL, DAILY, ALREADY_REVIVED, RUN_CAP, SCORE_TOO_LOW }
 
 class ReviveDecision(val offer: Boolean, val reason: ReviveReason) {
     override fun toString() = "ReviveDecision($offer, $reason)"
 }
 
+/**
+ * What the Game Over screen shows for the next continue: whether there is one, whether a rewarded video (or Pro, instantly) may pay for it, and its Ruby price.
+ * Continue 1/3 is a video, a Pro instant claim or 5 Rubies; continues 2/3 and 3/3 are Rubies only (15, then 35). [rubyCost] is 0 when there is no offer.
+ */
+class ReviveOffer(val canContinue: Boolean, val allowAd: Boolean, val rubyCost: Int, val reason: ReviveReason) {
+    override fun toString() = "ReviveOffer($canContinue, ad=$allowAd, rubies=$rubyCost, $reason)"
+}
+
+/** Seconds the Ruby Continue button stays inactive after Game Over mounts, so a late gameplay tap can never spend Rubies. */
+const val RUBY_TAP_GUARD_MS = 600L
+
 /** At most [PolicyConfig.maxRevives] per run; offered if score >= 15 or within 20% of the personal best; never after the run cap. */
 object ReviveOfferPolicy {
     fun decide(cfg: PolicyConfig, kind: RunKind, end: RunEnd, score: Int, personalBest: Int, revivesThisRun: Int): ReviveDecision {
         if (kind == RunKind.DUEL) return ReviveDecision(false, ReviveReason.DUEL)
+        // the Daily Seed is the same run for everyone, so nobody gets a continue in it: a ranked score is one unassisted attempt
+        if (kind == RunKind.DAILY) return ReviveDecision(false, ReviveReason.DAILY)
         if (revivesThisRun >= cfg.maxRevives) return ReviveDecision(false, ReviveReason.ALREADY_REVIVED)
         if (end == RunEnd.CAP) return ReviveDecision(false, ReviveReason.RUN_CAP)
         if (score >= cfg.reviveMinScore) return ReviveDecision(true, ReviveReason.OFFER_SCORE)
@@ -87,6 +100,13 @@ object ReviveOfferPolicy {
             return ReviveDecision(true, ReviveReason.OFFER_NEAR_BEST)
         }
         return ReviveDecision(false, ReviveReason.SCORE_TOO_LOW)
+    }
+
+    /** [decide] plus the price: the one call the Game Over screen needs. A video is only an option for the first continue of a run. */
+    fun offer(cfg: PolicyConfig, kind: RunKind, end: RunEnd, score: Int, personalBest: Int, revivesThisRun: Int): ReviveOffer {
+        val d = decide(cfg, kind, end, score, personalBest, revivesThisRun)
+        if (!d.offer) return ReviveOffer(false, false, 0, d.reason)
+        return ReviveOffer(true, revivesThisRun == 0, Economy.continueCost(revivesThisRun), d.reason)
     }
 }
 

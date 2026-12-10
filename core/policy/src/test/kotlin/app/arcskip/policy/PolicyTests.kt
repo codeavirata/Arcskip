@@ -73,14 +73,78 @@ object PolicyTests {
             h.check(ReviveOfferPolicy.decide(cfg, RunKind.FREE, RunEnd.AST, 99, 99, 2).offer, "a third continue is still offered")
             h.eq(ReviveOfferPolicy.decide(cfg, RunKind.FREE, RunEnd.AST, 99, 99, 3).reason, ReviveReason.ALREADY_REVIVED, "fourth revive")
             h.eq(ReviveOfferPolicy.decide(cfg, RunKind.DUEL, RunEnd.AST, 99, 99, 0).reason, ReviveReason.DUEL, "duel")
-            h.eq(ReviveOfferPolicy.decide(cfg, RunKind.DAILY, RunEnd.CAP, 999, 99, 0).reason, ReviveReason.RUN_CAP, "cap")
-            h.check(ReviveOfferPolicy.decide(cfg, RunKind.DAILY, RunEnd.DRIFT, 20, 0, 0).offer, "a daily run can be revived")
+            h.eq(ReviveOfferPolicy.decide(cfg, RunKind.FREE, RunEnd.CAP, 999, 99, 0).reason, ReviveReason.RUN_CAP, "cap")
+            h.eq(ReviveOfferPolicy.decide(cfg, RunKind.DAILY, RunEnd.DRIFT, 20, 0, 0).reason, ReviveReason.DAILY, "a Daily Seed run has no continue: it is the same run for everyone")
+            val o0 = ReviveOfferPolicy.offer(cfg, RunKind.FREE, RunEnd.COLL, 99, 99, 0)
+            h.check(o0.canContinue && o0.allowAd && o0.rubyCost == 5, "continue 1/3: video or Pro or 5 Rubies")
+            val o1 = ReviveOfferPolicy.offer(cfg, RunKind.FREE, RunEnd.COLL, 99, 99, 1)
+            h.check(o1.canContinue && !o1.allowAd && o1.rubyCost == 15, "continue 2/3: 15 Rubies only")
+            val o2 = ReviveOfferPolicy.offer(cfg, RunKind.FREE, RunEnd.COLL, 99, 99, 2)
+            h.check(o2.canContinue && !o2.allowAd && o2.rubyCost == 35, "continue 3/3: 35 Rubies only")
+            h.check(!ReviveOfferPolicy.offer(cfg, RunKind.FREE, RunEnd.COLL, 99, 99, 3).canContinue, "no fourth continue")
+            h.check(!ReviveOfferPolicy.offer(cfg, RunKind.DUEL, RunEnd.COLL, 99, 99, 0).canContinue && !ReviveOfferPolicy.offer(cfg, RunKind.DAILY, RunEnd.COLL, 99, 99, 0).canContinue, "duel and Daily: zero continues")
+            h.eq(RUBY_TAP_GUARD_MS, 600L, "the Ruby continue button waits 0.6 s")
+        }
+
+        h.test("loadouts: six, each with an orb, a trail and a glow, mixable one by one") {
+            h.eq(Catalog.loadoutIds.size, 6, "six loadouts")
+            for (id in Catalog.loadoutIds) h.eq(Catalog.loadout(id).map { it.kind }.sorted(), listOf(CosmeticKind.ORB, CosmeticKind.TRAIL, CosmeticKind.GLOW).sorted(), "$id has orb, trail and glow")
+            h.eq(Catalog.defaultOf(CosmeticKind.GLOW).id, "glow.default", "a free default glow")
+            h.eq(Catalog.all.map { it.id }.toSet().size, Catalog.all.size, "ids are unique")
+            h.eq(Catalog.get("glowing_firewall")!!.rubies, 25, "Glowing Firewall is 25 Rubies")
+            h.eq(Catalog.get("quantum_prism")!!.rubies, 20, "Quantum Prism is 20 Rubies")
+            // tiers
+            val tier = Catalog.loadoutIds.associateWith { Catalog.loadout(it).first() }
+            h.check(tier["neutron_star"]!!.pro && tier["valkyrie_ship"]!!.pro, "Neutron Star and Valkyrie are Pro")
+            h.check(tier["sovereign_crown"]!!.founder && tier["solar_eclipse"]!!.founder, "Sovereign Crown and Solar Eclipse are Legacy")
+            // entitlements
+            h.check(!Economy.usable(Profile(), "neutron_star"), "Pro items are locked without Pro")
+            h.check(Economy.usable(Economy.withPro(Profile(), true), "pulsar_beam"), "Pro unlocks them")
+            h.check(!Economy.usable(Economy.withPro(Profile(), true), "sovereign_aura"), "Pro does not unlock Legacy items")
+            h.check(Economy.usable(Economy.withFounders(Profile(), true), "sovereign_aura") && !Economy.usable(Economy.withFounders(Profile(), true), "magnetar_corona"), "Legacy unlocks only Legacy items")
+            // Ruby items: buy once, atomic
+            val poor = Profile(rubies = 24)
+            h.check(!Economy.canBuyWithRubies(poor, "glowing_firewall"), "24 Rubies cannot buy a 25 Ruby item")
+            h.eq(Economy.buyWithRubies(poor, "glowing_firewall").rubies, 24L, "and nothing is spent")
+            val rich = Economy.buyWithRubies(Profile(rubies = 30), "glowing_firewall")
+            h.check(rich.rubies == 5L && "glowing_firewall" in rich.owned, "bought: 25 spent, owned")
+            h.eq(Economy.buyWithRubies(rich, "glowing_firewall").rubies, 5L, "never charged twice")
+            // mix and match, and EQUIP FULL SET
+            var p = Economy.withPro(Economy.withFounders(Profile(), true), true)
+            p = Economy.equip(Economy.equip(Economy.equip(p, "neutron_star"), "gilded_flame"), "eclipse_corona")
+            h.check(p.equipped[CosmeticKind.ORB] == "neutron_star" && p.equipped[CosmeticKind.TRAIL] == "gilded_flame" && p.equipped[CosmeticKind.GLOW] == "eclipse_corona", "three different loadouts, one per slot")
+            val q = Economy.equipLoadout(p, "valkyrie_ship")
+            h.check(q.equipped[CosmeticKind.ORB] == "valkyrie_ship" && q.equipped[CosmeticKind.TRAIL] == "twin_afterburner" && q.equipped[CosmeticKind.GLOW] == "vector_thruster_halo", "EQUIP FULL SET wears all three")
+            val locked = Economy.equipLoadout(Profile(), "valkyrie_ship")
+            h.check(locked.equipped.isEmpty(), "a locked loadout equips nothing")
+            // persistence of the three slots and the Pro flag
+            val back = ProfileCodec.decode(ProfileCodec.encode(q))
+            h.check(back.equipped == q.equipped && back.pro, "orb, trail, glow and pro survive the codec")
+            h.eq(Economy.active(back, CosmeticKind.GLOW).id, "vector_thruster_halo", "the glow is read back")
+            // a save from an unknown future kind must not wipe the profile
+            h.eq(ProfileCodec.decode("v=1\nshards=9\neq=NEWKIND:x,ORB:orb.default\n").shards, 9L, "unknown kinds are skipped")
+            // Pro items cannot be bought with shards
+            h.check(!Economy.canBuy(Profile(shards = 99999), "neutron_star"), "Pro items are not for sale in shards")
+        }
+
+        h.test("loadouts: a 3-run free trial counts down and expires per item") {
+            var p = Economy.startTrial(Profile(), "glowing_firewall")
+            h.check(Economy.usable(p, "glowing_firewall"), "trial grants use")
+            p = Economy.equip(p, "glowing_firewall")
+            h.eq(p.equipped[CosmeticKind.ORB], "glowing_firewall", "worn on trial")
+            p = Economy.onRunCompleted(p, "2026-12-10", RunKind.FREE, 10, 1, "r1").profile
+            p = Economy.onRunCompleted(p, "2026-12-10", RunKind.FREE, 10, 1, "r2").profile
+            h.check(Economy.usable(p, "glowing_firewall"), "still usable after 2 runs")
+            val last = Economy.onRunCompleted(p, "2026-12-10", RunKind.FREE, 10, 1, "r3")
+            h.check(!Economy.usable(last.profile, "glowing_firewall") && "glowing_firewall" in last.expiredTrials, "expired after the third run")
+            h.check(last.profile.equipped[CosmeticKind.ORB] == null, "and unequipped")
+            h.eq(Economy.startTrial(Economy.buyWithRubies(Profile(rubies = 25), "glowing_firewall"), "glowing_firewall").trials.size, 0, "no trial for an owned item")
         }
 
         h.test("revive: exhaustive grid agrees with an independently written oracle") {
             var n = 0
             for (kind in RunKind.values()) for (end in RunEnd.values()) for (rev in 0..4) for (score in 0..60) for (pb in 0..80 step 3) {
-                val expect = kind != RunKind.DUEL && rev < 3 && end != RunEnd.CAP && (score >= 15 || (pb > 0 && score * 5 >= pb * 4))
+                val expect = kind == RunKind.FREE && rev < 3 && end != RunEnd.CAP && (score >= 15 || (pb > 0 && score * 5 >= pb * 4))
                 val got = ReviveOfferPolicy.decide(cfg, kind, end, score, pb, rev).offer
                 if (got != expect) h.check(false, "grid mismatch kind=$kind end=$end rev=$rev score=$score pb=$pb")
                 n++
@@ -318,8 +382,8 @@ object PolicyTests {
             h.eq(Economy.exchangeLeft(p, "20261207"), 2, "two left on the next day")
             h.check(!Economy.canBuy(Profile(shards = 9999), "orb.ruby"), "a premium item is never bought with shards")
             h.check(!Economy.ownedOrFree(Profile(), Catalog.get("orb.ruby")!!), "a premium item is not free")
-            h.check(Catalog.all.filter { it.kind == CosmeticKind.ORB && it.premium }.all { it.style in 1..6 }, "every premium orb has its own drawn design")
-            h.eq(Catalog.all.filter { it.style != 0 }.map { it.style }.toSet().size, Catalog.all.count { it.style != 0 }, "no two premium orbs share a design")
+            h.check(Catalog.all.filter { it.kind == CosmeticKind.ORB && it.premium }.all { it.style in 1..13 }, "every premium orb has its own drawn design")
+            for (k in CosmeticKind.values()) h.eq(Catalog.all.filter { it.kind == k && it.style != 0 }.map { it.style }.toSet().size, Catalog.all.count { it.kind == k && it.style != 0 }, "no two $k designs share a style")
             h.eq(Catalog.defaultOf(CosmeticKind.ORB).id, "orb.default", "defaults stay the free items")
             var r = Profile(rubies = 100)
             h.check(Economy.canBuyWithRubies(r, "orb.ruby"), "80 rubies buy Ruby Core")
@@ -328,16 +392,18 @@ object PolicyTests {
             h.check(!Economy.canBuyWithRubies(r, "orb.ruby"), "not twice")
             h.check(!Economy.canBuyWithRubies(Profile(rubies = 1000), "orb.ember"), "a shard item is not a ruby item")
             h.eq(Economy.equip(r, "orb.ruby").equipped[CosmeticKind.ORB], "orb.ruby", "an owned premium item can be worn")
-            h.eq(Economy.payContinueRubies(Profile(rubies = 3), 0).rubies, 0L, "the first continue of a run costs 3 rubies")
-            h.eq(Economy.payContinueRubies(Profile(rubies = 2), 0).rubies, 2L, "and cannot be paid with 2")
-            h.eq((0..10).map { Economy.continueCost(it) }, listOf(3, 5, 8, 12, 17, 23, 30, 38, 47, 57, 60), "each continue in a run costs more, up to the cap")
-            h.eq(Economy.continueCost(-4), 3, "a negative count is the first continue")
+            h.eq(Economy.payContinueRubies(Profile(rubies = 5), 0).rubies, 0L, "the first continue of a run costs 5 rubies")
+            h.eq(Economy.payContinueRubies(Profile(rubies = 4), 0).rubies, 4L, "and cannot be paid with 4")
+            h.eq((0..4).map { Economy.continueCost(it) }, listOf(5, 15, 35, 35, 35), "each continue in a run costs more: 5, 15, 35")
+            h.eq(Economy.continueCost(-4), 5, "a negative count is the first continue")
             h.eq(Economy.continueCost(200), Economy.CONTINUE_RUBIES_CAP, "the cap holds at the revive limit")
             h.check((1..200).all { Economy.continueCost(it) >= Economy.continueCost(it - 1) }, "the price never falls inside a run")
-            h.eq(Economy.payContinueRubies(Profile(rubies = 10), 2).rubies, 2L, "the third continue costs 8")
-            h.check(!Economy.canPayContinueRubies(Profile(rubies = 7), 2), "7 rubies cannot buy a third continue")
-            h.eq(Economy.continuesFor(50), 5, "50 rubies pay for 3+5+8+12+17 = 45, five continues")
-            h.eq(Economy.continuesFor(2), 0, "2 rubies pay for none")
+            h.eq(Economy.payContinueRubies(Profile(rubies = 40), 2).rubies, 5L, "the third continue costs 35")
+            h.check(!Economy.canPayContinueRubies(Profile(rubies = 34), 2), "34 rubies cannot buy the third continue")
+            h.eq(Economy.continuesFor(50), 2, "50 rubies pay for 5+15 = 20, then 35 is out of reach: two continues")
+            h.eq(Economy.continuesFor(55), 3, "55 pays for all three (5+15+35)")
+            h.eq(Economy.continuesFor(10_000), 3, "never more than three")
+            h.eq(Economy.continuesFor(4), 0, "4 rubies pay for none")
             h.eq(Economy.runShardsFor(100, false), 10, "a free run of 100 earns 10 shards")
             h.eq(Economy.runShardsFor(100, true), 13, "Pro earns a quarter more, rounded to the nearest")
             h.eq(Economy.runShardsFor(0, true), 0, "nothing for nothing")
