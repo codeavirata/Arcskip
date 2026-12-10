@@ -2,8 +2,8 @@ package app.arcskip.engine.render
 
 import android.graphics.Canvas
 import app.arcskip.adaptive.LayoutPlan
-import app.arcskip.engine.render.design.RimPlanet
-import app.arcskip.engine.render.design.Theme
+import app.arcskip.design.RimPlanet
+import app.arcskip.design.Theme
 
 /**
  * What is drawn behind the menu screens: the void with its three star layers, and one large rim-lit planet rising from the bottom edge.

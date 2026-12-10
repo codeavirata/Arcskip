@@ -49,6 +49,8 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         fun openPlayGames()
         /** The guided first run was played through to its last step (not skipped): the place for its one-time reward. */
         fun coachFinished()
+        /** Starts the playable four-stage tutorial over a fresh practice run (nothing recorded, no ads, no missions). [done] runs on the UI thread once, after "Calibration Complete". */
+        fun startTutorial(done: () -> Unit)
         /** The signed-in Google Play Games name, or null when nobody is signed in. Answers on the main thread. */
         fun googleName(done: (String?) -> Unit)
 
@@ -253,7 +255,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
     fun handleBack(): Boolean {
         if (visibility != VISIBLE) return false
         return when (kind) {
-            MENU -> if (coachView != null) { hideCoach(); true } else if (screen != Screen.HOME) { goto(Screen.HOME); true } else false
+            MENU -> if (screen != Screen.HOME) { goto(Screen.HOME); true } else false
             PAUSED -> { host.resume(); true }
             OVER -> { settleHeld(); host.leaveGameOver(false); host.toMenu(); true }
             else -> false
@@ -530,64 +532,18 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
 
     // ---- Guided first run ----------------------------------------------------------------------------------------------
 
-    private var coachView: View? = null
-
     /**
-     * The guided first run: four short cards over the menu (tap, land, skip, dodge), then [after] starts the run. It is an overlay only:
-     * the sim, the replay and the scores are untouched. Skippable at any step; [reward] is true on the automatic first run only.
+     * The guided first run is the four-stage finger tutorial: a real run on the game surface, coached by [Host.startTutorial]. The layer
+     * is out of the way while it plays (the game state is PLAYING), so the player's touches reach the game. Leaving it early, by Pause then
+     * Menu, counts as skipping; [reward] is true on the automatic first run only and pays once, when the last stage is completed.
      */
     private fun showCoach(reward: Boolean, after: () -> Unit) {
-        hideCoach()
-        val steps = arrayOf(
-            Triple("TAP TO RELEASE", "You circle a planet. Tap to fly off in a straight line, aimed at the next planet.", 1),
-            Triple("LAND ON THE NEXT PLANET", "Reach its ring to lock on and score. Its ring shrinks, so do not wait too long.", 0),
-            Triple("SKIP A PLANET FOR MORE", "Fly past one planet to the one after it: you score 3 and start a streak.", 2),
-            Triple("DODGE THE RED", "Red asteroids end the run. Release when the path is clear.", 4),
-        )
-        val root = FrameLayout(context)
-        root.setBackgroundColor(Color.argb(210, 0, 0, 0))
-        root.isClickable = true
-        val card = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            val p = Ui.dp(context, 18f)
-            setPadding(p, p, p, p)
-            background = Ui.glass(context, 20f)
+        host.startTutorial {
+            store.coachDone = true
+            if (reward) host.coachFinished()
+            after()
         }
-        root.addView(card, FrameLayout.LayoutParams(minOf(panelWidth.takeIf { it > 0 } ?: Ui.dp(context, 340f), Ui.dp(context, 380f)), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
-        var i = 0
-        fun draw() {
-            card.removeAllViews()
-            val (title, body, scene) = steps[i]
-            card.addView(Ui.text(context, "STEP ${i + 1} OF ${steps.size}", Ui.MICRO, Ui.GOLD, bold = true, spacing = 0.16f))
-            card.addView(Ui.gap(context, 10f))
-            card.addView(HowToArt(context, scene))
-            card.addView(Ui.gap(context, 10f))
-            card.addView(Ui.text(context, title, Ui.LABEL, Ui.TEXT, bold = true, spacing = 0.12f))
-            card.addView(Ui.gap(context, 6f))
-            card.addView(Ui.text(context, body, 14f, Ui.TEXT).also { it.setLineSpacing(0f, 1.18f) })
-            card.addView(Ui.gap(context, 16f))
-            val last = i == steps.size - 1
-            card.addView(GlowButton(context, if (last) "START" else "NEXT", GlowButton.Kind.PRIMARY, if (last) Icon.PLAY else null).also {
-                it.setOnClickListener {
-                    if (!last) { i++; draw() } else {
-                        hideCoach(); store.coachDone = true
-                        if (reward) host.coachFinished()
-                        after()
-                    }
-                }
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            card.addView(Ui.gap(context, 8f))
-            card.addView(GlowButton(context, "SKIP", GlowButton.Kind.GHOST).also {
-                it.setOnClickListener { hideCoach(); store.coachDone = true; after() }
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        }
-        draw()
-        coachView = root
-        addView(root, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     }
-
-    private fun hideCoach() { coachView?.let { removeView(it) }; coachView = null }
 
     // ---- How to play ---------------------------------------------------------------------------------------------------
 
@@ -641,7 +597,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         c.addView(full(NavRow(context, "Pilot name", "Shown on the leaderboards", host.playerName) { askName { goto(Screen.SETTINGS) } }, 8f))
         c.addView(Ui.gap(context, 18f))
         c.addView(full(Ui.label(context, "Help").also { it.gravity = Gravity.START }))
-        c.addView(full(NavRow(context, "Replay the guided first run", "Four quick steps, no reward", null) { showCoach(false) { goto(Screen.HOME) } }, 8f))
+        c.addView(full(NavRow(context, "Replay the guided first run", "Four quick steps, no reward", null) { showCoach(false) { host.toMenu() } }, 8f))
         c.addView(full(NavRow(context, "Share ArcSkip", "Tell a friend; the first share each day gives 10 Star Shards", null) {
             val n = host.shareApp()
             if (n > 0) Toast.makeText(context, "+$n Star Shards", Toast.LENGTH_SHORT).show()

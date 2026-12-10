@@ -163,7 +163,12 @@ class MainActivity : Activity() {
             services.ads.onRunStarted()
             game.restart()
         }
-        override fun toMenu() = game.toMenu()
+        override fun toMenu() {
+            // leaving the tutorial from the pause card counts as skipping it: no reward, and it is not offered again
+            if (game.tutorialActive) { store.coachDone = true; game.stopTutorial() }
+            game.toMenu()
+        }
+        override fun startTutorial(done: () -> Unit) = game.startTutorial(done)
         override fun setHand(left: Boolean) { observer.hand = if (left) Hand.LEFT else Hand.RIGHT }
         override val duelAvailable: Boolean get() = game.duelAvailable
 

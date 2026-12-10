@@ -6,8 +6,8 @@ import app.arcskip.engine.loop.SoloSession
 import app.arcskip.engine.render.Sprites
 import app.arcskip.engine.render.Starfield
 import app.arcskip.engine.render.WorldRenderer
-import app.arcskip.engine.render.design.AeroIcons
-import app.arcskip.engine.render.design.GlassDrawable
+import app.arcskip.design.AeroIcons
+import app.arcskip.design.GlassDrawable
 
 fun main() {
     val icons = AeroIcons()

@@ -87,6 +87,7 @@ step "engine loop tests"; run "$OUT/looptest:$OUT/loop:$OUT/testkit:$OUT/sim:$RT
 step "integration tests"; run "$OUT/inttest:$OUT/golden:$OUT/replay:$OUT/loop:$OUT/testkit:$OUT/sim:$RT" app.arcskip.tools.IntegrationTestsKt tools/golden/vectors.golden | grep -v '^  ok'; [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
 step "adaptive layout tests"; run "$OUT/layouttest:$OUT/layout:$OUT/testkit:$RT" app.arcskip.adaptive.LayoutTestsKt | grep -v '^  ok'; [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
 step "hud math tests"; run "$OUT/hudtest:$OUT/hudcore:$OUT/sim:$OUT/testkit:$RT" app.arcskip.hud.HudTestsKt | grep -v '^  ok'; [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
+step "tutorial tests"; run "$OUT/hudtest:$OUT/hudcore:$OUT/sim:$OUT/testkit:$RT" app.arcskip.hud.TutorialTestsKt | grep -v '^  ok'; [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
 step "split-orbit tests"; run "$OUT/dueltest:$OUT/duel:$OUT/golden:$OUT/replay:$OUT/loop:$OUT/testkit:$OUT/sim:$RT" app.arcskip.duel.DuelTestsKt | grep -v '^  ok'; [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
 step "audio synth check"; kc "$OUT/audio" "" engine/render/src/main/kotlin/app/arcskip/engine/render/AudioSynth.kt tools/audiocheck/AudioCheck.kt && java -cp "$OUT/audio:$RT" app.arcskip.tools.AudioCheckKt 2>&1 | grep -v -E "^Picked up|^(menu|play|sfx|over|music|all)"; [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
 step "game host tests"; run "$OUT/hosttest:$OUT/host:$OUT/duel:$OUT/layout:$OUT/golden:$OUT/replay:$OUT/loop:$OUT/testkit:$OUT/sim:$RT" app.arcskip.engine.host.HostTestsKt | grep -v '^  ok'; [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1

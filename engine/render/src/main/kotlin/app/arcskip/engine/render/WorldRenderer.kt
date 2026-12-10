@@ -13,8 +13,8 @@ import android.graphics.Typeface
 import app.arcskip.adaptive.Corridor
 import app.arcskip.adaptive.Logical
 import app.arcskip.adaptive.ViewTransform
-import app.arcskip.engine.render.design.RimPlanet
-import app.arcskip.engine.render.design.Theme
+import app.arcskip.design.RimPlanet
+import app.arcskip.design.Theme
 import app.arcskip.sim.Sim
 import app.arcskip.sim.SimSnapshot
 
@@ -157,6 +157,10 @@ class WorldRenderer(private val sprites: Sprites) {
     private val gDir = Array(2) { FloatArray(GHOSTS) }
     private val gAt = Array(2) { LongArray(GHOSTS) }
     private val gN = IntArray(2)
+
+    /** The camera's current offset for corridor [ci], in logical units: what the world is translated by after the view transform. Overlays that follow world objects add it. */
+    fun camOffsetX(ci: Int = 0): Float = camX[ci]
+    fun camOffsetY(ci: Int = 0): Float = camY[ci]
 
     /** How far the world has scrolled, in logical units, for the parallax background. Continuous across locks. */
     fun scroll(ci: Int = 0): Float = travelSum[ci] + camY[ci]

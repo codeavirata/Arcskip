@@ -4,7 +4,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.Shader
-import app.arcskip.engine.render.design.Theme
+import app.arcskip.design.Theme
 
 /**
  * The space behind the game: a deep-blue void and three layers of stars that follow the camera at different rates.

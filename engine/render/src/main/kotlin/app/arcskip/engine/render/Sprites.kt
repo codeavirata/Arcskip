@@ -47,7 +47,7 @@ class Sprites {
     fun setTints(orb: Int, trail: Int, palette: Int) { wantOrb = orb; wantTrail = trail; wantPal = palette }
 
     /** The colour of the plain trail ribbon: the equipped trail tint, or the accent blue. */
-    val trailColor: Int get() = if (wantTrail == 0) app.arcskip.engine.render.design.Theme.ACCENT else wantTrail
+    val trailColor: Int get() = if (wantTrail == 0) app.arcskip.design.Theme.ACCENT else wantTrail
 
     /** Game thread, once per frame: rebuild the few paints whose tint changed. */
     fun sync() {

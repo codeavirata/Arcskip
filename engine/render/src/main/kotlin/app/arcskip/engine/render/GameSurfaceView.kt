@@ -21,6 +21,7 @@ import app.arcskip.duel.DuelSession
 import app.arcskip.engine.host.GameHost
 import app.arcskip.engine.loop.RunStats
 import app.arcskip.engine.loop.SoloSession
+import app.arcskip.hud.TutorialCoach
 import app.arcskip.hud.draw.HudFrame
 import app.arcskip.hud.draw.HudRenderer
 import app.arcskip.replay.ReplayCodec
@@ -140,6 +141,56 @@ class GameSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.Ca
     /** Tints the fading ghost planets gold once Legacy is unlocked. */
     fun setLegacyGhosts(on: Boolean) { world.legacyGhosts = on }
 
+    // ---- finger tutorial (UI thread) -----------------------------------------------------------------------------------
+
+    /** The tutorial coach while the finger tutorial is running (read on both threads, replaced only on the UI thread), else null. */
+    @Volatile private var coach: TutorialCoach? = null
+    @Volatile private var onTutorialDone: (() -> Unit)? = null
+    @Volatile private var retryPosted = false
+    @Volatile private var doneFired = false
+
+    /** True while the finger tutorial is the thing on screen. */
+    val tutorialActive: Boolean get() = coach != null
+
+    /**
+     * Starts the four-stage finger tutorial over a fresh real run. Nothing is recorded: no replay, no score book, no revive offer,
+     * and no game-over screen (a death shows "Try again" and starts the run again, keeping the lesson reached). [onDone] is called once on
+     * the UI thread after "Calibration Complete" has been on screen; the tutorial is over by then and the menu is for the app to show.
+     */
+    fun startTutorial(onDone: () -> Unit) {
+        onTutorialDone = onDone
+        retryPosted = false
+        doneFired = false
+        coach = TutorialCoach()
+        host.start()
+    }
+
+    /** Leaves the tutorial now (a Skip button, or the app going to the menu). The run on screen is abandoned by the caller. */
+    fun stopTutorial() {
+        coach = null
+        onTutorialDone = null
+    }
+
+    /** Game thread, once per frame while the tutorial runs: feeds the coach, restarts after a death, and calls the app back at the end. */
+    private fun tickTutorial(c: TutorialCoach, s0: app.arcskip.sim.SimSnapshot, nowNs: Long) {
+        val nowMs = nowNs / 1_000_000L
+        c.update(s0, nowMs)
+        if (!c.died) retryPosted = false // the new run has been seen: the next death may ask again
+        if (c.died && !c.complete && !retryPosted && host.sinceDeathMs(nowNs) >= RETRY_AFTER_MS) {
+            retryPosted = true
+            post { if (coach === c) host.start() } // commands come from the UI thread only
+        }
+        if (c.complete && !doneFired && nowMs - c.stageChangedMs >= COMPLETE_HOLD_MS) {
+            doneFired = true
+            post {
+                val cb = onTutorialDone
+                coach = null
+                onTutorialDone = null
+                cb?.invoke()
+            }
+        }
+    }
+
     /** Menu Duel: ask for Split-Orbit and start it. Only call when [duelAvailable]. */
     fun duel() {
         host.toggleMode()
@@ -153,7 +204,10 @@ class GameSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.Ca
     @Volatile var reviveOffer: ((Int, String, Int) -> Boolean)? = null
         set(v) {
             field = v
-            host.reviveOffer = if (v == null) null else { solo -> lastStats = RunStats.of(solo.sim); v(solo.sim.score, Sim.whyName(solo.sim.endWhy), solo.sim.reviveCount) }
+            host.reviveOffer = if (v == null) null else { solo ->
+                lastStats = RunStats.of(solo.sim)
+                coach == null && v(solo.sim.score, Sim.whyName(solo.sim.endWhy), solo.sim.reviveCount) // a tutorial run is never held open for an ad
+            }
         }
 
     /** What the run that just died (or ended) did, for the Run Report. Written on the game thread, read anywhere. */
@@ -176,7 +230,7 @@ class GameSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.Ca
     fun restart() = host.start()
 
     /** Abandon whatever is on screen and show the menu. */
-    fun toMenu() = host.toMenu()
+    fun toMenu() { stopTutorial(); host.toMenu() }
 
     /** Back gesture or key: pauses a live run and returns true; false means "nothing to pause, let the app handle it". */
     fun handleBack(): Boolean = host.handleBack()
@@ -244,7 +298,7 @@ class GameSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.Ca
         val state = when {
             host.inMenu -> UiState.MENU
             host.gate.phase == ResumeGate.Phase.PAUSED_USER -> UiState.PAUSED
-            !session.inProgress && host.sinceDeathMs(now) >= END_CARD_DELAY_MS -> UiState.OVER
+            !session.inProgress && host.sinceDeathMs(now) >= END_CARD_DELAY_MS && coach == null -> UiState.OVER
             else -> UiState.PLAYING
         }
         if (state == lastUi) return
@@ -273,6 +327,12 @@ class GameSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.Ca
             for (i in 0 until p.corridors.size) {
                 world.draw(canvas, p.corridors[i], i, session.snapshot(if (i < session.playerCount) i else 0), host.runner.alpha, now)
             }
+            val tut = coach
+            if (tut != null) tickTutorial(tut, session.snapshot(0), now)
+            frame.coach = tut
+            frame.camX = world.camOffsetX(0)
+            frame.camY = world.camOffsetY(0)
+            frame.nowMs = now / 1_000_000L
             frame.phase = host.gate.phase
             frame.secondsLeft = host.gate.secondsLeft
             frame.fractionLeft = host.gate.fractionLeft
@@ -298,6 +358,7 @@ class GameSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.Ca
         Log.i(TAG, "run ended: score=${solo.sim.score} ticks=${solo.sim.tick} why=${Sim.whyName(solo.sim.endWhy)} bytes=${json.length}")
         val stats = RunStats.of(solo.sim)
         lastStats = stats
+        if (coach != null) return // a tutorial run is practice: nothing is recorded or uploaded
         runListener?.onRunFinished(FinishedRun(r.mode, r.seedId, r.endScore, r.endStreak, r.endTick, json, r.sim, solo.sim.hostIdx, r.rev.size, stats))
     }
 
@@ -305,5 +366,7 @@ class GameSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.Ca
         const val TAG = "Arcskip"
         const val PAD_FLASH_NS = 160_000_000f
         const val END_CARD_DELAY_MS = 650L
+        const val RETRY_AFTER_MS = 1100L
+        const val COMPLETE_HOLD_MS = 2600L
     }
 }
