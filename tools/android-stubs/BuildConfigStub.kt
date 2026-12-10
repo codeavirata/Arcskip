@@ -3,6 +3,7 @@ package app.arcskip
 object BuildConfig {
     const val DEBUG = false
     const val VERSION_CODE = 4
+    const val VERSION_NAME = "0.0.0"
     const val BASE_URL = ""
     const val MAX_SDK_KEY = ""
     const val MAX_REWARDED_UNIT = ""

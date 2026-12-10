@@ -19,5 +19,7 @@ kc $OUT/integ "" $(src integrity/core/src/main)
 kc $OUT/mon $OUT/policy $(src monetization/core/src/main)
 kc $OUT/boards $OUT/wire:$OUT/integ $(src boards/core/src/main)
 echo "== android"
-kc $OUT/android "$OUT/sim:$OUT/replay:$OUT/loop:$OUT/layout:$OUT/hudcore:$OUT/duel:$OUT/host:$OUT/policy:$OUT/mon:$OUT/wire:$OUT/integ:$OUT/boards" $(src tools/android-stubs) $(src adaptive/posture/src monetization/android/src integrity/android/src boards/android/src engine/render/src/main feature/hud/src/main)
+# the Java stubs (View, ViewGroup, the widgets) are only read for symbols: kotlinc resolves against them, nothing is compiled from them
+JSTUBS="$(find tools/android-stubs/java -name '*.java' | LC_ALL=C sort)"
+kc $OUT/android "$OUT/sim:$OUT/replay:$OUT/loop:$OUT/layout:$OUT/hudcore:$OUT/duel:$OUT/host:$OUT/policy:$OUT/mon:$OUT/wire:$OUT/integ:$OUT/boards" $JSTUBS $(src tools/android-stubs) $(src adaptive/posture/src monetization/android/src integrity/android/src boards/android/src engine/render/src/main feature/hud/src/main)
 echo "rc=$?"

@@ -11,11 +11,15 @@ open class Context {
 interface SharedPreferences {
     fun getString(key: String, def: String?): String?
     fun getLong(key: String, def: Long): Long
+    fun getInt(key: String, def: Int): Int
+    fun getBoolean(key: String, def: Boolean): Boolean
     fun getStringSet(key: String, def: Set<String>?): Set<String>?
     fun edit(): Editor
     interface Editor {
         fun putString(key: String, value: String?): Editor
         fun putLong(key: String, value: Long): Editor
+        fun putInt(key: String, value: Int): Editor
+        fun putBoolean(key: String, value: Boolean): Editor
         fun putStringSet(key: String, value: Set<String>?): Editor
         fun remove(key: String): Editor
         fun apply()

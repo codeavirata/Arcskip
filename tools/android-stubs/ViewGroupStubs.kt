@@ -1,10 +1,5 @@
 package android.view
-open class ViewGroup(context: android.content.Context) : View(context), ViewParent {
-    open class LayoutParams(@JvmField var width: Int, @JvmField var height: Int) {
-        companion object { const val MATCH_PARENT = -1; const val WRAP_CONTENT = -2 }
-    }
-    fun addView(child: View, params: LayoutParams) {}
-    fun addView(child: View) {}
-    fun removeView(child: View) {}
+object Gravity {
+    const val NO_GRAVITY = 0; const val LEFT = 3; const val RIGHT = 5; const val TOP = 48; const val BOTTOM = 80; const val START = 8388611; const val END = 8388613
+    const val CENTER_HORIZONTAL = 1; const val CENTER_VERTICAL = 16; const val CENTER = 17; const val FILL = 119
 }
-object Gravity { const val BOTTOM = 80; const val CENTER_HORIZONTAL = 1 }

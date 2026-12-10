@@ -6,6 +6,12 @@ class RectF {
     fun set(l: Float, t: Float, r: Float, b: Float) {}
     fun width(): Float = right - left
     fun height(): Float = bottom - top
+    fun centerX(): Float = (left + right) / 2f
+    fun centerY(): Float = (top + bottom) / 2f
+    fun set(r: RectF) {}
+    fun inset(dx: Float, dy: Float) {}
+    fun offset(dx: Float, dy: Float) {}
+    fun contains(x: Float, y: Float): Boolean = true
 }
 class Rect { @JvmField var left = 0; @JvmField var top = 0; @JvmField var right = 0; @JvmField var bottom = 0; fun width(): Int = right - left; fun height(): Int = bottom - top }
 class Matrix {
@@ -14,6 +20,9 @@ class Matrix {
     fun setScale(sx: Float, sy: Float) {}
     fun postRotate(deg: Float, px: Float, py: Float): Boolean = true
     fun postTranslate(dx: Float, dy: Float): Boolean = true
+    fun reset() {}
+    fun setRotate(deg: Float) {}
+    fun postScale(sx: Float, sy: Float): Boolean = true
 }
 object Color {
     const val BLACK = -16777216
@@ -66,6 +75,12 @@ class Path {
     fun close() {}
     fun reset() {}
     fun transform(m: Matrix) {}
+    fun addRect(l: Float, t: Float, r: Float, b: Float, d: Direction) {}
+    fun addArc(oval: RectF, start: Float, sweep: Float) {}
+    fun addRoundRect(l: Float, t: Float, r: Float, b: Float, rx: Float, ry: Float, d: Direction) {}
+    fun rewind() {}
+    fun rLineTo(dx: Float, dy: Float) {}
+    fun rMoveTo(dx: Float, dy: Float) {}
 }
 open class PathEffect
 class DashPathEffect(intervals: FloatArray, phase: Float) : PathEffect()
@@ -95,6 +110,11 @@ class Paint {
     fun setShadowLayer(radius: Float, dx: Float, dy: Float, color: Int) {}
     fun clearShadowLayer() {}
     fun measureText(text: String): Float = 0f
+    fun measureText(text: String, start: Int, end: Int): Float = 0f
+    fun ascent(): Float = 0f
+    fun descent(): Float = 0f
+    var textSkewX: Float = 0f
+    fun setARGB(a: Int, r: Int, g: Int, b: Int) {}
     fun measureText(text: CharArray, index: Int, count: Int): Float = 0f
     companion object { const val ANTI_ALIAS_FLAG = 1 }
 }
@@ -107,6 +127,14 @@ class Canvas {
     fun rotate(deg: Float) {}
     fun rotate(deg: Float, px: Float, py: Float) {}
     fun clipRect(l: Float, t: Float, r: Float, b: Float): Boolean = true
+    fun clipRect(r: RectF): Boolean = true
+    fun clipPath(p: Path): Boolean = true
+    fun drawRect(r: RectF, p: Paint) {}
+    fun drawRoundRect(r: RectF, rx: Float, ry: Float, p: Paint) {}
+    fun drawOval(r: RectF, p: Paint) {}
+    fun drawColor(color: Int) {}
+    fun drawArc(l: Float, t: Float, r: Float, b: Float, start: Float, sweep: Float, useCenter: Boolean, p: Paint) {}
+    fun saveLayerAlpha(l: Float, t: Float, r: Float, b: Float, alpha: Int): Int = 0
     fun drawRect(l: Float, t: Float, r: Float, b: Float, p: Paint) {}
     fun drawRoundRect(l: Float, t: Float, r: Float, b: Float, rx: Float, ry: Float, p: Paint) {}
     fun drawLine(x0: Float, y0: Float, x1: Float, y1: Float, p: Paint) {}

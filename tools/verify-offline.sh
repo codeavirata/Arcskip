@@ -71,8 +71,11 @@ kc "$OUT/servertest"    "$SRVCP"                                   $(src backend
 
 if [ "${1:-}" = "--android-typecheck" ]; then
   step "android adapters, renderer and HUD type-check (against hand-written stubs; the screens in app/ are compiled for real only by the Gradle build)"
-  kc "$OUT/android" "$OUT/sim:$OUT/replay:$OUT/loop:$OUT/layout:$OUT/hudcore:$OUT/duel:$OUT/host:$OUT/policy:$OUT/mon:$OUT/wire:$OUT/integ:$OUT/boards" $(src tools/android-stubs) \
+  kc "$OUT/android" "$OUT/sim:$OUT/replay:$OUT/loop:$OUT/layout:$OUT/hudcore:$OUT/duel:$OUT/host:$OUT/policy:$OUT/mon:$OUT/wire:$OUT/integ:$OUT/boards" $(find tools/android-stubs/java -name '*.java' | LC_ALL=C sort) $(src tools/android-stubs) \
     $(src adaptive/posture/src monetization/android/src integrity/android/src boards/android/src engine/render/src/main feature/hud/src/main) || fail=1
+  [ $fail -eq 0 ] && echo "ok"
+  step "app screens (app/.../ui) type-check against the same stubs (the rest of app/ is compiled for real only by the Gradle build)"
+  kc "$OUT/appui" "$OUT/sim:$OUT/replay:$OUT/loop:$OUT/layout:$OUT/hudcore:$OUT/duel:$OUT/host:$OUT/policy:$OUT/mon:$OUT/wire:$OUT/integ:$OUT/boards:$OUT/android" $(find tools/android-stubs/java -name '*.java' | LC_ALL=C sort) $(src app/src/main/kotlin/app/arcskip/ui) || fail=1
   [ $fail -eq 0 ] && echo "ok"
 fi
 

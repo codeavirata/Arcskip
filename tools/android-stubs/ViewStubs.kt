@@ -2,39 +2,15 @@ package android.view
 import android.content.Context
 import android.graphics.Canvas
 
-interface ViewParent
-
-open class View(context: Context) {
-    val context: Context = context
-    val resources: android.content.res.Resources get() = context.resources
-    var visibility: Int = 0
-    var layoutParams: ViewGroup.LayoutParams? = null
-    val parent: ViewParent? = null
-    val width: Int = 0
-    val height: Int = 0
-    var isFocusable: Boolean = false
-    var isFocusableInTouchMode: Boolean = false
-    fun requestFocus(): Boolean = true
-    companion object { const val VISIBLE = 0; const val INVISIBLE = 4; const val GONE = 8 }
-    fun performHapticFeedback(feedbackConstant: Int): Boolean = true
-    fun post(r: Runnable): Boolean = true
-    fun setRenderEffect(effect: android.graphics.RenderEffect?) {}
-    fun addOnLayoutChangeListener(l: OnLayoutChangeListener) {}
-    fun removeOnLayoutChangeListener(l: OnLayoutChangeListener) {}
-    open fun onTouchEvent(e: MotionEvent): Boolean = false
-    open fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean = false
-    open fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean = false
-    fun interface OnLayoutChangeListener {
-        fun onLayoutChange(v: View, left: Int, top: Int, right: Int, bottom: Int, oldLeft: Int, oldTop: Int, oldRight: Int, oldBottom: Int)
-    }
-}
 class MotionEvent {
     val actionMasked: Int = 0
     val actionIndex: Int = 0
     val pointerCount: Int = 1
+    val x: Float = 0f
+    val y: Float = 0f
     fun getX(i: Int): Float = 0f
     fun getY(i: Int): Float = 0f
-    companion object { const val ACTION_DOWN = 0; const val ACTION_POINTER_DOWN = 5 }
+    companion object { const val ACTION_DOWN = 0; const val ACTION_UP = 1; const val ACTION_MOVE = 2; const val ACTION_CANCEL = 3; const val ACTION_POINTER_DOWN = 5 }
 }
 class KeyEvent {
     val keyCode: Int = 0
@@ -64,7 +40,7 @@ class KeyEvent {
     }
 }
 object InputDevice { const val SOURCE_GAMEPAD = 0x401 }
-object HapticFeedbackConstants { const val VIRTUAL_KEY = 1 }
+object HapticFeedbackConstants { const val VIRTUAL_KEY = 1; const val CONFIRM = 16; const val REJECT = 17; const val CLOCK_TICK = 4 }
 interface SurfaceHolder {
     interface Callback {
         fun surfaceCreated(holder: SurfaceHolder)
