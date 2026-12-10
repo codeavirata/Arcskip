@@ -20,6 +20,12 @@ class RectF {
     fun set(l: Float, t: Float, r: Float, b: Float) { left = l; top = t; right = r; bottom = b }
     fun width(): Float = right - left
     fun height(): Float = bottom - top
+    fun centerX(): Float = (left + right) / 2f
+    fun centerY(): Float = (top + bottom) / 2f
+    fun set(r: RectF) { set(r.left, r.top, r.right, r.bottom) }
+    fun inset(dx: Float, dy: Float) { left += dx; top += dy; right -= dx; bottom -= dy }
+    fun offset(dx: Float, dy: Float) { left += dx; right += dx; top += dy; bottom += dy }
+    fun contains(x: Float, y: Float): Boolean = x >= left && x < right && y >= top && y < bottom
 }
 class Rect { @JvmField var left = 0; @JvmField var top = 0; @JvmField var right = 0; @JvmField var bottom = 0; fun width(): Int = right - left; fun height(): Int = bottom - top }
 class Matrix {
@@ -131,6 +137,8 @@ class Paint {
         return g.getFontMetrics(font()).stringWidth(text).toFloat() + letterSpacing * textSize * text.length
     }
     fun measureText(text: CharArray, index: Int, count: Int): Float = measureText(String(text, index, count))
+    fun ascent(): Float = -textSize * 0.93f
+    fun descent(): Float = textSize * 0.24f
     companion object { const val ANTI_ALIAS_FLAG = 1 }
 }
 class Canvas(val g: Graphics2D? = null) {
@@ -171,6 +179,14 @@ class Canvas(val g: Graphics2D? = null) {
         if (p.style == Paint.Style.STROKE || p.style == Paint.Style.FILL_AND_STROKE) { setup(p, false); g.draw(s) }
     }
     fun drawRect(l: Float, t: Float, r: Float, b: Float, p: Paint) = draw(java.awt.geom.Rectangle2D.Float(l, t, r - l, b - t), p)
+    fun drawRect(r: RectF, p: Paint) = drawRect(r.left, r.top, r.right, r.bottom, p)
+    fun drawRoundRect(r: RectF, rx: Float, ry: Float, p: Paint) = drawRoundRect(r.left, r.top, r.right, r.bottom, rx, ry, p)
+    fun drawOval(r: RectF, p: Paint) = draw(Ellipse2D.Float(r.left, r.top, r.width(), r.height()), p)
+    fun clipRect(r: RectF): Boolean = clipRect(r.left, r.top, r.right, r.bottom)
+    fun clipPath(p: Path): Boolean { g?.clip(p.p); return true }
+    fun drawColor(color: Int) {}
+    fun drawArc(l: Float, t: Float, r: Float, b: Float, start: Float, sweep: Float, useCenter: Boolean, p: Paint) { val o = RectF(l, t, r, b); drawArc(o, start, sweep, useCenter, p) }
+    fun saveLayerAlpha(l: Float, t: Float, r: Float, b: Float, alpha: Int): Int = save()
     fun drawRoundRect(l: Float, t: Float, r: Float, b: Float, rx: Float, ry: Float, p: Paint) = draw(RoundRectangle2D.Float(l, t, r - l, b - t, rx * 2, ry * 2), p)
     fun drawLine(x0: Float, y0: Float, x1: Float, y1: Float, p: Paint) { val g = g ?: return; setup(p, false); g.draw(Line2D.Float(x0, y0, x1, y1)) }
     fun drawCircle(cx: Float, cy: Float, radius: Float, p: Paint) = draw(Ellipse2D.Float(cx - radius, cy - radius, radius * 2, radius * 2), p)
