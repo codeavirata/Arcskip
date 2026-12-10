@@ -16,13 +16,16 @@ import app.arcskip.ui.LockerStage
 import app.arcskip.ui.Meter
 import app.arcskip.ui.OrbThumb
 import app.arcskip.ui.PillTag
-import app.arcskip.ui.RankBadge
+import app.arcskip.ui.Bar
+import app.arcskip.ui.DiamondBadge
+import app.arcskip.ui.MedalDot
+import app.arcskip.ui.RUBY_RED
+import app.arcskip.ui.currencyPill
 import app.arcskip.ui.RoundButton
 import app.arcskip.ui.SectorRow
 import app.arcskip.ui.SectorTrack
-import app.arcskip.ui.Segmented
+import app.arcskip.ui.SegBar
 import app.arcskip.ui.Tile
-import app.arcskip.ui.FoilBanner
 import app.arcskip.ui.Ui
 import app.arcskip.ui.Wordmark
 import java.awt.image.BufferedImage
@@ -118,7 +121,10 @@ fun main() {
         Triple(Tile(ctx, Icon.TROPHY, "Ranks", Ui.ACCENT), 85f, 0f), Triple(Tile(ctx, Icon.TARGET, "Missions", Ui.ACCENT, badge = 1), 85f, 0f),
         Triple(Tile(ctx, Icon.LOCKER, "Locker", Ui.ACCENT), 85f, 0f), Triple(Tile(ctx, Icon.BAG, "Shop", Ui.ACCENT), 85f, 0f), gapDp = 7f,
     )
-    row(Triple(Segmented(ctx, listOf("ORBS", "TRAILS", "GLOWS", "SKIES"), 1) {}, full, 0f))
+    row(Triple(SegBar(ctx, listOf("MAIN BOARD", "ASSISTED"), 0, SegBar.Style.SOLID) {}, full, 0f))
+    row(Triple(SegBar(ctx, listOf("TODAY", "WEEK", "ALL TIME"), 1, SegBar.Style.OUTLINE) {}, full, 0f))
+    row(Triple(SegBar(ctx, listOf("1", "2", "3", "4", "5"), 2, SegBar.Style.PILL) {}, full, 0f))
+    row(Triple(SegBar(ctx, listOf("ORBS", "TRAILS", "GLOWS", "PALETTES"), 1, SegBar.Style.UNDERLINE) {}, full, 0f))
     row(Triple(PillTag(ctx, "Legacy", Ui.GOLD, filled = true), 60f, 0f), Triple(PillTag(ctx, "Assisted  ·  1 continue", Ui.AMBER, sizeSp = 9f), 150f, 0f), Triple(PillTag(ctx, "Equipped", Ui.ACCENT, filled = true, sizeSp = 11f), 90f, 0f))
     row(Triple(Meter(ctx, 3, 10), full, 0f))
     row(Triple(Meter(ctx, 10, 10), full, 0f))
@@ -130,9 +136,10 @@ fun main() {
     row(Triple(SectorRow(ctx, "15", "Narrow rotor gaps", 7000, SectorRow.AHEAD), full, 0f))
     row(Triple(SectorRow(ctx, "21", "Comets in pairs", 12000, SectorRow.LOCKED), full, 0f))
 
-    section("Rank badges and foil banner")
-    row(Triple(RankBadge(ctx, 1, Ui.GOLD, true), 36f, 0f), Triple(RankBadge(ctx, 2, Ui.SILVER, false), 36f, 0f), Triple(RankBadge(ctx, 3, Ui.BRONZE, false), 36f, 0f), Triple(RankBadge(ctx, 7, 0, false), 36f, 0f), Triple(RankBadge(ctx, 12, 0, true), 36f, 0f), gapDp = 10f)
-    row(Triple(FoilBanner(ctx, "Founder's Pack", "Crown, flame and dusk", "Limited"), full, 0f))
+    section("Currency pills, diamond badges, medals, bars")
+    row(Triple<View, Float, Float>(currencyPill(ctx, Icon.GEM, Ui.ACCENT, 1250, "Star Shards"), 110f, 0f), Triple<View, Float, Float>(currencyPill(ctx, Icon.RUBY, RUBY_RED, 12, "Rubies"), 90f, 0f), gapDp = 8f)
+    row(Triple<View, Float, Float>(DiamondBadge(ctx, "07", Ui.ACCENT, true), 38f, 38f), Triple<View, Float, Float>(DiamondBadge(ctx, "14", Ui.GOLD, true), 38f, 38f), Triple<View, Float, Float>(DiamondBadge(ctx, "21", Ui.DIM, false), 38f, 38f), Triple<View, Float, Float>(MedalDot(ctx, 3, 18f), 18f, 18f), Triple<View, Float, Float>(MedalDot(ctx, 1, 18f), 18f, 18f), gapDp = 12f)
+    row(Triple(Bar(ctx, 0.62f, Ui.ACCENT, true), full, 0f))
 
     section("Locker stage")
     row(Triple(LockerStage(ctx, "ORB", 3, 0xFFE5C17B.toInt(), 0.5f), full, 150f))
@@ -158,8 +165,8 @@ fun main() {
     }
 
     section("How to play scenes")
-    row(*(0..4).map { Triple<View, Float, Float>(HowToArt(ctx, it), 84f, 0f) }.take(4).toTypedArray(), gapDp = 12f)
-    row(Triple(HowToArt(ctx, 4), 84f, 0f))
+    row(*(0..4).map { Triple<View, Float, Float>(HowToArt(ctx, it), 64f, 0f) }.take(4).toTypedArray(), gapDp = 12f)
+    row(Triple(HowToArt(ctx, 4), 64f, 0f))
 
     val used = (y + dp(24f)).toInt().coerceAtMost(hTotal)
     val out = img.getSubimage(0, 0, w, used)

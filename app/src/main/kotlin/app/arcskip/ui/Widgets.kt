@@ -3,6 +3,7 @@ package app.arcskip.ui
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.view.Gravity
@@ -115,68 +116,6 @@ class Tile(ctx: Context, private val icon: Icon, private val caption: String, pr
     }
 }
 
-/** A hairline tab strip: the selected tab is a lifted white wash with bright text, the others sit quiet in the secondary ink. */
-class Segmented(ctx: Context, private val labels: List<String>, private var selected: Int, private val onSelect: (Int) -> Unit) : View(ctx) {
-    private val d = ctx.resources.displayMetrics.density
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textAlign = Paint.Align.CENTER
-        typeface = Ui.NUMBERS
-        letterSpacing = 0.12f
-    }
-    private val box = RectF()
-
-    init { isClickable = true }
-
-    override fun onMeasure(wSpec: Int, hSpec: Int) {
-        setMeasuredDimension(resolveSize(suggestedMinimumWidth, wSpec), (42f * d).toInt())
-    }
-
-    override fun onTouchEvent(e: MotionEvent): Boolean {
-        if (e.actionMasked == MotionEvent.ACTION_UP) {
-            val i = ((e.x / width) * labels.size).toInt().coerceIn(0, labels.size - 1)
-            if (i != selected) {
-                selected = i
-                if (Ui.haptics) performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                invalidate()
-                onSelect(i)
-            }
-            performClick()
-        }
-        return true
-    }
-
-    override fun performClick(): Boolean = super.performClick()
-
-    override fun onDraw(c: Canvas) {
-        val w = width.toFloat()
-        val h = height.toFloat()
-        val hair = 1f * d
-        box.set(hair / 2f, hair / 2f, w - hair / 2f, h - hair / 2f)
-        fill.color = Theme.alpha(Theme.SLATE, 0.82f)
-        c.drawRoundRect(box, h / 2f, h / 2f, fill)
-        line.strokeWidth = hair
-        line.color = Theme.HAIR_DEFAULT
-        c.drawRoundRect(box, h / 2f, h / 2f, line)
-        val seg = (w - 8f * d) / labels.size
-        for (i in labels.indices) {
-            val l = 4f * d + i * seg
-            if (i == selected) {
-                box.set(l, 4f * d, l + seg, h - 4f * d)
-                fill.color = Theme.alpha(Theme.INK, 0.12f)
-                c.drawRoundRect(box, (h - 8f * d) / 2f, (h - 8f * d) / 2f, fill)
-            }
-            txt.color = if (i == selected) Ui.TEXT else Ui.DIM
-            txt.textSize = 11f * d
-            val s = labels[i].uppercase()
-            var tw = txt.measureText(s)
-            if (tw > seg - 8f * d) { txt.textSize = txt.textSize * (seg - 8f * d) / tw; tw = txt.measureText(s) }
-            c.drawText(s, l + seg / 2f, h / 2f - (txt.descent() + txt.ascent()) / 2f, txt)
-        }
-    }
-}
-
 /** An indeterminate spinner: a 1.5 dp accent arc turning round a faint ring. */
 class Spinner(ctx: Context) : View(ctx) {
     private val d = ctx.resources.displayMetrics.density
@@ -261,7 +200,7 @@ class ToggleRow(ctx: Context, title: String, hint: String, initial: Boolean, pri
         }
     }
 
-    /** The 44 x 24 switch: a bone pill with a void knob when on, a quiet outline with a slate knob when off. */
+    /** The 44 x 24 capsule switch: cyan with a void knob when on, slate with a grey knob when off. */
     class Switch(ctx: Context, initial: Boolean) : View(ctx) {
         var on = initial
             set(v) { field = v; invalidate() }
@@ -275,7 +214,7 @@ class ToggleRow(ctx: Context, title: String, hint: String, initial: Boolean, pri
             val w = width.toFloat()
             val h = height.toFloat()
             p.style = Paint.Style.FILL
-            p.color = if (on) Ui.BONE else Theme.alpha(Theme.INK, 0.08f)
+            p.color = if (on) Ui.ACCENT else SLATE_OFF
             box.set(0f, 0f, w, h)
             c.drawRoundRect(box, h / 2f, h / 2f, p)
             if (!on) {
@@ -286,22 +225,28 @@ class ToggleRow(ctx: Context, title: String, hint: String, initial: Boolean, pri
                 c.drawRoundRect(box, h / 2f, h / 2f, p)
             }
             p.style = Paint.Style.FILL
-            p.color = if (on) Ui.VOID else Ui.DIM
-            val rad = h / 2f - 4f * d
+            p.color = if (on) Ui.VOID else KNOB_OFF
+            val rad = h / 2f - 3.5f * d
             c.drawCircle(if (on) w - h / 2f else h / 2f, h / 2f, rad, p)
+        }
+
+        private companion object {
+            val SLATE_OFF = Color.rgb(30, 41, 59)
+            val KNOB_OFF = Color.rgb(148, 163, 184)
         }
     }
 }
 
 /** A tappable list line: title and hint on the left, a value and a chevron on the right. */
-class NavRow(ctx: Context, title: String, hint: String, value: String?, accent: Int = Ui.ACCENT, onClick: () -> Unit) : ListRow(ctx) {
+class NavRow(ctx: Context, title: String, hint: String, value: String?, accent: Int = Ui.ACCENT, badge: String? = null, onClick: () -> Unit) : ListRow(ctx) {
     init {
         val d = ctx.resources.displayMetrics.density
         val col = LinearLayout(ctx).apply { orientation = VERTICAL }
         col.addView(Ui.text(ctx, title, Ui.BODY, Ui.TEXT, bold = true, gravity = Gravity.START))
         if (hint.isNotEmpty()) col.addView(Ui.text(ctx, hint, Ui.LABEL, Ui.DIM, gravity = Gravity.START).also { it.setPadding(0, (3 * d).toInt(), 0, 0) })
         addView(col, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        if (value != null) addView(Ui.text(ctx, value, Ui.LABEL + 1f, accent, bold = true).also { it.setPadding((8 * d).toInt(), 0, (4 * d).toInt(), 0) })
+        if (badge != null) addView(PillTag(ctx, badge, accent, sizeSp = 9.5f), LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.leftMargin = (8 * d).toInt() })
+        if (value != null) addView(Ui.text(ctx, value, Ui.LABEL + 1f, accent, bold = true).also { it.typeface = Ui.NUMBERS; it.setPadding((8 * d).toInt(), 0, (4 * d).toInt(), 0) })
         val chev = IconView(ctx, Icon.BACK, Ui.FAINT)
         chev.rotation = 180f
         addView(chev, LayoutParams((20 * d).toInt(), (20 * d).toInt()))
@@ -392,15 +337,4 @@ class Meter(ctx: Context, private val value: Int, private val max: Int, private 
             c.drawRoundRect(box, h / 2f, h / 2f, p)
         }
     }
-}
-
-/** The header of every screen but the first: a round Back button, the title in the middle in tracked capitals and a spacer so it stays centred. */
-fun titleBar(ctx: Context, title: String, onBack: () -> Unit): LinearLayout = LinearLayout(ctx).apply {
-    orientation = LinearLayout.HORIZONTAL
-    gravity = Gravity.CENTER_VERTICAL
-    val back = RoundButton(ctx, Icon.BACK, 44f)
-    back.setOnClickListener { onBack() }
-    addView(back)
-    addView(Ui.display(ctx, title.uppercase(), 17f, Ui.TEXT, 0.2f), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-    addView(View(ctx), LinearLayout.LayoutParams(Ui.dp(ctx, 44f), Ui.dp(ctx, 44f)))
 }

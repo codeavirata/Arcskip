@@ -65,7 +65,7 @@ class RadialGradient(val cx: Float, val cy: Float, val radius: Float, val colors
 }
 class LinearGradient(val x0: Float, val y0: Float, val x1: Float, val y1: Float, val colors: IntArray, val stops: FloatArray?, val tile: TileMode) : Shader() {
     constructor(x0: Float, y0: Float, x1: Float, y1: Float, c0: Int, c1: Int, tile: TileMode) : this(x0, y0, x1, y1, intArrayOf(c0, c1), null, tile)
-    override fun make(): java.awt.Paint = java.awt.LinearGradientPaint(x0, y0, x1, y1, stopsOf(colors, stops), Array(colors.size) { awt(colors[it]) })
+    override fun make(): java.awt.Paint = if (x0 == x1 && y0 == y1) awt(colors.last()) else java.awt.LinearGradientPaint(x0, y0, x1, y1, stopsOf(colors, stops), Array(colors.size) { awt(colors[it]) })
 }
 class SweepGradient(cx: Float, cy: Float, colors: IntArray, stops: FloatArray?) : Shader() { override fun make(): java.awt.Paint = java.awt.Color(0, 0, 0, 0) }
 object PorterDuff { enum class Mode { ADD, SRC_OVER, SRC_IN, SCREEN, CLEAR, DST_IN } }
@@ -103,6 +103,14 @@ class Path {
 }
 open class PathEffect
 class DashPathEffect(val intervals: FloatArray, val phase: Float) : PathEffect()
+private val measureG: Graphics2D = java.awt.image.BufferedImage(1, 1, 2).createGraphics()
+private val fontNames: Set<String> = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().availableFontFamilyNames.toSet()
+/** The phone's faces are Inter-like sans and a JetBrains-like mono: use the closest installed ones so a preview wraps text about as the phone will. */
+private fun familyOf(f: String): String = when (f) {
+    "SansSerif" -> if ("Inter" in fontNames) "Inter" else "SansSerif"
+    "Monospaced" -> if ("DejaVu Sans Mono" in fontNames) "DejaVu Sans Mono" else "Monospaced"
+    else -> f
+}
 class Paint {
     constructor()
     constructor(flags: Int)
@@ -131,10 +139,9 @@ class Paint {
     var isAntiAlias: Boolean = false
     fun setShadowLayer(radius: Float, dx: Float, dy: Float, color: Int) {}
     fun clearShadowLayer() {}
-    fun font(): Font = Font(typeface?.family ?: "SansSerif", if (isFakeBoldText || typeface?.bold == true) Font.BOLD else Font.PLAIN, 1).deriveFont(textSize)
+    fun font(): Font = Font(familyOf(typeface?.family ?: "SansSerif"), if (isFakeBoldText || typeface?.bold == true) Font.BOLD else Font.PLAIN, 1).deriveFont(textSize)
     fun measureText(text: String): Float {
-        val g = java.awt.image.BufferedImage(1, 1, 2).createGraphics()
-        return g.getFontMetrics(font()).stringWidth(text).toFloat() + letterSpacing * textSize * text.length
+        return measureG.getFontMetrics(font()).stringWidth(text).toFloat() + letterSpacing * textSize * text.length
     }
     fun measureText(text: CharArray, index: Int, count: Int): Float = measureText(String(text, index, count))
     fun ascent(): Float = -textSize * 0.93f

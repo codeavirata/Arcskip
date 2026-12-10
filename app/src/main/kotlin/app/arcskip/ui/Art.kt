@@ -11,8 +11,12 @@ import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.os.SystemClock
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
+import android.widget.LinearLayout
 import app.arcskip.design.GlassDrawable
+import app.arcskip.design.RimPlanet
 import app.arcskip.design.Theme
 import app.arcskip.engine.render.CosmeticFx
 import app.arcskip.engine.render.OrbStyles
@@ -199,86 +203,31 @@ class SectorTrack(ctx: Context, private val current: Int, private val frac: Floa
 }
 
 /**
- * One sector in the Sectors list: its number in a ring, its name and what it adds, the score it starts at, the medal held and a marker.
- * [state]: AHEAD (not reached), REACHED, BEST (the deepest so far, in gold) or LOCKED (its world is closed). [medal] is 0..3.
+ * One sector in the Sectors list: its number on a diamond, "SECTOR 01" with what it adds in full underneath (it wraps rather than being cut),
+ * the score it starts at and the medal held. [state]: AHEAD (not reached), REACHED, BEST (the deepest so far, in gold) or LOCKED (its world is
+ * closed). [medal] is 0..3.
  */
-class SectorRow(ctx: Context, private val number: String, private val what: String, private val from: Int, private val state: Int, private val medal: Int = 0) : View(ctx) {
+class SectorRow(ctx: Context, number: String, what: String, from: Int, state: Int, medal: Int = 0) : LinearLayout(ctx) {
     companion object { const val AHEAD = 0; const val REACHED = 1; const val BEST = 2; const val LOCKED = 3 }
 
-    private val d = ctx.resources.displayMetrics.density
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
-    private val head = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.SEMI }
-    private val num = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.NUMBERS; fontFeatureSettings = "tnum" }
-    private val body = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.REGULAR }
-    private val glass = Ui.glass(ctx)
-
     init {
+        val d = ctx.resources.displayMetrics.density
+        orientation = HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding((12f * d).toInt(), (11f * d).toInt(), (14f * d).toInt(), (11f * d).toInt())
+        background = Ui.glass(ctx, if (state == BEST) GlassDrawable.Border.GOLD else GlassDrawable.Border.DEFAULT)
         contentDescription = "Sector $number, from $from points, " + Medal.name(medal) + (if (state == BEST) ", your deepest" else if (state == LOCKED) ", locked" else if (state == AHEAD) ", not reached yet" else "")
-    }
-
-    override fun onMeasure(wSpec: Int, hSpec: Int) {
-        setMeasuredDimension(resolveSize(suggestedMinimumWidth, wSpec), (58f * d).toInt())
-    }
-
-    override fun onDraw(c: Canvas) {
-        val w = width.toFloat()
-        val h = height.toFloat()
         val dim = state == AHEAD || state == LOCKED
-        val col = when (state) { BEST -> Ui.GOLD; REACHED -> Ui.TEXT; else -> Theme.alpha(Ui.DIM, 0.8f) }
-        glass.border = if (state == BEST) GlassDrawable.Border.GOLD else GlassDrawable.Border.DEFAULT
-        glass.setBounds(0, 0, width, height)
-        glass.draw(c)
-        // the number in its ring
-        val cx = 34f * d
-        val cy = h / 2f
-        line.strokeWidth = 1f * d
-        line.color = if (state == BEST) Theme.HAIR_GOLD else Theme.alpha(Theme.INK, if (dim) 0.18f else 0.34f)
-        c.drawCircle(cx, cy, 15f * d, line)
-        num.textAlign = Paint.Align.CENTER
-        num.textSize = 13f * d
-        num.color = col
-        c.drawText(number, cx, cy - (num.descent() + num.ascent()) / 2f, num)
-        // name and what it adds
-        head.textAlign = Paint.Align.LEFT
-        head.textSize = 14f * d
-        head.letterSpacing = 0.08f
-        head.color = col
-        c.drawText("SECTOR $number", 62f * d, cy - 3f * d, head)
-        body.textSize = 11.5f * d
-        body.color = if (dim) Theme.alpha(Ui.DIM, 0.75f) else Ui.DIM
-        val maxW = w - 62f * d - 172f * d
-        var t = what
-        while (t.length > 3 && body.measureText(t) > maxW) t = t.dropLast(2)
-        if (t.length < what.length) t = t.trimEnd() + "…"
-        c.drawText(t, 62f * d, cy + 14f * d, body)
-        // the score it starts at
-        num.textAlign = Paint.Align.RIGHT
-        num.textSize = 14f * d
-        num.color = col
-        c.drawText("$from+", w - 92f * d, cy - (num.descent() + num.ascent()) / 2f, num)
-        // the medal, then the marker
-        if (state != LOCKED) Medal.draw(c, w - 72f * d, cy, 8f * d, medal, fill, line)
-        when (state) {
-            BEST -> {
-                num.textAlign = Paint.Align.CENTER
-                num.textSize = 9.5f * d
-                num.letterSpacing = 0.12f
-                num.color = Ui.GOLD
-                val bw = num.measureText("BEST") + 14f * d
-                val bx = w - 14f * d - bw
-                val box = RectF(bx, cy - 10f * d, bx + bw, cy + 10f * d)
-                fill.color = Theme.alpha(Ui.GOLD, 0.10f)
-                c.drawRoundRect(box, 10f * d, 10f * d, fill)
-                line.strokeWidth = 1f * d
-                line.color = Theme.HAIR_GOLD
-                box.inset(0.5f * d, 0.5f * d)
-                c.drawRoundRect(box, 10f * d, 10f * d, line)
-                c.drawText("BEST", bx + bw / 2f, cy - (num.descent() + num.ascent()) / 2f, num)
-                num.letterSpacing = 0f
-            }
-            REACHED, LOCKED -> IconView.drawAt(c, if (state == LOCKED) Icon.LOCK else Icon.CHECK, w - 26f * d, cy, 18f * d, d, if (state == LOCKED) Ui.FAINT else Ui.ACCENT, line)
-        }
+        val col = when (state) { BEST -> Ui.GOLD; REACHED -> Ui.TEXT; else -> Theme.alpha(Ui.TEXT, 0.88f) }
+        addView(DiamondBadge(ctx, number, if (state == BEST) Ui.GOLD else if (dim) Theme.alpha(Ui.TEXT, 0.8f) else Ui.ACCENT, state == BEST || state == REACHED), LayoutParams((38f * d).toInt(), (38f * d).toInt()))
+        val words = LinearLayout(ctx).apply { orientation = VERTICAL }
+        words.addView(Ui.label(ctx, "Sector $number", col, 11.5f).also { it.gravity = Gravity.START; it.typeface = Ui.NUMBERS })
+        words.addView(Ui.text(ctx, what, 12f, if (dim) Ui.DIM else Theme.alpha(Ui.TEXT, 0.78f), gravity = Gravity.START).also { it.setLineSpacing(0f, 1.12f); it.setPadding(0, (3f * d).toInt(), 0, 0) })
+        addView(words, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).also { it.leftMargin = (12f * d).toInt(); it.rightMargin = (8f * d).toInt() })
+        if (state == BEST) addView(PillTag(ctx, "Best", Ui.GOLD, sizeSp = 8.5f), LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.rightMargin = (8f * d).toInt() })
+        addView(Ui.num(ctx, "$from+", 13f, if (dim) Ui.DIM else col, Gravity.END))
+        if (state == LOCKED) addView(IconView(ctx, Icon.LOCK, Ui.FAINT), LayoutParams((16f * d).toInt(), (16f * d).toInt()).also { it.leftMargin = (8f * d).toInt() })
+        else addView(MedalDot(ctx, medal, 16f), LayoutParams((16f * d).toInt(), (16f * d).toInt()).also { it.leftMargin = (8f * d).toInt() })
     }
 }
 
@@ -293,6 +242,7 @@ class LockerStage(ctx: Context, private val kind: String, private val style: Int
     private val sprites = Sprites()
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+    private val planet = RimPlanet()
     private val n = 36
     private val hx = FloatArray(n)
     private val hy = FloatArray(n)
@@ -323,7 +273,7 @@ class LockerStage(ctx: Context, private val kind: String, private val style: Int
         val t = (now - started) * 0.001f
         val cx = w / 2f
         val cy = h * centreFrac
-        val r = minOf(w * 0.30f, h * 0.30f)
+        val r = minOf(w * 0.32f, h * 0.36f)
         if (r <= 6f * d) return
         // a palette is a new sky: a soft wash of its colour behind the stage
         if (kind == "PALETTE") {
@@ -331,7 +281,15 @@ class LockerStage(ctx: Context, private val kind: String, private val style: Int
             c.drawRect(0f, 0f, w, h, fill)
             fill.shader = null
         }
-        // the orbit
+        // the planet the orb circles, rim-lit, and the orbit round it
+        val pr = r * 0.62f
+        fill.shader = RadialGradient(cx, cy, pr * 2.3f, Theme.alpha(Ui.ACCENT, 0.34f), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        c.drawCircle(cx, cy, pr * 2.3f, fill)
+        planet.draw(c, cx, cy, pr, 2.2f * d, 1f)
+        // light from the upper left, so the planet reads as a sphere and not a hole
+        fill.shader = RadialGradient(cx - pr * 0.4f, cy - pr * 0.45f, pr * 1.3f, Theme.alpha(Ui.ACCENT, 0.30f), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        c.drawCircle(cx, cy, pr * 0.97f, fill)
+        fill.shader = null
         line.strokeWidth = 1f * d
         line.color = Theme.alpha(Theme.INK, Theme.ORBIT_RING_ALPHA)
         c.drawCircle(cx, cy, r, line)
@@ -376,12 +334,12 @@ class LockerStage(ctx: Context, private val kind: String, private val style: Int
     }
 }
 
-/** One cell of the Locker grid: a glass card with the orb, trail or glow on it. Selected is the cyan hairline, Legacy the gold one, locked a faint lock. */
+/** One swatch of the Locker grid: a rounded square with the orb, trail or glow on it. Selected is a 2 dp cyan ring, Legacy a gold one, locked a faint lock. */
 class OrbThumb(ctx: Context, private val color: Int, private val selected: Boolean, private val locked: Boolean, desc: String, private val style: Int = 0, private val legacy: Boolean = false, private val kind: String = "ORB") : View(ctx) {
     private val d = ctx.resources.displayMetrics.density
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val glass = Ui.glass(ctx)
+    private val box = RectF()
 
     init {
         contentDescription = desc
@@ -390,18 +348,25 @@ class OrbThumb(ctx: Context, private val color: Int, private val selected: Boole
     }
 
     override fun onMeasure(wSpec: Int, hSpec: Int) {
-        setMeasuredDimension(resolveSize(suggestedMinimumWidth, wSpec), (72f * d).toInt())
+        val w = resolveSize(suggestedMinimumWidth, wSpec)
+        setMeasuredDimension(w, w) // a square
     }
 
     override fun onDraw(c: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
-        glass.border = if (selected) GlassDrawable.Border.ACTIVE else if (legacy) GlassDrawable.Border.GOLD else GlassDrawable.Border.DEFAULT
-        glass.setBounds(0, 0, width, height)
-        glass.draw(c)
+        if (w < 1f || h < 1f) return
+        val rad = 14f * d
+        fill.color = Theme.alpha(Theme.SLATE, 0.92f)
+        box.set(0f, 0f, w, h)
+        c.drawRoundRect(box, rad, rad, fill)
+        line.strokeWidth = if (selected) 2f * d else 1f * d
+        line.color = if (selected) Ui.ACCENT else if (legacy) Theme.HAIR_GOLD else Theme.HAIR_DEFAULT
+        box.inset(line.strokeWidth / 2f, line.strokeWidth / 2f)
+        c.drawRoundRect(box, rad, rad, line)
         val cx = w / 2f
         val cy = h / 2f
-        val r = 13f * d
+        val r = w * 0.2f
         val a = if (locked) 0.45f else 1f
         if (kind == "TRAIL" || kind == "GLOW") {
             // a small swatch of the effect: a tapered stroke for a trail, a soft halo for a glow
@@ -411,10 +376,10 @@ class OrbThumb(ctx: Context, private val color: Int, private val selected: Boole
                     val q = 1f - i / 8f
                     line.strokeWidth = (1f + 4f * q) * d
                     line.color = Theme.alpha(col, 0.8f * q * a)
-                    c.drawLine(cx - 18f * d + i * 3.5f * d, cy + 5f * d - i * 1.2f * d, cx - 18f * d + (i + 1) * 3.5f * d, cy + 5f * d - (i + 1) * 1.2f * d, line)
+                    c.drawLine(cx - 17f * d + i * 3.3f * d, cy + 5f * d - i * 1.2f * d, cx - 17f * d + (i + 1) * 3.3f * d, cy + 5f * d - (i + 1) * 1.2f * d, line)
                 }
                 fill.color = Theme.alpha(Ui.BONE, a)
-                c.drawCircle(cx + 14f * d, cy - 3f * d, 4.5f * d, fill)
+                c.drawCircle(cx + 12f * d, cy - 3f * d, 4.5f * d, fill)
             } else {
                 for (i in 3 downTo 1) { fill.color = Theme.alpha(col, a * 0.10f * (4 - i)); c.drawCircle(cx, cy, r + i * 4f * d, fill) }
                 fill.color = Theme.alpha(Ui.BONE, a)
@@ -435,60 +400,5 @@ class OrbThumb(ctx: Context, private val color: Int, private val selected: Boole
         }
         if (locked) IconView.drawAt(c, Icon.LOCK, w - 14f * d, 14f * d, 14f * d, d, Ui.FAINT, line)
         if (legacy) IconView.drawAt(c, Icon.CROWN, 14f * d, 14f * d, 14f * d, d, Ui.GOLD, line)
-    }
-}
-
-/** The Founder's Pack banner in the Shop: a gold-foil glass card with a hairline gold border, three orbs, a crown and the name. */
-class FoilBanner(ctx: Context, private val title: String, private val caption: String, private val tag: String) : View(ctx) {
-    private val d = ctx.resources.displayMetrics.density
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val head = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.SEMI }
-    private val body = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.NUMBERS; letterSpacing = 0.14f }
-    private val glass = Ui.glass(ctx, GlassDrawable.Border.GOLD)
-    private val box = RectF()
-
-    init { contentDescription = "$title. $caption" }
-
-    override fun onMeasure(wSpec: Int, hSpec: Int) {
-        setMeasuredDimension(resolveSize(suggestedMinimumWidth, wSpec), (150f * d).toInt())
-    }
-
-    private fun orb(c: Canvas, x: Float, y: Float, r: Float, col: Int) {
-        fill.color = Theme.alpha(col, 0.20f)
-        c.drawCircle(x, y, r * 1.5f, fill)
-        fill.shader = RadialGradient(x - r * 0.35f, y - r * 0.4f, r * 1.5f, intArrayOf(Color.WHITE, col, Theme.mix(col, Ui.VOID, 0.75f)), floatArrayOf(0f, 0.4f, 1f), Shader.TileMode.CLAMP)
-        c.drawCircle(x, y, r, fill)
-        fill.shader = null
-    }
-
-    override fun onDraw(c: Canvas) {
-        val w = width.toFloat()
-        val h = height.toFloat()
-        glass.setBounds(0, 0, width, height)
-        glass.draw(c)
-        // the foil: a gold wash from the top left, fading to the void
-        fill.shader = LinearGradient(0f, 0f, w, h, intArrayOf(Theme.alpha(Ui.GOLD, 0.20f), Theme.alpha(Ui.GOLD, 0.04f), Color.TRANSPARENT), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
-        box.set(1f * d, 1f * d, w - 1f * d, h - 1f * d)
-        c.drawRoundRect(box, Theme.CARD_RADIUS_DP * d, Theme.CARD_RADIUS_DP * d, fill)
-        fill.shader = null
-        orb(c, w - 78f * d, h * 0.38f, 17f * d, Ui.GOLD)
-        orb(c, w - 40f * d, h * 0.30f, 11f * d, Ui.ACCENT)
-        orb(c, w - 54f * d, h * 0.66f, 8f * d, Theme.HAZARD_INDIGO)
-        IconView.drawAt(c, Icon.CROWN, 28f * d, 30f * d, 20f * d, d, Ui.GOLD, line)
-        body.textSize = 10f * d
-        body.color = Ui.GOLD
-        c.drawText(tag.uppercase(), 46f * d, 30f * d - (body.descent() + body.ascent()) / 2f, body)
-        head.textSize = 26f * d
-        head.letterSpacing = 0.04f
-        head.color = Ui.TEXT
-        c.drawText(title, 20f * d, h - 54f * d, head)
-        body.textSize = 10.5f * d
-        body.color = Ui.DIM
-        val cap = caption.uppercase()
-        val room = w - 40f * d
-        val need = body.measureText(cap)
-        if (need > room && room > 0f) body.textSize = body.textSize * room / need // a long caption shrinks to fit rather than running off the card
-        c.drawText(cap, 20f * d, h - 24f * d, body)
     }
 }
