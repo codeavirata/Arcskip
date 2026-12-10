@@ -138,7 +138,7 @@ class MainActivity : Activity() {
     /** Equipped skins to the renderer (main thread; the renderer picks them up on its next frame). */
     private fun applyCosmetics() {
         val t = services.tints()
-        game.setCosmetics(t[0], t[1], t[2], services.orbStyle())
+        game.setCosmetics(t[0], t[1], t[2], services.orbStyle(), services.trailStyle(), services.glowStyle())
     }
 
     /** Which side the player holds the device with; set on the settings screen. */
@@ -272,6 +272,7 @@ class MainActivity : Activity() {
         override fun locker() = services.locker()
         override fun lockerBuy(id: String) = services.lockerBuy(id)
         override fun lockerEquip(id: String) = services.lockerEquip(id)
+        override fun lockerEquipSet(loadoutId: String) = services.lockerEquipSet(loadoutId)
         override fun lockerTrial(id: String, done: (String) -> Unit) = services.lockerTrial(id, done)
 
         override fun loadLeague(done: (app.arcskip.ui.LeagueView) -> Unit) = services.loadLeague(done)

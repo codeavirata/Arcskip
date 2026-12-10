@@ -535,13 +535,26 @@ class WorldRenderer(private val sprites: Sprites) {
             trailX[ci][0] = x
             trailY[ci][0] = y
         }
-        for (k in trailN[ci] - 1 downTo 1) {
-            val q = k.toFloat() / TRAIL
-            val tf = (1f - q)
-            sprites.glow(c, if (fever) Sprites.ORANGE else Sprites.TRAIL, trailX[ci][k], trailY[ci][k], rad * (0.6f + 1.5f * tf), 0.62f * tf * tf * f)
+        val trailStyle = sprites.trailStyle
+        if (trailStyle != 0) {
+            CosmeticFx.trail(c, sprites, trailStyle, trailX[ci], trailY[ci], trailN[ci], rad, f, fever, nowS)
+        } else {
+            for (k in minOf(trailN[ci], PLAIN_TRAIL) - 1 downTo 1) {
+                val q = k.toFloat() / PLAIN_TRAIL
+                val tf = (1f - q)
+                sprites.glow(c, if (fever) Sprites.ORANGE else Sprites.TRAIL, trailX[ci][k], trailY[ci][k], rad * (0.6f + 1.5f * tf), 0.62f * tf * tf * f)
+            }
         }
 
-        sprites.glow(c, if (fever) Sprites.ORANGE else Sprites.ORB_GLOW, x, y, rad * (if (fever) 6.5f else 4.4f), (if (fever) 0.85f else 0.6f) * f)
+        val glowStyle = sprites.glowStyle
+        if (glowStyle != 0) {
+            val gx = x - (if (trailN[ci] > 1) trailX[ci][1] else x)
+            val gy = y - (if (trailN[ci] > 1) trailY[ci][1] else y)
+            if (gx * gx + gy * gy > 0.25f) orbHeading[ci] = Math.atan2(gy.toDouble(), gx.toDouble()).toFloat()
+            CosmeticFx.glow(c, sprites, glowStyle, x, y, rad, f, fever, s.state == Sim.FLYING, orbHeading[ci], nowS)
+        } else {
+            sprites.glow(c, if (fever) Sprites.ORANGE else Sprites.ORB_GLOW, x, y, rad * (if (fever) 6.5f else 4.4f), (if (fever) 0.85f else 0.6f) * f)
+        }
         val style = sprites.orbStyle
         if (style != OrbStyles.PLAIN) {
             // a premium design: heading comes from the last trail sample, so the ship and the flames point the way it flies
@@ -823,7 +836,8 @@ class WorldRenderer(private val sprites: Sprites) {
         const val ROCKS = 6
         const val PIPS = 12
         const val TAIL = 7
-        const val TRAIL = 16
+        const val TRAIL = 80          // samples kept for the loadout ribbons
+        const val PLAIN_TRAIL = 16    // the plain trail keeps its short, classic length
         const val TRAIL_EVERY_NS = 16_000_000L
         const val PARTS = 120
         const val GHOSTS = Sim.PCAP + Sim.HCAP

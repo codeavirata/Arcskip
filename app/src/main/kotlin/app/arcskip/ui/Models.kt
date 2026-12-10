@@ -95,6 +95,9 @@ class LockerItem(
     val canBuyRubies: Boolean = false,
     /** The premium orb design the preview draws (0 for a plain ball, and for trails and palettes). */
     val style: Int = 0,
+    /** Included with Pro, and the loadout this piece belongs to (empty for the older single items). */
+    val pro: Boolean = false,
+    val loadout: String = "",
 )
 
 class LockerState(val shards: Long, val items: List<LockerItem>, val trialAdReady: Boolean, val rubies: Long = 0)

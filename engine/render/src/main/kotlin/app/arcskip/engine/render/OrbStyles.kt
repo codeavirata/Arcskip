@@ -40,6 +40,7 @@ object OrbStyles {
             RUBY -> ruby(c, x, y, r, tint, t, a)
             PRISM -> prism(c, x, y, r, t, a)
             CROWN -> crown(c, x, y, r, t, a)
+            in CosmeticFx.ORB_NEUTRON_STAR..CosmeticFx.ORB_PRISM -> CosmeticFx.orb(c, style, x, y, r, heading, t, a)
         }
     }
 

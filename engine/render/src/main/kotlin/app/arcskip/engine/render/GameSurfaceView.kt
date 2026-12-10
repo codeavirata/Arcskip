@@ -93,7 +93,7 @@ class GameSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.Ca
         set(v) { world.cues = v }
 
     /** Equipped cosmetic colours as ARGB ints (0 = default). Safe from any thread; applied at the next frame. */
-    fun setCosmetics(orb: Int, trail: Int, palette: Int, orbStyle: Int = 0) { sprites.orbStyle = orbStyle; sprites.orbTint = orb; sprites.setTints(orb, trail, palette) }
+    fun setCosmetics(orb: Int, trail: Int, palette: Int, orbStyle: Int = 0, trailStyle: Int = 0, glowStyle: Int = 0) { sprites.trailStyle = trailStyle; sprites.glowStyle = glowStyle; sprites.orbStyle = orbStyle; sprites.orbTint = orb; sprites.setTints(orb, trail, palette) }
 
     /** Real data for the tablet side panels (missions, rank line). Safe from any thread. */
     fun setHudData(data: app.arcskip.hud.HudDataSource) { hud = HudRenderer(data) }

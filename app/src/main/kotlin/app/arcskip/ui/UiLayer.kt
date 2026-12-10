@@ -138,6 +138,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         fun locker(): LockerState
         fun lockerBuy(id: String): String
         fun lockerEquip(id: String)
+        fun lockerEquipSet(loadoutId: String)
         fun lockerTrial(id: String, done: (String) -> Unit)
 
         // Weekly league
@@ -1254,8 +1255,8 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
     private fun buildLocker(): LinearLayout {
         val c = page("Orbs")
         val st = host.locker()
-        val kinds = listOf("ORB", "TRAIL", "PALETTE")
-        c.addView(full(Segmented(context, listOf("ORB", "TRAIL", "PALETTE"), kinds.indexOf(lockerKind)) { i -> lockerKind = kinds[i]; lockerIdx = -1; goto(Screen.LOCKER) }))
+        val kinds = listOf("ORB", "TRAIL", "GLOW", "PALETTE")
+        c.addView(full(Segmented(context, listOf("ORBS", "TRAILS", "GLOWS", "PALETTES"), kinds.indexOf(lockerKind)) { i -> lockerKind = kinds[i]; lockerIdx = -1; goto(Screen.LOCKER) }))
         val items = st.items.filter { it.kind == lockerKind }
         if (items.isEmpty()) {
             c.addView(full(Ui.text(context, "Nothing here yet.", 14f, Ui.DIM), 24f))
@@ -1277,6 +1278,12 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         stage.addView(RoundButton(context, Icon.BACK, 52f).also { b -> b.contentDescription = "Next"; b.rotation = 180f; b.setOnClickListener { flick(idx + 1) } }, FrameLayout.LayoutParams(Ui.dp(context, 52f), Ui.dp(context, 52f), Gravity.END or Gravity.CENTER_VERTICAL))
         c.addView(full(stage, 8f))
         c.addView(full(Ui.display(context, item.name.uppercase(), 46f, Ui.TEXT, 0.02f)))
+        val tier = when {
+            item.pro -> "PRO"
+            item.founder && item.loadout.isNotEmpty() -> "LEGACY"
+            item.rubies > 0 -> item.rubies.toString() + " RUBIES"
+            else -> ""
+        }
         val sub = when {
             item.trialRunsLeft > 0 -> "Trial: " + item.trialRunsLeft + (if (item.trialRunsLeft == 1) " run left" else " runs left")
             item.owned && item.price == 0 && !item.founder && item.rubies == 0 -> "Included"
@@ -1286,7 +1293,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
             item.rubies > 0 -> item.rubies.toString() + " Rubies"
             else -> item.price.toString() + " Star Shards"
         }
-        c.addView(full(Ui.label(context, sub, if (item.trialRunsLeft > 0) Ui.GOLD else Ui.DIM, Ui.LABEL), 2f))
+        c.addView(full(Ui.label(context, if (tier.isNotEmpty()) tier + "  ·  " + sub else sub, if (item.trialRunsLeft > 0 || item.founder) Ui.GOLD else Ui.DIM, Ui.LABEL), 2f))
 
         // the row of choices
         val strip = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
@@ -1310,18 +1317,32 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         when {
             item.equipped -> c.addView(full(Ui.display(context, "EQUIPPED", 26f, Ui.GREEN, 0.2f)))
             usable -> c.addView(full(GlowButton(context, "EQUIP", GlowButton.Kind.PRIMARY).also { b -> b.setOnClickListener { host.lockerEquip(item.id); goto(Screen.LOCKER) } }))
+            item.pro -> c.addView(full(GlowButton(context, "UNLOCK WITH PRO", GlowButton.Kind.PRIMARY, Icon.GEM).also { b -> b.setOnClickListener { goto(Screen.SHOP) } }))
             item.founder -> c.addView(full(GlowButton(context, "FOUNDER'S PACK", GlowButton.Kind.GOLD, Icon.HEART).also { b -> b.setOnClickListener { goto(Screen.SHOP) } }))
             item.canBuy -> c.addView(full(GlowButton(context, "UNLOCK", GlowButton.Kind.PRIMARY, Icon.GEM, item.price.toString() + " shards").also { b ->
                 b.setOnClickListener { Toast.makeText(context, host.lockerBuy(item.id), Toast.LENGTH_SHORT).show(); instant = true; goto(Screen.LOCKER) }
             }))
-            item.rubies > 0 && item.canBuyRubies -> c.addView(full(GlowButton(context, "UNLOCK", GlowButton.Kind.GOLD, Icon.RUBY, item.rubies.toString() + " rubies").also { b ->
+            item.rubies > 0 && item.canBuyRubies -> c.addView(full(GlowButton(context, "UNLOCK · " + item.rubies + " RUBIES", GlowButton.Kind.GOLD, Icon.RUBY).also { b ->
                 b.setOnClickListener { Toast.makeText(context, host.lockerBuyRubies(item.id), Toast.LENGTH_SHORT).show(); instant = true; goto(Screen.LOCKER) }
             }))
             item.rubies > 0 -> c.addView(full(GlowButton(context, "GET RUBIES", GlowButton.Kind.GOLD, Icon.RUBY, "You have " + st.rubies).also { b -> b.setOnClickListener { goto(Screen.SHOP) } }))
-            item.canTrial && st.trialAdReady -> c.addView(full(GlowButton(context, "TRY 3 RUNS", GlowButton.Kind.GOLD, Icon.AD).also { b ->
+            item.canTrial && st.trialAdReady -> c.addView(full(GlowButton(context, "3-RUN FREE TRIAL", GlowButton.Kind.GOLD, Icon.AD).also { b ->
                 b.setOnClickListener { host.lockerTrial(item.id) { msg -> post { Toast.makeText(context, msg, Toast.LENGTH_SHORT).show(); if (screen == Screen.LOCKER) goto(Screen.LOCKER) } } }
             }))
             else -> c.addView(full(Ui.display(context, "LOCKED", 24f, Ui.FAINT, 0.2f)))
+        }
+        if (!usable && item.loadout.isNotEmpty() && item.canTrial && st.trialAdReady) {
+            c.addView(Ui.gap(context, 8f))
+            c.addView(full(GlowButton(context, "3-RUN FREE TRIAL", GlowButton.Kind.GOLD, Icon.AD).also { b ->
+                b.setOnClickListener { host.lockerTrial(item.id) { msg -> post { Toast.makeText(context, msg, Toast.LENGTH_SHORT).show(); if (screen == Screen.LOCKER) goto(Screen.LOCKER) } } }
+            }))
+        }
+        if (item.loadout.isNotEmpty()) {
+            val setItems = st.items.filter { it.loadout == item.loadout }
+            if (setItems.any { it.owned || it.trialRunsLeft > 0 } && setItems.any { !it.equipped && (it.owned || it.trialRunsLeft > 0) }) {
+                c.addView(Ui.gap(context, 8f))
+                c.addView(full(GlowButton(context, "EQUIP FULL SET", GlowButton.Kind.GOLD).also { b -> b.setOnClickListener { host.lockerEquipSet(item.loadout); instant = true; goto(Screen.LOCKER) } }))
+            }
         }
         c.addView(Ui.gap(context, 10f))
         val foot = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
