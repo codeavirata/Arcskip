@@ -6,6 +6,7 @@ open class Context {
     val applicationContext: Context get() = this
     val packageName: String = "app.arcskip"
     companion object { const val MODE_PRIVATE = 0 }
+    fun getDrawable(id: Int): android.graphics.drawable.Drawable? = null
     fun getSharedPreferences(name: String, mode: Int): SharedPreferences = throw NotImplementedError()
 }
 interface SharedPreferences {

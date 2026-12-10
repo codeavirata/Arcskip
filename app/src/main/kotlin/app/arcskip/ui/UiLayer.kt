@@ -502,9 +502,9 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         c.addView(full(top))
 
         c.addView(Wordmark(context), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, if (compact) 46f else 62f)).also { it.topMargin = Ui.dp(context, 8f) })
-        c.addView(Ui.label(context, "Orbital arcade", Ui.DIM, Ui.MICRO))
+        c.addView(Ui.label(context, "Space arcade", Ui.DIM, Ui.MICRO))
         // the emblem takes whatever height is left, so a short screen only makes it smaller
-        val art = HomeArt(context)
+        val art = HomeVideoArt.create(context)
         art.minimumHeight = Ui.dp(context, 96f)
         c.addView(art, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
@@ -719,7 +719,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         }
         c.addView(Ui.gap(context, 22f))
         c.addView(Ui.label(context, "Sim version " + Tuning.SIM_VERSION + "  ·  Offline ready", Ui.FAINT, Ui.MICRO))
-        c.addView(full(Ui.label(context, "ArcSkip v" + BuildConfig.VERSION_NAME, Ui.FAINT, Ui.MICRO), 4f))
+        c.addView(full(Ui.label(context, "Arcskip: Space Arcade v" + BuildConfig.VERSION_NAME, Ui.FAINT, Ui.MICRO), 4f))
         return Page("Settings", c)
     }
 

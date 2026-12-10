@@ -1,0 +1,6 @@
+package app.arcskip
+// Gradle's resource compiler generates the real R from app/src/main/res; these are the ids the Kotlin code names (offline type-check only).
+object R {
+    object raw { const val home_loop = 1 }
+    object drawable { const val home_art_poster = 2 }
+}

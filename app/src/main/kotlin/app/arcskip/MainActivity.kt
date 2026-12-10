@@ -286,7 +286,7 @@ class MainActivity : Activity() {
 
         override fun share(score: Int) {
             val send = Intent(Intent.ACTION_SEND).setType("text/plain")
-                .putExtra(Intent.EXTRA_TEXT, "I scored $score in ArcSkip, the one-tap orb game. Can you beat it?")
+                .putExtra(Intent.EXTRA_TEXT, "I scored $score in Arcskip: Space Arcade, the one-tap orb game. Can you beat it?")
             startActivity(Intent.createChooser(send, "Share your score"))
             services.onShared()
         }
@@ -294,7 +294,7 @@ class MainActivity : Activity() {
         override fun shareApp(): Int {
             val send = Intent(Intent.ACTION_SEND).setType("text/plain")
                 .putExtra(Intent.EXTRA_TEXT, "Try ArcSkip, the one-tap orb game: https://play.google.com/store/apps/details?id=$packageName")
-            startActivity(Intent.createChooser(send, "Share ArcSkip"))
+            startActivity(Intent.createChooser(send, "Share Arcskip"))
             return services.onShared()
         }
         override val feedbackAvailable: Boolean get() = services.feedbackAvailable
