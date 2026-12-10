@@ -65,7 +65,7 @@ class GameSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.Ca
     )
     private val sprites = Sprites()
     private val world = WorldRenderer(sprites)
-    private val stars = Starfield(sprites)
+    private val stars = Starfield()
     @Volatile private var hud = HudRenderer()
     private val frame = HudFrame()
     private val bridge = InputBridge({ uiPlan }, this)
@@ -102,7 +102,7 @@ class GameSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.Ca
     var modeListener: ((Boolean) -> Unit)? = null
 
     private var lastUi = -1
-    private val menuBackdrop = MenuBackdrop(stars, sprites)
+    private val menuBackdrop = MenuBackdrop(stars)
 
     private var thread: HandlerThread? = null
     private var handler: Handler? = null
@@ -136,6 +136,9 @@ class GameSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.Ca
 
     /** The planet number to mark as "BEST" (0 = none). Safe from any thread. */
     fun setGhost(idx: Int) { world.ghostIdx = idx }
+
+    /** Tints the fading ghost planets gold once Legacy is unlocked. */
+    fun setLegacyGhosts(on: Boolean) { world.legacyGhosts = on }
 
     /** Menu Duel: ask for Split-Orbit and start it. Only call when [duelAvailable]. */
     fun duel() {
@@ -265,6 +268,7 @@ class GameSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.Ca
                 return
             }
             val session = host.session
+            world.density = p.density
             stars.draw(canvas, p.windowW, p.windowH, now, p.corridors[0].transform.rotation, p.density, world.scroll(0))
             for (i in 0 until p.corridors.size) {
                 world.draw(canvas, p.corridors[i], i, session.snapshot(if (i < session.playerCount) i else 0), host.runner.alpha, now)

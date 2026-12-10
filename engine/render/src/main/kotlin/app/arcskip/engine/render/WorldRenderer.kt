@@ -13,6 +13,8 @@ import android.graphics.Typeface
 import app.arcskip.adaptive.Corridor
 import app.arcskip.adaptive.Logical
 import app.arcskip.adaptive.ViewTransform
+import app.arcskip.engine.render.design.RimPlanet
+import app.arcskip.engine.render.design.Theme
 import app.arcskip.sim.Sim
 import app.arcskip.sim.SimSnapshot
 
@@ -39,16 +41,24 @@ class WorldRenderer(private val sprites: Sprites) {
 
     /** The planet number of the player's personal best in this kind of run; a gold marker is drawn on it until it is passed. 0 = none. */
     @Volatile var ghostIdx = 0
-    private val ghostText = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; textSize = 30f; isFakeBoldText = true; style = Paint.Style.FILL }
+    /** Pixels per dp of the current plan; set by the surface each frame. All of this renderer's new sizes are in dp and converted with it. */
+    @Volatile var density = 1f
+    /** Legacy tint for the ghost planets (the player has unlocked Legacy): gold instead of accent blue. */
+    @Volatile var legacyGhosts = false
+
+    private val rim = RimPlanet()
+    private val labelText = Theme.tabular(Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; style = Paint.Style.FILL; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); letterSpacing = 0.16f })
+    private val pill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val ghostDash = android.graphics.DashPathEffect(floatArrayOf(18f, 14f), 0f)
+    private var bestDash = android.graphics.DashPathEffect(floatArrayOf(10f, 8f), 0f)
+    private var hiddenDash = android.graphics.DashPathEffect(floatArrayOf(3f, 5f), 0f)
+    private var dashFor = 1f
+    private val ribbon = Path()
+    private val ribbonFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private var dpL = 1f // logical units per dp for the corridor being drawn
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
-    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(46, 140, 160, 255); style = Paint.Style.STROKE }
-    private val panel = Paint().apply {
-        style = Paint.Style.FILL
-        shader = LinearGradient(0f, 0f, 0f, Logical.H.toFloat(), intArrayOf(Color.argb(0, 30, 40, 110), Color.argb(34, 30, 40, 110), Color.argb(8, 10, 12, 40)), floatArrayOf(0f, 0.3f, 1f), Shader.TileMode.CLAMP)
-    }
     private val matrix = Matrix()
     private val m9 = FloatArray(9)
     private val arc = RectF()
@@ -76,18 +86,22 @@ class WorldRenderer(private val sprites: Sprites) {
     private val hullEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Color.argb(240, 255, 70, 110); strokeJoin = Paint.Join.ROUND }
 
     // trail of the orb, per corridor (at most two), sampled by wall clock so it looks the same at 60 and 120 Hz
-    private val trailX = Array(2) { FloatArray(TRAIL) }
-    private val trailY = Array(2) { FloatArray(TRAIL) }
-    private val trailN = IntArray(2)
+    private val ribX = Array(2) { FloatArray(TRAIL) }   // ring buffers: the newest sample is at ribHead
+    private val ribY = Array(2) { FloatArray(TRAIL) }
+    private val ribHead = IntArray(2)
+    private val ribN = IntArray(2)
     private val trailAt = LongArray(2)
+    private val lineX = FloatArray(TRAIL)                // newest-first copies, only filled for the loadout trails ([CosmeticFx])
+    private val lineY = FloatArray(TRAIL)
+    private fun rx(ci: Int, k: Int): Float = ribX[ci][(ribHead[ci] - k + TRAIL) % TRAIL]
+    private fun ry(ci: Int, k: Int): Float = ribY[ci][(ribHead[ci] - k + TRAIL) % TRAIL]
     // visual spin of the orb, per corridor: angle in radians, advanced by wall clock from the sim's spin (heading turn rate)
     private val orbAng = FloatArray(2)
     // level banner: the tier last seen, when it went up, per corridor
     private val lastTier = intArrayOf(-1, -1)
     private val bannerAt = LongArray(2)
     private val bannerLv = IntArray(2)
-    private val bannerText = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; textSize = 68f; typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD_ITALIC); letterSpacing = 0.06f; style = Paint.Style.FILL }
-    private val bannerBand = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val bannerStr = arrayOf("SECTOR 01", "SECTOR 01")
     private val orbAngAt = LongArray(2)
 
     // per-corridor memory used only to notice a lock or a crash
@@ -106,6 +120,13 @@ class WorldRenderer(private val sprites: Sprites) {
     // world, so on each lock the picture is shifted back by the same amount and a critically damped spring pulls it to rest.
     private val camY = FloatArray(2)
     private val camV = FloatArray(2)
+    private val camX = FloatArray(2)      // the spring is two-dimensional: it also eases sideways towards the new host
+    private val camVX = FloatArray(2)
+    private val camTX = FloatArray(2)
+    // the capture blend: where the orb was when it was caught, and when
+    private val capAt = LongArray(2)
+    private val capX = FloatArray(2)
+    private val capY = FloatArray(2)
     private val travelSum = FloatArray(2)
     private var curCi = 0
 
@@ -157,6 +178,12 @@ class WorldRenderer(private val sprites: Sprites) {
     /** Draw [s] into [corridor] number [ci] (0 or 1). [a] is the runner's interpolation fraction; [nowNs] is any monotonic clock. */
     fun draw(c: Canvas, corridor: Corridor, ci: Int, s: SimSnapshot, a: Float, nowNs: Long) {
         t = corridor.transform
+        dpL = density / t.scale
+        if (dpL != dashFor) {
+            dashFor = dpL
+            bestDash = android.graphics.DashPathEffect(floatArrayOf(Theme.BEST_DASH_ON_DP * dpL, Theme.BEST_DASH_OFF_DP * dpL), 0f)
+            hiddenDash = android.graphics.DashPathEffect(floatArrayOf(3f * dpL, 5f * dpL), 0f)
+        }
         nowS = (nowNs / 1_000_000L) * 0.001f
         if (ci == 0) {
             dt = if (lastNs == 0L) 0.016f else ((nowNs - lastNs) / 1e9f).coerceIn(0.001f, 0.05f)
@@ -169,11 +196,10 @@ class WorldRenderer(private val sprites: Sprites) {
         t.values(m9)
         matrix.setValues(m9)
         c.concat(matrix)
-        drawPanel(c)
         curCi = ci
         watch(ci, s, a, nowNs)
         stepCamera(ci)
-        c.translate(0f, camY[ci])
+        c.translate(camX[ci], camY[ci])
         drawWells(c, s, a)
         drawHoles(c, s, a)
         drawGhosts(c, ci, nowNs)
@@ -186,37 +212,33 @@ class WorldRenderer(private val sprites: Sprites) {
         c.restore()
     }
 
-    /** "SECTOR nn" for about two seconds after the run climbs to a new tier: a yellow band slashing across with a hard red shadow, in screen-fixed logical space. */
+    /** "SECTOR nn" for about two seconds after the run climbs to a new tier: a small spaced label between two hairlines, in screen-fixed logical space. */
     private fun drawLevelBanner(c: Canvas, ci: Int, nowNs: Long) {
         val age = (nowNs - bannerAt[ci]) * 1e-9f
         if (bannerAt[ci] == 0L || age < 0f || age > 2.2f) return
         val fadeIn = (age / 0.25f).coerceIn(0f, 1f)
         val fadeOut = ((2.2f - age) / 0.6f).coerceIn(0f, 1f)
         val k = minOf(fadeIn, fadeOut)
-        val a = (255 * k).toInt()
         c.save()
-        c.translate(0f, -camY[ci])
-        val slide = (1f - fadeIn) * -Logical.W * 0.6f
-        c.translate(Logical.W / 2f + slide, Logical.H * 0.30f)
-        c.rotate(-6f)
-        val hw = Logical.W * 0.8f
-        val hh = 58f
-        bannerBand.color = Color.argb(a, 255, 59, 31)
-        c.drawRect(-hw + 10f, -hh + 10f, hw + 10f, hh + 10f, bannerBand)
-        bannerBand.color = Color.argb(a, 255, 208, 0)
-        c.drawRect(-hw, -hh, hw, hh, bannerBand)
-        bannerText.color = Color.argb(a, 0, 0, 0)
-        c.drawText("SECTOR " + String.format("%02d", bannerLv[ci]), 0f, bannerText.textSize * 0.34f, bannerText)
+        c.translate(-camX[ci], -camY[ci])
+        val rise = (1f - fadeIn) * 8f * dpL
+        val cx = Logical.W / 2f
+        val cy = Logical.H * 0.30f + rise
+        labelText.textSize = 13f * dpL
+        labelText.color = Theme.withAlpha(Theme.INK, 0.92f * k)
+        val label = bannerStr[ci]
+        val half = labelText.measureText(label) / 2f + 14f * dpL
+        c.drawText(label, cx, cy + labelText.textSize * 0.34f, labelText)
+        stroke.pathEffect = null
+        stroke.strokeWidth = Theme.HAIR_DP * dpL
+        stroke.color = Theme.withAlpha(Theme.GOLD, 0.55f * k)
+        c.drawLine(cx - half - 44f * dpL, cy, cx - half, cy, stroke)
+        c.drawLine(cx + half, cy, cx + half + 44f * dpL, cy, stroke)
         c.restore()
     }
 
-    /** A faint wash over the fair window, in logical space, fading in from nothing at the top so the window has no visible edge. */
-    private fun drawPanel(c: Canvas) {
-        c.drawRect(0f, 0f, Logical.W.toFloat(), Logical.H.toFloat(), panel)
-    }
-
     /** Window fade for a point in world (pre-camera) logical coordinates: what matters is where it lands on screen. */
-    private fun fd(x: Float, y: Float): Float = t.fade(x, y + camY[curCi])
+    private fun fd(x: Float, y: Float): Float = t.fade(x + camX[curCi], y + camY[curCi])
 
     private fun lx(fx: Int): Float = fx * INV
     private fun ly(fy: Int): Float = HOST_Y - fy * INV
@@ -311,36 +333,27 @@ class WorldRenderer(private val sprites: Sprites) {
             if (hide == 2) { drawHiddenPlanet(c, x, y, r(s.pRg[i]), f); continue }
             if (hide == 1) f *= (0.45f + 0.4f * Math.sin((nowS * 28f).toDouble()).toFloat()).coerceIn(0.1f, 1f)
             val core = r(s.pCore[i])
-            val pal = ((idx % Sprites.BODY_COUNT) + Sprites.BODY_COUNT) % Sprites.BODY_COUNT
-            val glowKind = GLOW_FOR[pal]
             val ringR = if (isHost) r(s.ringR) else r(s.pRg[i])
             val dir = if (s.pRev[i] > 0) -1f else 1f
 
-            // atmosphere, body
-            sprites.glow(c, if (isHost) Sprites.WHITE else glowKind, x, y, core * 2.6f, (if (isHost) 0.5f else 0.38f) * f)
-            sprites.sphere(c, if (isHost) Sprites.BODY_HOST else pal, x, y, core, f)
-            stroke.strokeWidth = 2f
-            stroke.color = faded(Color.argb(120, 230, 245, 255), f)
-            c.drawCircle(x, y, core, stroke)
+            // the body: a dark slate sphere lit from the top left, with a 1.5dp rim; no atmosphere, no glow
+            rim.draw(c, x, y, core, Theme.RIM_DP * dpL, f * (if (isHost) 1f else 0.8f))
 
             if (isHost) {
                 drawHostRing(c, x, y, ringR, s, f)
                 if (s.sweetOn && s.state == Sim.ORBITING) drawSweetArc(c, x, y, ringR, s, f)
             } else {
-                // a calm ring with pips travelling round it in the planet's direction
-                val col = GLOW_RGB[glowKind]
-                stroke.strokeWidth = 11f
-                stroke.color = faded(Color.argb(26, Color.red(col), Color.green(col), Color.blue(col)), f)
+                // a hairline orbit ring (1dp, 20 % accent; 30 % gold in Fever) with a few small ticks travelling round it in the planet's direction
+                stroke.pathEffect = null
+                stroke.strokeWidth = Theme.ORBIT_RING_DP * dpL
+                stroke.color = Theme.withAlpha(if (s.fever) Theme.GOLD else Theme.ACCENT, (if (s.fever) Theme.ORBIT_RING_FEVER_ALPHA else Theme.ORBIT_RING_ALPHA) * f)
                 c.drawCircle(x, y, ringR, stroke)
-                stroke.strokeWidth = 3f
-                stroke.color = faded(Color.argb(150, Color.red(col), Color.green(col), Color.blue(col)), f)
-                c.drawCircle(x, y, ringR, stroke)
-                fill.color = faded(Color.argb(230, 255, 255, 255), f)
+                fill.color = Theme.withAlpha(Theme.SECONDARY, 0.6f * f)
                 for (k in 0 until PIPS) {
                     val ang = (k.toFloat() / PIPS) * TWO_PI + dir * nowS * 0.55f
-                    c.drawCircle(x + Math.cos(ang.toDouble()).toFloat() * ringR, y + Math.sin(ang.toDouble()).toFloat() * ringR, 3.4f, fill)
+                    c.drawCircle(x + Math.cos(ang.toDouble()).toFloat() * ringR, y + Math.sin(ang.toDouble()).toFloat() * ringR, 1.1f * dpL, fill)
                 }
-                if (idx == ghostIdx && idx > 0) drawGhostMarker(c, x, y, ringR, f)
+                if (idx == ghostIdx && idx > 0) drawBestMarker(c, x, y, core, f)
             }
         }
     }
@@ -348,68 +361,76 @@ class WorldRenderer(private val sprites: Sprites) {
     /** A hide-and-seek planet while it is gone: only a dim dashed ring and a question mark are left, so the player can see where it will come back. */
     private fun drawHiddenPlanet(c: Canvas, x: Float, y: Float, ringR: Float, f: Float) {
         val pulse = 0.55f + 0.45f * Math.sin((nowS * 4f).toDouble()).toFloat()
-        stroke.pathEffect = ghostDash
-        stroke.strokeWidth = 3f
-        stroke.color = faded(Color.argb((110 * pulse).toInt() + 30, 200, 190, 255), f)
+        stroke.pathEffect = hiddenDash
+        stroke.strokeWidth = Theme.HAIR_DP * dpL
+        stroke.color = Theme.withAlpha(Theme.SECONDARY, (0.2f + 0.3f * pulse) * f)
         c.drawCircle(x, y, ringR, stroke)
         stroke.pathEffect = null
-        ghostText.color = faded(Color.argb((150 * pulse).toInt() + 40, 220, 215, 255), f)
-        c.drawText("?", x, y + 11f, ghostText)
+        labelText.textSize = 14f * dpL
+        labelText.color = Theme.withAlpha(Theme.SECONDARY, (0.3f + 0.4f * pulse) * f)
+        c.drawText("?", x, y + labelText.textSize * 0.34f, labelText)
     }
 
-    /** Your best run ended here: a dashed gold ring and a small BEST tag. It disappears once you have passed it (the planet is no longer ahead). */
-    private fun drawGhostMarker(c: Canvas, x: Float, y: Float, ringR: Float, f: Float) {
-        val pulse = 0.75f + 0.25f * Math.sin((nowS * 3f).toDouble()).toFloat()
-        stroke.pathEffect = ghostDash
-        stroke.strokeWidth = 4f
-        stroke.color = faded(Color.argb((230 * pulse).toInt(), 255, 214, 90), f)
-        c.drawCircle(x, y, ringR + 16f, stroke)
+    /**
+     * Your best run ended on this planet: a dashed gold ring 10dp outside its edge (dashes 10dp on, 8dp off) and a small BEST pill above it.
+     * It disappears once you have passed it (the planet is no longer ahead).
+     */
+    private fun drawBestMarker(c: Canvas, x: Float, y: Float, core: Float, f: Float) {
+        val rr = core + Theme.BEST_GAP_DP * dpL
+        stroke.pathEffect = bestDash
+        stroke.strokeWidth = Theme.HAIR_DP * 1.2f * dpL
+        stroke.color = Theme.withAlpha(Theme.GOLD, 0.85f * f)
+        c.drawCircle(x, y, rr, stroke)
         stroke.pathEffect = null
-        ghostText.color = faded(Color.argb((235 * pulse).toInt(), 255, 214, 90), f)
-        c.drawText("BEST", x, y - ringR - 30f, ghostText)
+        // the pill: slate fill, gold hairline, spaced gold letters
+        labelText.textSize = 8.5f * dpL
+        val w = labelText.measureText("BEST") + 12f * dpL
+        val h = 15f * dpL
+        val top = y - rr - 7f * dpL - h
+        pill.color = Theme.withAlpha(Theme.SLATE, 0.86f * f)
+        c.drawRoundRect(x - w / 2f, top, x + w / 2f, top + h, h / 2f, h / 2f, pill)
+        stroke.strokeWidth = Theme.HAIR_DP * dpL
+        stroke.color = Theme.withAlpha(Theme.GOLD, 0.65f * f)
+        c.drawRoundRect(x - w / 2f, top, x + w / 2f, top + h, h / 2f, h / 2f, stroke)
+        labelText.color = Theme.withAlpha(Theme.GOLD, f)
+        c.drawText("BEST", x, top + h / 2f + labelText.textSize * 0.34f, labelText)
     }
 
-    /** The ring you are riding. Cyan while it is wide, then amber, then a pulsing red as it closes on the core. */
+    /** The ring you are riding. Accent blue (gold in Fever) while it is wide, then amber, then a pulsing red as it closes on the core. */
     private fun drawHostRing(c: Canvas, x: Float, y: Float, ringR: Float, s: SimSnapshot, f: Float) {
         val core = r(s.ringCore)
         val span = (r(s.ringR0) - core).coerceAtLeast(1f)
         val left = ((ringR - core) / span).coerceIn(0f, 1f) // 1 fresh, 0 about to hit the core
         val red = (1f - left * 1.6f).coerceIn(0f, 1f)
         val amber = (1f - left * 0.9f).coerceIn(0f, 1f)
-        val rr = lerpInt(lerpInt(120, 255, amber), 255, red)
-        val gg = lerpInt(lerpInt(235, 190, amber), 70, red)
-        val bb = lerpInt(lerpInt(255, 70, amber), 90, red)
+        val base = if (s.fever) Theme.GOLD else Theme.ACCENT
+        val col = Theme.mix(Theme.mix(base, Theme.HAZARD_AMBER, amber), Theme.HAZARD_RED, red)
         val pulse = if (left < 0.3f) 0.65f + 0.35f * Math.sin((nowS * 14f).toDouble()).toFloat() else 1f
-        stroke.strokeWidth = 18f
-        stroke.color = faded(Color.argb((46 * pulse).toInt(), rr, gg, bb), f)
+        stroke.pathEffect = null
+        // a soft underlay, then the 1.5dp ring itself
+        stroke.strokeWidth = 5f * dpL
+        stroke.color = Theme.withAlpha(col, 0.10f * pulse * f)
         c.drawCircle(x, y, ringR, stroke)
-        stroke.strokeWidth = 5f
-        stroke.color = faded(Color.argb((235 * pulse).toInt(), rr, gg, bb), f)
-        c.drawCircle(x, y, ringR, stroke)
-        stroke.strokeWidth = 1.6f
-        stroke.color = faded(Color.argb(150, 255, 255, 255), f)
+        stroke.strokeWidth = Theme.RIM_DP * dpL
+        stroke.color = Theme.withAlpha(col, 0.95f * pulse * f)
         c.drawCircle(x, y, ringR, stroke)
         // the core limit: touch it and the run is over
-        stroke.strokeWidth = 2f
-        stroke.color = faded(Color.argb(70, 255, 255, 255), f)
+        stroke.strokeWidth = Theme.HAIR_DP * dpL
+        stroke.color = Theme.withAlpha(Theme.INK, 0.28f * f)
         c.drawCircle(x, y, core, stroke)
     }
-
-    private fun lerpInt(a: Int, b: Int, f: Float): Int = (a + (b - a) * f).toInt()
 
     /** The 20 degree Sweet Spot arc. Sim angles run counter-clockwise from 2^32 = one turn; logical space is y-down, so clockwise. */
     private fun drawSweetArc(c: Canvas, x: Float, y: Float, ringR: Float, s: SimSnapshot, f: Float) {
         val centreDeg = s.sweetCentre.toLong() * 360.0f / 4294967296.0f
-        val rad = ringR + 14f
+        val rad = ringR + 6f * dpL
         arc.set(x - rad, y - rad, x + rad, y + rad)
-        stroke.strokeWidth = 26f
-        stroke.color = faded(Color.argb(60, 255, 205, 60), f)
+        stroke.pathEffect = null
+        stroke.strokeWidth = 9f * dpL
+        stroke.color = Theme.withAlpha(Theme.GOLD, 0.16f * f)
         c.drawArc(arc, -centreDeg - 10f, 20f, false, stroke)
-        stroke.strokeWidth = 9f
-        stroke.color = faded(Color.rgb(255, 214, 70), f)
-        c.drawArc(arc, -centreDeg - 10f, 20f, false, stroke)
-        stroke.strokeWidth = 3f
-        stroke.color = faded(Color.argb(220, 255, 255, 235), f)
+        stroke.strokeWidth = 3f * dpL
+        stroke.color = Theme.withAlpha(Theme.GOLD, f)
         c.drawArc(arc, -centreDeg - 10f, 20f, false, stroke)
     }
 
@@ -510,46 +531,66 @@ class WorldRenderer(private val sprites: Sprites) {
 
     private fun drawOrb(c: Canvas, ci: Int, s: SimSnapshot, a: Float, nowNs: Long) {
         if (s.state == Sim.DEAD) {
-            trailN[ci] = 0
+            ribN[ci] = 0
+            capAt[ci] = 0L
             return
         }
-        val x = lx(lerp(s.prevOrbX, s.orbX, a))
-        val y = ly(lerp(s.prevOrbY, s.orbY, a))
+        var x = lx(lerp(s.prevOrbX, s.orbX, a))
+        var y = ly(lerp(s.prevOrbY, s.orbY, a))
+        // the capture blend: for 160 ms after a lock the orb eases from where it was caught onto its orbit, round the host and in the
+        // direction it arrived, so it never cuts through the planet. Angle and radius are blended separately; the ease is a cubic ease-out.
+        if (capAt[ci] != 0L) {
+            val age = (nowNs - capAt[ci]) / 1e6f
+            if (age >= Theme.CAPTURE_BLEND_MS || s.state != Sim.ORBITING) {
+                capAt[ci] = 0L
+            } else {
+                for (i in 0 until s.planetCount) {
+                    if (s.pIdx[i] != s.hostIdx) continue
+                    val hx = lx(lerp(s.pPrevX[i], s.pX[i], a))
+                    val hy = ly(lerp(s.pPrevY[i], s.pY[i], a))
+                    val u = 1f - age / Theme.CAPTURE_BLEND_MS
+                    val e = 1f - u * u * u
+                    val a0 = Math.atan2((capY[ci] - hy).toDouble(), (capX[ci] - hx).toDouble()).toFloat()
+                    val a1 = Math.atan2((y - hy).toDouble(), (x - hx).toDouble()).toFloat()
+                    var da = a1 - a0
+                    if (da > Math.PI.toFloat()) da -= TWO_PI else if (da < -Math.PI.toFloat()) da += TWO_PI
+                    val r0 = Math.hypot((capX[ci] - hx).toDouble(), (capY[ci] - hy).toDouble()).toFloat()
+                    val r1 = Math.hypot((x - hx).toDouble(), (y - hy).toDouble()).toFloat()
+                    val ang = a0 + da * e
+                    val rad = r0 + (r1 - r0) * e
+                    x = hx + Math.cos(ang.toDouble()).toFloat() * rad
+                    y = hy + Math.sin(ang.toDouble()).toFloat() * rad
+                }
+            }
+        }
         lastOrbX[ci] = x
         lastOrbY[ci] = y
         val f = fd(x, y)
         if (f <= 0f) return
         val rad = ORB_DRAW_R
         val fever = s.fever
-        val tint = if (fever) Sprites.ORANGE else Sprites.CYAN
 
-        // sample the trail by wall clock
-        if (nowNs - trailAt[ci] > TRAIL_EVERY_NS || trailN[ci] == 0) {
+        // sample the trail by wall clock into the ring buffer, so it looks the same at 60 and 120 Hz
+        if (nowNs - trailAt[ci] > TRAIL_EVERY_NS || ribN[ci] == 0) {
             trailAt[ci] = nowNs
-            val n = minOf(trailN[ci], TRAIL - 1)
-            for (k in n downTo 1) { trailX[ci][k] = trailX[ci][k - 1]; trailY[ci][k] = trailY[ci][k - 1] }
-            trailX[ci][0] = x
-            trailY[ci][0] = y
-            trailN[ci] = n + 1
-        } else {
-            trailX[ci][0] = x
-            trailY[ci][0] = y
+            ribHead[ci] = (ribHead[ci] + 1) % TRAIL
+            ribN[ci] = minOf(ribN[ci] + 1, TRAIL)
         }
+        ribX[ci][ribHead[ci]] = x
+        ribY[ci][ribHead[ci]] = y
+        val n = ribN[ci]
         val trailStyle = sprites.trailStyle
         if (trailStyle != 0) {
-            CosmeticFx.trail(c, sprites, trailStyle, trailX[ci], trailY[ci], trailN[ci], rad, f, fever, nowS)
+            for (k in 0 until n) { lineX[k] = rx(ci, k); lineY[k] = ry(ci, k) }
+            CosmeticFx.trail(c, sprites, trailStyle, lineX, lineY, n, rad, f, fever, nowS)
         } else {
-            for (k in minOf(trailN[ci], PLAIN_TRAIL) - 1 downTo 1) {
-                val q = k.toFloat() / PLAIN_TRAIL
-                val tf = (1f - q)
-                sprites.glow(c, if (fever) Sprites.ORANGE else Sprites.TRAIL, trailX[ci][k], trailY[ci][k], rad * (0.6f + 1.5f * tf), 0.62f * tf * tf * f)
-            }
+            drawRibbon(c, ci, f, if (fever) Theme.GOLD else sprites.trailColor)
         }
 
         val glowStyle = sprites.glowStyle
         if (glowStyle != 0) {
-            val gx = x - (if (trailN[ci] > 1) trailX[ci][1] else x)
-            val gy = y - (if (trailN[ci] > 1) trailY[ci][1] else y)
+            val gx = x - (if (ribN[ci] > 1) rx(ci, 1) else x)
+            val gy = y - (if (ribN[ci] > 1) ry(ci, 1) else y)
             if (gx * gx + gy * gy > 0.25f) orbHeading[ci] = Math.atan2(gy.toDouble(), gx.toDouble()).toFloat()
             CosmeticFx.glow(c, sprites, glowStyle, x, y, rad, f, fever, s.state == Sim.FLYING, orbHeading[ci], nowS)
         } else {
@@ -558,8 +599,8 @@ class WorldRenderer(private val sprites: Sprites) {
         val style = sprites.orbStyle
         if (style != OrbStyles.PLAIN) {
             // a premium design: heading comes from the last trail sample, so the ship and the flames point the way it flies
-            val hx = x - (if (trailN[ci] > 1) trailX[ci][1] else x)
-            val hy = y - (if (trailN[ci] > 1) trailY[ci][1] else y)
+            val hx = x - (if (ribN[ci] > 1) rx(ci, 1) else x)
+            val hy = y - (if (ribN[ci] > 1) ry(ci, 1) else y)
             if (hx * hx + hy * hy > 0.25f) orbHeading[ci] = Math.atan2(hy.toDouble(), hx.toDouble()).toFloat()
             OrbStyles.draw(c, style, x, y, rad, sprites.orbTint, orbHeading[ci], nowS, f)
             if (s.shield > 0) {
@@ -598,6 +639,51 @@ class WorldRenderer(private val sprites: Sprites) {
         }
     }
 
+    /**
+     * The orb's trail as a tapered ribbon: 80 samples from the ring buffer, width falling with the square of the distance from the head
+     * (5.5dp to 0.5dp) and opacity falling in a line (0.75 to 0). Each section is a flat quad sharing its edge points with its neighbours,
+     * so there are no gaps and no overlapping round caps to show as beads. Reuses one Path; nothing is allocated.
+     */
+    private fun drawRibbon(c: Canvas, ci: Int, f: Float, tint: Int) {
+        val n = ribN[ci]
+        if (n < 2) return
+        val wHead = Theme.RIBBON_WIDTH_HEAD_DP * dpL
+        val wTail = Theme.RIBBON_WIDTH_TAIL_DP * dpL
+        var pLx = 0f; var pLy = 0f; var pRx = 0f; var pRy = 0f
+        for (k in 0 until n) {
+            val x = rx(ci, k)
+            val y = ry(ci, k)
+            val xa = rx(ci, if (k > 0) k - 1 else 0)
+            val ya = ry(ci, if (k > 0) k - 1 else 0)
+            val xb = rx(ci, if (k < n - 1) k + 1 else n - 1)
+            val yb = ry(ci, if (k < n - 1) k + 1 else n - 1)
+            var dx = xa - xb
+            var dy = ya - yb
+            val len = Math.sqrt((dx * dx + dy * dy).toDouble()).toFloat()
+            if (len < 1e-3f) { dx = 1f; dy = 0f } else { dx /= len; dy /= len }
+            val q = k.toFloat() / (TRAIL - 1)
+            val half = (wTail + (wHead - wTail) * (1f - q) * (1f - q)) * 0.5f
+            val lxp = x - dy * half
+            val lyp = y + dx * half
+            val rxp = x + dy * half
+            val ryp = y - dx * half
+            if (k > 0) {
+                val al = Theme.RIBBON_ALPHA_HEAD * (1f - (k - 0.5f) / (TRAIL - 1)) * f
+                if (al > 0.01f) {
+                    ribbon.reset()
+                    ribbon.moveTo(pLx, pLy)
+                    ribbon.lineTo(pRx, pRy)
+                    ribbon.lineTo(rxp, ryp)
+                    ribbon.lineTo(lxp, lyp)
+                    ribbon.close()
+                    ribbonFill.color = Theme.withAlpha(tint, al)
+                    c.drawPath(ribbon, ribbonFill)
+                }
+            }
+            pLx = lxp; pLy = lyp; pRx = rxp; pRy = ryp
+        }
+    }
+
     // ---- effects: lock ripple, crash burst -------------------------------------------------------------------------------------
 
     /** Notice a new lock or a crash from the snapshot, and start the matching effect. */
@@ -606,13 +692,17 @@ class WorldRenderer(private val sprites: Sprites) {
     private fun watch(ci: Int, s: SimSnapshot, a: Float, nowNs: Long) {
         if (s.tick < lastTick[ci] || (s.tick <= 1 && lastState[ci] == Sim.DEAD)) {
             // a new run: forget the old trail and effects
-            trailN[ci] = 0
+            ribN[ci] = 0
             lastTier[ci] = -1
             bannerAt[ci] = 0L
             lastHost[ci] = -1
             lastState[ci] = -1
             camY[ci] = 0f
             camV[ci] = 0f
+            camX[ci] = 0f
+            camVX[ci] = 0f
+            camTX[ci] = 0f
+            capAt[ci] = 0L
             travelSum[ci] = 0f
             gN[ci] = 0
             memo[ci].pn = 0
@@ -620,7 +710,7 @@ class WorldRenderer(private val sprites: Sprites) {
             if (ci == 0) cues?.runStarted()
         }
         lastTick[ci] = s.tick
-        if (lastTier[ci] >= 0 && s.tier > lastTier[ci]) { bannerAt[ci] = nowNs; bannerLv[ci] = s.tier + 1 }
+        if (lastTier[ci] >= 0 && s.tier > lastTier[ci]) { bannerAt[ci] = nowNs; bannerLv[ci] = s.tier + 1; bannerStr[ci] = "SECTOR " + String.format("%02d", s.tier + 1) }
         lastTier[ci] = s.tier
         if (ci == 0 && s.score != lastScore) { lastScore = s.score; cues?.score(s.score) }
         if (ci == 0 && lastState[ci] == Sim.ORBITING && s.state == Sim.FLYING) cues?.launched()
@@ -633,15 +723,18 @@ class WorldRenderer(private val sprites: Sprites) {
                     rippleY[ci] = ly(s.pY[i])
                     rippleR[ci] = r(s.ringR)
                     rippleAt[ci] = nowNs
-                    burst(ci, rippleX[ci], rippleY[ci], 10, 120f, if (s.fever) Sprites.ORANGE else Sprites.CYAN)
+                    burst(ci, rippleX[ci], rippleY[ci], 6, 150f, if (s.fever) Theme.GOLD else Theme.ACCENT)
+                    camTX[ci] = (Logical.W / 2f - rippleX[ci]) * FOLLOW_X // the camera eases a little towards the new host
+                    capAt[ci] = nowNs
+                    capX[ci] = lastOrbX[ci]
+                    capY[ci] = lastOrbY[ci]
                 }
             }
         }
         lastHost[ci] = s.hostIdx
         if (s.state == Sim.DEAD && lastState[ci] != Sim.DEAD && lastState[ci] != -1) {
             if (ci == 0) cues?.died()
-            burst(ci, lastOrbX[ci], lastOrbY[ci], 34, 360f, Sprites.WHITE)
-            burst(ci, lastOrbX[ci], lastOrbY[ci], 18, 220f, Sprites.PINK)
+            burst(ci, lastOrbX[ci], lastOrbY[ci], Theme.SPARKS, 300f, Theme.INK)
         }
         lastState[ci] = s.state
     }
@@ -661,7 +754,8 @@ class WorldRenderer(private val sprites: Sprites) {
         travelSum[ci] += shift
         // what already exists lives in the old frame
         for (i in 0 until PARTS) if (life[i] > 0f && partCi[i] == ci) py[i] += shift
-        for (k in 0 until trailN[ci]) trailY[ci][k] += shift
+        for (k in 0 until TRAIL) ribY[ci][k] += shift
+        capY[ci] += shift
         lastOrbY[ci] += shift
         rippleY[ci] += shift
         for (k in 0 until gN[ci]) gY[ci][k] += shift
@@ -689,6 +783,7 @@ class WorldRenderer(private val sprites: Sprites) {
         gKind[ci][i] = kind; gX[ci][i] = x; gY[ci][i] = y; gR[ci][i] = rad; gRing[ci][i] = ring; gPal[ci][i] = pal; gDir[ci][i] = dir; gAt[ci][i] = nowNs
     }
 
+    /** A critically damped spring on both axes: y settles back to 0 after a re-base, x settles on a gentle follow of the new host. */
     private fun stepCamera(ci: Int) {
         val d = dt
         val acc = -SPRING * SPRING * camY[ci] - 2f * SPRING * camV[ci]
@@ -697,6 +792,13 @@ class WorldRenderer(private val sprites: Sprites) {
         if (camY[ci] > -0.05f && camY[ci] < 0.05f && camV[ci] > -0.5f && camV[ci] < 0.5f) {
             camY[ci] = 0f
             camV[ci] = 0f
+        }
+        val ax = -SPRING * SPRING * (camX[ci] - camTX[ci]) - 2f * SPRING * camVX[ci]
+        camVX[ci] += ax * d
+        camX[ci] += camVX[ci] * d
+        if (camX[ci] - camTX[ci] > -0.05f && camX[ci] - camTX[ci] < 0.05f && camVX[ci] > -0.5f && camVX[ci] < 0.5f) {
+            camX[ci] = camTX[ci]
+            camVX[ci] = 0f
         }
     }
 
@@ -741,40 +843,33 @@ class WorldRenderer(private val sprites: Sprites) {
                 gN[ci] = last
                 continue
             }
-            val q = 1f - age / GHOST_S
+            val q = 1f - age / GHOST_S // fades in a straight line from 0.35 to 0 over 450 ms
             val x = gX[ci][k]
             val y = gY[ci][k]
-            val f = fd(x, y) * q * q
+            val f = fd(x, y) * Theme.GHOST_ALPHA_START * q
             if (f > 0f) {
                 val rad = gR[ci][k]
                 if (gKind[ci][k] == 2) {
                     val hk = gPal[ci][k]
-                    val tint = if (hk == Sim.H_COMET) Sprites.GOLD else if (hk == Sim.H_WELL) Sprites.VIOLET else Sprites.RED
-                    sprites.glow(c, tint, x, y, rad * 2.2f, 0.4f * f)
-                    fill.color = faded(Color.argb(190, 200, 190, 210), f)
-                    if (hk != Sim.H_WELL) c.drawCircle(x, y, rad * 0.8f, fill)
+                    val tint = if (hk == Sim.H_COMET) Theme.HAZARD_AMBER else if (hk == Sim.H_WELL) Theme.HAZARD_INDIGO else Theme.HAZARD_RED
+                    stroke.pathEffect = null
+                    stroke.strokeWidth = Theme.HAIR_DP * dpL
+                    stroke.color = Theme.withAlpha(tint, f)
+                    c.drawCircle(x, y, rad * 0.9f, stroke)
                 } else {
-                    val host = gKind[ci][k] == 1
-                    val pal = gPal[ci][k]
-                    val glowKind = GLOW_FOR[pal]
-                    sprites.glow(c, if (host) Sprites.WHITE else glowKind, x, y, rad * 2.6f, (if (host) 0.5f else 0.38f) * f)
-                    sprites.sphere(c, if (host) Sprites.BODY_HOST else pal, x, y, rad, f)
-                    val col = GLOW_RGB[glowKind]
-                    stroke.strokeWidth = 3f
-                    stroke.color = faded(Color.argb(150, Color.red(col), Color.green(col), Color.blue(col)), f)
+                    rim.draw(c, x, y, rad, Theme.RIM_DP * dpL, f, legacyGhosts)
+                    stroke.pathEffect = null
+                    stroke.strokeWidth = Theme.ORBIT_RING_DP * dpL
+                    stroke.color = Theme.withAlpha(if (legacyGhosts) Theme.GOLD else Theme.ACCENT, f)
                     c.drawCircle(x, y, gRing[ci][k], stroke)
-                    fill.color = faded(Color.argb(230, 255, 255, 255), f)
-                    for (j in 0 until PIPS) {
-                        val ang = (j.toFloat() / PIPS) * TWO_PI + gDir[ci][k] * nowS * 0.55f
-                        c.drawCircle(x + Math.cos(ang.toDouble()).toFloat() * gRing[ci][k], y + Math.sin(ang.toDouble()).toFloat() * gRing[ci][k], 3.4f, fill)
-                    }
                 }
             }
             k++
         }
     }
 
-    private fun burst(ci: Int, x: Float, y: Float, n: Int, speed: Float, kind: Int) {
+    /** [n] micro-sparks of colour [argb] flying out from ([x], [y]) at up to [speed] logical units a second; each lives 320 ms. */
+    private fun burst(ci: Int, x: Float, y: Float, n: Int, speed: Float, argb: Int) {
         for (k in 0 until n) {
             val i = partNext
             partNext = (partNext + 1) % PARTS
@@ -784,29 +879,36 @@ class WorldRenderer(private val sprites: Sprites) {
             py[i] = y
             vx[i] = Math.cos(ang.toDouble()).toFloat() * sp
             vy[i] = Math.sin(ang.toDouble()).toFloat() * sp
-            life[i] = 0.5f + 0.5f * rnd()
-            kindOf[i] = kind
+            life[i] = 1f // 1 down to 0 over SPARK_MS
+            kindOf[i] = argb
             partCi[i] = ci
         }
     }
 
     private fun drawEffects(c: Canvas, ci: Int, nowNs: Long) {
+        // the lock ripple: one expanding accent ring, 1.5dp thinning to a hair
         val age = (nowNs - rippleAt[ci]) / 1e9f
         if (rippleAt[ci] != 0L && age in 0f..0.55f) {
             val q = age / 0.55f
-            stroke.strokeWidth = 5f * (1f - q) + 1f
-            stroke.color = Color.argb(((1f - q) * 200).toInt(), 150, 240, 255)
-            c.drawCircle(rippleX[ci], rippleY[ci], rippleR[ci] * (1f + 0.9f * q), stroke)
+            stroke.pathEffect = null
+            stroke.strokeWidth = (Theme.RIM_DP * (1f - q) + 0.5f) * dpL
+            stroke.color = Theme.withAlpha(Theme.ACCENT, 0.7f * (1f - q))
+            c.drawCircle(rippleX[ci], rippleY[ci], rippleR[ci] * (1f + 0.5f * q), stroke)
         }
-        for (i in 0 until PARTS) { // one shared pool; each particle belongs to one corridor and is moved and drawn once per frame, there
+        val damp = (1f - 2.4f * dt).coerceAtLeast(0f)
+        val fade = dt / (Theme.SPARK_MS * 0.001f)
+        stroke.pathEffect = null
+        stroke.strokeWidth = 1.3f * dpL
+        for (i in 0 until PARTS) { // one shared pool; each spark belongs to one corridor and is moved and drawn once per frame, there
             if (life[i] <= 0f || partCi[i] != ci) continue
-            life[i] -= dt
+            life[i] -= fade
             px[i] += vx[i] * dt
             py[i] += vy[i] * dt
-            vx[i] *= 0.96f
-            vy[i] *= 0.96f
-            val q = (life[i] / 1f).coerceIn(0f, 1f)
-            sprites.glow(c, kindOf[i], px[i], py[i], 7f + 9f * q, 0.9f * q * fd(px[i], py[i]))
+            vx[i] *= damp
+            vy[i] *= damp
+            val q = life[i].coerceIn(0f, 1f)
+            stroke.color = Theme.withAlpha(kindOf[i], q * fd(px[i], py[i]))
+            c.drawLine(px[i], py[i], px[i] - vx[i] * 0.035f, py[i] - vy[i] * 0.035f, stroke)
         }
     }
 
@@ -834,19 +936,14 @@ class WorldRenderer(private val sprites: Sprites) {
         const val ORB_DRAW_R = 19f // a little larger than the sim's 14, so the orb reads at a glance; the hit test uses the sim's size
         const val TWO_PI = 6.2831855f
         const val ROCKS = 6
-        const val PIPS = 12
+        const val PIPS = 8
         const val TAIL = 7
-        const val TRAIL = 80          // samples kept for the loadout ribbons
-        const val PLAIN_TRAIL = 16    // the plain trail keeps its short, classic length
+        const val TRAIL = Theme.RIBBON_SAMPLES // samples kept in the ring buffer
         const val TRAIL_EVERY_NS = 16_000_000L
         const val PARTS = 120
         const val GHOSTS = Sim.PCAP + Sim.HCAP
-        const val GHOST_S = 0.7f
+        const val GHOST_S = Theme.GHOST_FADE_MS * 0.001f
+        const val FOLLOW_X = 0.25f // how far the camera leans towards a new host's sideways offset
         const val SPRING = 8f
-        val GLOW_FOR = intArrayOf(Sprites.CYAN, Sprites.VIOLET, Sprites.PINK, Sprites.ORANGE, Sprites.BLUE)
-        val GLOW_RGB = intArrayOf(
-            Color.rgb(90, 225, 255), Color.rgb(150, 110, 255), Color.rgb(255, 100, 205), Color.rgb(255, 205, 70),
-            Color.rgb(255, 130, 40), Color.rgb(235, 240, 255), Color.rgb(255, 60, 70), Color.rgb(70, 110, 255),
-        )
     }
 }

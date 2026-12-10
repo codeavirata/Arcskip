@@ -7,7 +7,7 @@ class RectF {
     fun width(): Float = right - left
     fun height(): Float = bottom - top
 }
-class Rect { @JvmField var left = 0; @JvmField var top = 0; @JvmField var right = 0; @JvmField var bottom = 0 }
+class Rect { @JvmField var left = 0; @JvmField var top = 0; @JvmField var right = 0; @JvmField var bottom = 0; fun width(): Int = right - left; fun height(): Int = bottom - top }
 class Matrix {
     fun setValues(v: FloatArray) {}
     fun setTranslate(dx: Float, dy: Float) {}
@@ -90,6 +90,7 @@ class Paint {
     var xfermode: Xfermode? = null
     var typeface: Typeface? = null
     var letterSpacing: Float = 0f
+    var fontFeatureSettings: String? = null
     var isAntiAlias: Boolean = false
     fun setShadowLayer(radius: Float, dx: Float, dy: Float, color: Int) {}
     fun clearShadowLayer() {}

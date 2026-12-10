@@ -18,6 +18,7 @@ open class View(context: Context) {
     companion object { const val VISIBLE = 0; const val INVISIBLE = 4; const val GONE = 8 }
     fun performHapticFeedback(feedbackConstant: Int): Boolean = true
     fun post(r: Runnable): Boolean = true
+    fun setRenderEffect(effect: android.graphics.RenderEffect?) {}
     fun addOnLayoutChangeListener(l: OnLayoutChangeListener) {}
     fun removeOnLayoutChangeListener(l: OnLayoutChangeListener) {}
     open fun onTouchEvent(e: MotionEvent): Boolean = false
