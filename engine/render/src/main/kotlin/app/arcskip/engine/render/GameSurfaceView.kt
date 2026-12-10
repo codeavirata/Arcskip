@@ -162,6 +162,7 @@ class GameSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.Ca
         retryPosted = false
         doneFired = false
         coach = TutorialCoach()
+        host.simHold = false
         host.start()
     }
 
@@ -169,12 +170,14 @@ class GameSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.Ca
     fun stopTutorial() {
         coach = null
         onTutorialDone = null
+        host.simHold = false
     }
 
     /** Game thread, once per frame while the tutorial runs: feeds the coach, restarts after a death, and calls the app back at the end. */
     private fun tickTutorial(c: TutorialCoach, s0: app.arcskip.sim.SimSnapshot, nowNs: Long) {
         val nowMs = nowNs / 1_000_000L
         c.update(s0, nowMs)
+        host.simHold = c.holding // the walkthrough waits for the tap at each release window
         if (!c.died) retryPosted = false // the new run has been seen: the next death may ask again
         if (c.died && !c.complete && !retryPosted && host.sinceDeathMs(nowNs) >= RETRY_AFTER_MS) {
             retryPosted = true
@@ -182,6 +185,7 @@ class GameSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.Ca
         }
         if (c.complete && !doneFired && nowMs - c.stageChangedMs >= COMPLETE_HOLD_MS) {
             doneFired = true
+            host.simHold = false
             post {
                 val cb = onTutorialDone
                 coach = null
@@ -270,6 +274,11 @@ class GameSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.Ca
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean = bridge.onKeyDown(keyCode, event) || super.onKeyDown(keyCode, event)
 
     override fun tap(player: Int, onPad: Boolean) {
+        val tut = coach
+        if (tut != null && tut.holding) { // the walkthrough's orb is waiting: this tap lets it go
+            tut.release()
+            host.simHold = false
+        }
         host.tap(player)
         if (onPad) {
             padTapNs = SystemClock.elapsedRealtimeNanos()

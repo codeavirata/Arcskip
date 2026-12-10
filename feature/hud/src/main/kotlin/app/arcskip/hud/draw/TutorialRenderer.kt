@@ -28,7 +28,9 @@ import app.arcskip.sim.SimSnapshot
  *  - a soft radial contact halo under the fingertip;
  *  - two capacitive ripple rings, 900 ms each and 250 ms apart, born when the window opens (accent blue; gold on a skip);
  *  - the s9 curved dotted line: where a release this instant would go, under gravity and spin;
- *  - the stage card with its four progress ticks, and the "Calibration Complete" card.
+ *  - while the orb is held at a release window: a dim scrim with a clear spot on the orb, hairline rings round the orb, a "TAP TO RELEASE" chip
+ *    at the top, and the finger's ripples running on the wall clock (the run is frozen, so the sim's own timing no longer moves);
+ *  - the throw card with its four progress ticks, and the "Calibration Complete" card.
  *
  * Where the finger goes follows the posture: the Haptic Deck's launch pad on a Tabletop Flex, the lower part of the play window
  * on a phone or tablet (in whichever orientation the window is turned), and Player 1's half in Split-Orbit. Allocation-free per frame.
@@ -53,6 +55,9 @@ class TutorialRenderer {
     private val fingerFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; shader = LinearGradient(0f, 0f, 0f, FINGER_LEN, intArrayOf(FINGER_FILL, FINGER_FILL, 0), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP) }
     private val fingerLine = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeWidth = Theme.RIM_DP; shader = LinearGradient(0f, 0f, 0f, FINGER_LEN, intArrayOf(Theme.INK, Theme.INK, 0), floatArrayOf(0f, 0.4f, 1f), Shader.TileMode.CLAMP) }
     private val nailLine = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = Theme.HAIR_DP; color = Theme.alpha(Theme.INK, 0.35f) }
+
+    // a unit-radius spotlight: clear over the orb, dark beyond, scaled with the canvas
+    private val scrim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; shader = RadialGradient(0f, 0f, 1f, intArrayOf(0, 0, Theme.alpha(Theme.VOID_EDGE, 0.58f)), floatArrayOf(0f, 0.24f, 0.62f), Shader.TileMode.CLAMP) }
 
     private var press = 0f
     // the world camera's offset this frame, added to every world position the overlay follows
@@ -91,6 +96,7 @@ class TutorialRenderer {
         }
         placeFinger(plan)
         pad = launchPad(plan)
+        if (coach.holding) drawHold(c, plan, coach, s, d, nowMs)
         drawZone(c, plan, d, coach)
         if (coach.hintOn && coach.windowKnown) drawTarget(c, plan, coach, s, d, nowMs)
         if (coach.showPath) drawPath(c, plan, coach, d)
@@ -148,10 +154,52 @@ class TutorialRenderer {
         }
     }
 
+    // ---- the held orb --------------------------------------------------------------------------------------------------
+
+    /** The orb waits for the tap: the world dims except round the orb, the orb gets two slow rings, and a chip says what to do. */
+    private fun drawHold(c: Canvas, plan: LayoutPlan, coach: TutorialCoach, s: SimSnapshot, d: Float, nowMs: Long) {
+        val w = plan.corridors[0].pane
+        val t = plan.corridors[0].transform
+        val lx = s.orbX * INV + wx
+        val ly = Logical.HOST_Y - s.orbY * INV + wy
+        val ox = t.mapX(lx, ly)
+        val oy = t.mapY(lx, ly)
+        val r = 520f * d
+        c.save()
+        c.translate(ox, oy)
+        c.scale(r, r)
+        c.drawRect((w.left - ox) / r, (w.top - oy) / r, (w.right - ox) / r, (w.bottom - oy) / r, scrim)
+        c.restore()
+
+        val gold = coach.stage >= 2
+        val ink = if (gold) Theme.GOLD else Theme.ACCENT
+        val age = ((nowMs - coach.holdSinceMs).coerceAtLeast(0L) % 1500L).toFloat()
+        for (k in 0 until 2) {
+            val a = (age - k * 380f) / 1100f
+            if (a < 0f || a > 1f) continue
+            line.strokeWidth = Theme.RIM_DP * d
+            line.color = Theme.alpha(ink, 0.9f * (1f - a) * (1f - a))
+            c.drawCircle(ox, oy, (13f + 30f * a) * d, line)
+        }
+        line.strokeWidth = Theme.HAIR_DP * d
+        line.color = Theme.alpha(ink, 0.7f)
+        c.drawCircle(ox, oy, 13f * d, line)
+
+        // the chip at the top of the play window
+        val chipW = 190f * d
+        val cl = w.centerX - chipW / 2f
+        val ct = w.top + 22f * d
+        glass.pill(c, cl, ct, cl + chipW, ct + 30f * d, d, if (gold) Theme.HAIR_GOLD else Theme.HAIR_ACTIVE)
+        label.textSize = 10.5f * d
+        label.textAlign = Paint.Align.CENTER
+        label.color = Theme.INK
+        c.drawText("TAP TO RELEASE", w.centerX.toFloat(), ct + 19.5f * d, label)
+    }
+
     // ---- finger, halo, ripples -----------------------------------------------------------------------------------------
 
     private fun drawFinger(c: Canvas, coach: TutorialCoach, d: Float, nowMs: Long) {
-        val gold = coach.targetIsSkip || coach.stage == 2
+        val gold = coach.targetIsSkip || coach.stage >= 2
         val orbiting = coach.hintOn
         val lift = (1f - press) * 14f
         val a = if (orbiting) 0.78f + 0.22f * press else 0.35f
@@ -173,8 +221,10 @@ class TutorialRenderer {
         if (coach.hintOn && coach.windowKnown) {
             val ink = if (gold) Theme.GOLD else Theme.ACCENT
             if (coach.inWindow) {
-                ring(c, cx, cy, coach.msIntoWindow, ink, d)
-                ring(c, cx, cy, coach.msIntoWindow - Theme.RIPPLE_STAGGER_MS, ink, d)
+                // held: the sim is frozen, so the ripples run on the wall clock and keep going until the tap
+                val age = if (coach.holding) ((nowMs - coach.holdSinceMs).coerceAtLeast(0L) % 1300L).toFloat() else coach.msIntoWindow
+                ring(c, cx, cy, age, ink, d)
+                ring(c, cx, cy, age - Theme.RIPPLE_STAGGER_MS, ink, d)
             } else if (coach.msToWindow < ANTICIPATE_MS) {
                 // the lead-in: a thin ring closing on the fingertip, so the tap is a rhythm, not a reaction
                 val k = 1f - coach.msToWindow / ANTICIPATE_MS
@@ -273,7 +323,7 @@ class TutorialRenderer {
     private fun drawCard(c: Canvas, plan: LayoutPlan, coach: TutorialCoach, d: Float) {
         var w = plan.corridors[0].window
         val st = coach.stage.coerceIn(0, TutorialCoach.STAGES - 1)
-        val h = 96f * d
+        val h = 84f * d
         var top: Float
         var bottom: Float
         val padR = pad
@@ -288,13 +338,13 @@ class TutorialRenderer {
         }
         val cw = minOf(w.width - 24f * d, 330f * d)
         val l = w.centerX - cw / 2f
-        glass.card(c, l, top, l + cw, bottom, d, if (st == 2) Theme.HAIR_GOLD else Theme.HAIR_ACTIVE, fillAlpha = 0.97f) // near-opaque: the finger tucks behind it
+        glass.card(c, l, top, l + cw, bottom, d, if (st >= 2) Theme.HAIR_GOLD else Theme.HAIR_ACTIVE, fillAlpha = 0.97f) // near-opaque: the finger tucks behind it
 
-        // row 1: "STAGE 2 / 4" and four ticks
+        // row 1: "THROW 2 / 4" and four ticks
         label.textSize = 10.5f * d
         label.textAlign = Paint.Align.LEFT
-        label.color = if (st == 2) Theme.GOLD else Theme.ACCENT
-        c.drawText(buf.clear().add("STAGE ").add(st + 1).add(" / ").add(TutorialCoach.STAGES).chars, 0, buf.len, l + 16f * d, top + 22f * d, label)
+        label.color = if (st >= 2) Theme.GOLD else Theme.ACCENT
+        c.drawText(buf.clear().add("THROW ").add(st + 1).add(" / ").add(TutorialCoach.STAGES).chars, 0, buf.len, l + 16f * d, top + 22f * d, label)
         val tx = l + cw - 16f * d
         for (i in 0 until TutorialCoach.STAGES) {
             val x = tx - (TutorialCoach.STAGES - 1 - i) * 14f * d
@@ -312,7 +362,7 @@ class TutorialRenderer {
         label.textSize = 14f * d
         label.color = Theme.INK
         c.drawText(TutorialCoach.TITLES[st], l + 16f * d, top + 46f * d, label)
-        // rows 3-4: the instruction, one or two lines
+        // row 3: the instruction, one line
         body.textSize = 12.5f * d
         body.textAlign = Paint.Align.LEFT
         body.color = Theme.SECONDARY

@@ -4,19 +4,21 @@ import app.arcskip.sim.Sim
 import app.arcskip.sim.SimSnapshot
 
 /**
- * The four-stage finger tutorial, as a state machine that only reads snapshots. It runs over a real run, so the player learns on the
+ * The four-throw guided walkthrough, as a state machine that only reads snapshots. It runs over a real run, so the player learns on the
  * real game; it never writes to the sim, so a tutorial run cannot differ from a normal one and nothing here is part of any replay.
  *
- *   0  RELEASE & LOCK      let go inside the ring's pulse and lock onto the next planet (+1)
- *   1  GRAVITY & SPIN      the dotted line shows the throw curving under gravity and spin; lock again with it on screen
- *   2  PLANET SKIP         throw past the nearest planet for +3 (five skips in a row start Fever, which one lesson cannot force)
- *   3  CLEAR THE HAZARD    thread a drifting hazard and keep chaining; after the run reaches the hazards (they start at 10 points)
- *   4  DONE                "Calibration Complete"
+ * One throw per lesson, and the orb is held still at the best release moment of each throw ([holding]): the surface freezes the run
+ * there, shows the guide, and lets go of it when the player taps. So the whole walkthrough is four taps and four locks.
  *
- * Stage 3 stands in for the 3-armed rotor, which is a sim feature that does not exist until the next sim version.
+ *   0  TAP TO THROW        let go of the ring and lock onto the next planet (+1)
+ *   1  FOLLOW THE CURVE    the dotted line shows the throw curving under gravity and spin; lock again with it on screen
+ *   2  SKIP A PLANET       throw past the nearest planet for +3
+ *   3  BUILD A STREAK      skip again: two skips in a row make a streak (five in a row start Fever, which a lesson cannot force)
+ *   4  DONE                "Calibration Complete"
  *
  * The coach also finds the optimal release window (see [FlightPreview.startSearch]) and publishes the timing the finger animation
  * is synced to: [msToWindow], [inWindow], [msIntoWindow]. It spreads the search over several frames so no single frame pays for it.
+ * When a lesson cannot find a skip window on its orbit it does not trap the player: the second lock passes the lesson anyway.
  */
 class TutorialCoach {
     val preview = FlightPreview()
@@ -82,6 +84,25 @@ class TutorialCoach {
     var pathIsSkip = false
         private set
 
+    /**
+     * True while the orb should be held still: the release window is open, the player has not tapped yet. The surface freezes the run on this
+     * (GameHost.simHold) and the tap ends it ([release], called from the UI thread). Never true outside a lesson or after a death.
+     */
+    @Volatile var holding = false
+        private set
+
+    /** Elapsed-realtime milliseconds at which the current hold began (0 when not holding): the renderer animates the held orb from it. */
+    @Volatile var holdSinceMs = 0L
+        private set
+
+    @Volatile private var holdDone = false
+
+    /** The player tapped: let the orb go. Safe from any thread; the hold does not return until the next lock moves the lesson on. */
+    fun release() {
+        holdDone = true
+        holding = false
+    }
+
     /** The run died; the surface restarts the tutorial run after a short pause. */
     var died = false
         private set
@@ -91,8 +112,6 @@ class TutorialCoach {
     private var lastScore = 0
     private var lastTick = -1
     private var locksInStage = 0
-    private var hazardSeen = false
-    private var locksAfterHazard = 0
     private var nextRevalidate = 0
     private var needSearch = true
     private var searchActive = false
@@ -109,10 +128,11 @@ class TutorialCoach {
         retryAtTick = 0
         windowKnown = false
         inWindow = false
-        hazardSeen = false
-        locksAfterHazard = 0
         locksInStage = 0
         hintOn = false
+        holding = false
+        holdSinceMs = 0L
+        holdDone = false
     }
 
     /** Force a stage (used by a skip button and by tests). */
@@ -120,8 +140,6 @@ class TutorialCoach {
         stage = st.coerceIn(0, DONE)
         stageChangedMs = nowMs
         locksInStage = 0
-        hazardSeen = false
-        locksAfterHazard = 0
         research()
     }
 
@@ -133,6 +151,8 @@ class TutorialCoach {
 
         if (s.state == Sim.DEAD) {
             died = true
+            holding = false
+            holdSinceMs = 0L
             hintOn = false
             windowKnown = false
             inWindow = false
@@ -146,9 +166,7 @@ class TutorialCoach {
         lastHost = s.hostIdx
         lastScore = s.score
 
-        if (stage == 3 && s.hazardCount > 0) hazardSeen = true
-
-        updateHint(s)
+        updateHint(s, nowMs)
     }
 
     private fun onLock(jump: Int, gained: Int, nowMs: Long) {
@@ -159,11 +177,7 @@ class TutorialCoach {
         when (stage) {
             0 -> advance(nowMs)
             1 -> advance(nowMs)
-            2 -> if (jump >= 2) advance(nowMs)
-            3 -> {
-                if (hazardSeen) locksAfterHazard++
-                if (locksAfterHazard >= 1 || locksInStage >= MAX_LOCKS_STAGE_3) advance(nowMs)
-            }
+            2, 3 -> if (jump >= 2 || locksInStage >= MAX_LOCKS_SKIP_STAGE) advance(nowMs)
         }
     }
 
@@ -171,8 +185,6 @@ class TutorialCoach {
         stage++
         stageChangedMs = nowMs
         locksInStage = 0
-        hazardSeen = false
-        locksAfterHazard = 0
         research()
     }
 
@@ -182,19 +194,22 @@ class TutorialCoach {
         searchActive = false
         retryAtTick = 0
         windowKnown = false
+        holdDone = false // a new lock or a new search: the next window holds again
     }
 
-    private fun updateHint(s: SimSnapshot) {
+    private fun updateHint(s: SimSnapshot, nowMs: Long) {
         if (stage == DONE || s.state != Sim.ORBITING || !preview.ready) {
             hintOn = false
             inWindow = false
             showPath = false
+            holding = false
+            if (!holdDone) holdSinceMs = 0L
             if (s.state != Sim.ORBITING) windowKnown = false
             return
         }
         hintOn = true
-        val minAhead = if (stage == 2) 2 else 1
-        val maxAhead = if (stage <= 1) 1 else 99 // the first two lessons teach the plain lock on the next planet
+        val minAhead = if (stage >= 2) 2 else 1
+        val maxAhead = if (stage <= 1) 1 else 99 // the first two lessons teach the plain lock on the next planet; the last two throw past one
 
         // the window ahead has gone by (the player let it pass): look again, the orbit comes round
         if (windowKnown && s.tick > preview.winToTick + 1) {
@@ -245,6 +260,12 @@ class TutorialCoach {
             msIntoWindow = 0f
         }
 
+        // the orb waits at the open window until the player taps
+        val hold = !holdDone && windowKnown && inWindow
+        if (hold && !holding) holdSinceMs = nowMs
+        holding = hold
+        if (!hold && !holdDone) holdSinceMs = 0L
+
         // last, so the preview's point arrays hold the path of a release this instant for the renderer
         showPath = stage >= 1
         pathCatch = if (showPath) preview.trace(s, 0) else -1
@@ -254,7 +275,8 @@ class TutorialCoach {
     companion object {
         const val DONE = 4
         const val STAGES = 4
-        const val MAX_LOCKS_STAGE_3 = 9
+        /** A skip lesson passes on its second lock whatever it was worth, so a run that offers no skip window cannot trap the player. */
+        const val MAX_LOCKS_SKIP_STAGE = 2
         const val SEARCH_HORIZON_TICKS = 420
         const val TRACES_PER_FRAME = 10
 
@@ -269,13 +291,13 @@ class TutorialCoach {
         /** A window must be open at least this many ticks (about 80 ms) before the coach picks it, if the orbit offers one. */
         const val MIN_WINDOW_TICKS = 10
 
-        val TITLES = arrayOf("RELEASE & LOCK", "GRAVITY & SPIN", "PLANET SKIP", "CLEAR THE HAZARD")
-        /** Body copy, pre-wrapped at about 40 characters a line (a '\n' ends a line) so the renderer never builds strings per frame. */
+        val TITLES = arrayOf("TAP TO THROW", "FOLLOW THE CURVE", "SKIP A PLANET", "BUILD A STREAK")
+        /** One short line each, so the renderer never builds strings per frame. */
         val BODIES = arrayOf(
-            "Tap when the ripple appears.\nLock onto the next planet for +1.",
-            "The dotted line shows the curve.\nRelease when it meets a planet.",
-            "Throw past the nearest planet for +3.\nFive skips in a row ignite Fever.",
-            "Hazards drift between planets.\nTime the release to thread the gap.",
+            "Tap anywhere to let go of the ring.",
+            "The dotted line is where you will fly.",
+            "Aim past the nearest planet for +3.",
+            "Skip again to start a streak.",
         )
         const val COMPLETE_TITLE = "CALIBRATION COMPLETE"
         const val COMPLETE_BODY = "You are ready.\nEvery planet is a new chance."

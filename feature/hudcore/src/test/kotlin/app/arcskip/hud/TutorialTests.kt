@@ -138,7 +138,7 @@ object TutorialTests {
             h.check(!pv.ready, "a new host has its own speed: not ready until measured again")
         }
 
-        h.test("coach: a bot that taps in the window walks all four lessons and completes") {
+        h.test("coach: a bot that taps in the window walks all four throws and completes") {
             var completed = 0
             var stagesSeen = 0
             for (seed in longArrayOf(51L, 52L, 53L, 54L, 55L, 56L)) {
@@ -197,18 +197,68 @@ object TutorialTests {
             h.check(coach.complete, "complete")
         }
 
-        h.test("coach: lesson four never traps the player: nine locks pass it even if no hazard ever shows") {
+        h.test("coach: lesson four never traps the player: a second plain lock passes it") {
             val coach = TutorialCoach()
             val s = SimSnapshot()
             s.state = Sim.ORBITING
             coach.jumpTo(3, 0L)
             s.hostIdx = 0; s.tick = 1
             coach.update(s, 0L)
-            for (k in 1..TutorialCoach.MAX_LOCKS_STAGE_3) {
-                s.hostIdx = k; s.tick += 300; s.score = k
-                coach.update(s, k * 100L)
+            s.hostIdx = 1; s.tick += 300; s.score = 1
+            coach.update(s, 100L)
+            h.check(!coach.complete, "one plain lock does not pass the last lesson")
+            s.hostIdx = 2; s.tick += 300; s.score = 2
+            coach.update(s, 200L)
+            h.check(coach.complete, "complete after ${TutorialCoach.MAX_LOCKS_SKIP_STAGE} locks")
+        }
+
+        h.test("coach: a skip passes the last lesson at once, so a walkthrough is four throws") {
+            val coach = TutorialCoach()
+            val s = SimSnapshot()
+            s.state = Sim.ORBITING
+            coach.jumpTo(3, 0L)
+            s.hostIdx = 0; s.tick = 1
+            coach.update(s, 0L)
+            s.hostIdx = 2; s.tick += 300; s.score = 3
+            coach.update(s, 100L)
+            h.check(coach.complete, "one skip completes it")
+        }
+
+        h.test("coach: the orb is held at each window until the tap, then not again until the next lock") {
+            var held = 0
+            var bad = 0
+            for (seed in longArrayOf(51L, 52L, 53L, 54L, 55L, 56L, 57L, 58L)) {
+                val (sim, s) = fresh(seed)
+                val coach = TutorialCoach()
+                var tick = 0
+                var throws = 0
+                var frame = 0
+                var guard = 0
+                while (!coach.complete && guard++ < 60_000) {
+                    if (coach.holding) {
+                        // frozen: the run does not move while the player has not tapped
+                        val t0 = sim.tick
+                        coach.update(s.also { sim.fill(it) }, tick * 8L)
+                        h.check(sim.tick == t0, "nothing steps while held")
+                        held++
+                        // the player taps: the orb is let go and is not held again at this window
+                        coach.release()
+                        h.check(!coach.holding, "release clears the hold")
+                        coach.update(s.also { sim.fill(it) }, tick * 8L)
+                        h.check(!coach.holding, "no second hold at the same window")
+                        throws++
+                        sim.step(true); sim.clearEvents(); tick++
+                        continue
+                    }
+                    sim.step(false); sim.clearEvents(); tick++
+                    if (sim.state == Sim.DEAD) { bad++; sim.reset(seed + 7000L + tick, Sim.MODE_FREE); coach.onNewRun() }
+                    if (++frame % 2 == 0) { sim.fill(s); coach.update(s, tick * 8L) }
+                }
+                h.check(coach.complete, "seed $seed completes")
+                h.check(throws <= TutorialCoach.STAGES + 2, "seed $seed took $throws throws")
             }
-            h.check(coach.complete, "complete after ${TutorialCoach.MAX_LOCKS_STAGE_3} locks")
+            h.check(held >= 20, "held at most windows: $held")
+            h.check(bad <= 2, "a held walkthrough almost never dies: $bad")
         }
     }
 

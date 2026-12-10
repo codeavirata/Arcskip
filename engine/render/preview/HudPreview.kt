@@ -115,7 +115,7 @@ fun run(sc: Scene) {
         if (st >= 1 && coach.showPath && coach.pathCatch < 0 && s0.state == Sim.ORBITING && "c_path_miss" !in got) draw("c_path_miss", true)
         if (st == 1 && coach.showPath && coach.pathCatch >= 0 && "d_path_hit" !in got) draw("d_path_hit", true)
         if (st == 2 && coach.inWindow && coach.msIntoWindow >= 8f && "e_skip" !in got) draw("e_skip", true)
-        if (st == 3 && s0.hazardCount > 0 && coach.hintOn && "f_hazard" !in got) draw("f_hazard", true)
+        if (st == 3 && coach.holding && "f_streak" !in got) draw("f_streak", true)
         if (st >= 1 && s0.score >= 3 && !plain && coach.stage < TutorialCoach.DONE) { plain = true; draw("g_plain_hud", false) }
         if (coach.complete && now / 1_000_000L - coach.stageChangedMs >= 700L && "h_complete" !in got) { draw("h_complete", true); break }
     }

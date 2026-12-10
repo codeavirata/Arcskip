@@ -59,7 +59,7 @@ object Theme {
     const val GHOST_ALPHA_START = 0.35f
     const val GHOST_FADE_MS = 450L
     const val CAPTURE_BLEND_MS = 160L
-    const val RIBBON_SAMPLES = 80
+    const val RIBBON_SAMPLES = 28
     const val RIBBON_WIDTH_HEAD_DP = 5.5f
     const val RIBBON_WIDTH_TAIL_DP = 0.5f
     const val RIBBON_ALPHA_HEAD = 0.75f

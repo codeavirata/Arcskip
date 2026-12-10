@@ -49,6 +49,14 @@ class FixedStepRunner(
         stepper.clearInput()
     }
 
+    /**
+     * A frame in which the sim is held still (the guided walkthrough waits for the player's tap): no ticks run, the clock moves on so the
+     * frame that ends the hold is a normal one and not a catch-up, and a tap waiting in the latch is kept for it.
+     */
+    fun hold(nowNs: Long) {
+        lastNs = nowNs
+    }
+
     /** Advance by the time since the previous call. Returns the number of ticks executed. */
     fun onFrame(nowNs: Long): Int {
         if (lastNs < 0L) {

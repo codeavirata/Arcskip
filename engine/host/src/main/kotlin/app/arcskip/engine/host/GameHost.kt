@@ -108,6 +108,12 @@ class GameHost(
     @Volatile var reviveHeld = false
         private set
 
+    /**
+     * The guided walkthrough only: while true the run stays on screen but no tick runs (the orb waits for the player's tap). Set by the
+     * surface from the tutorial coach; a normal run never sets it, and nothing about it reaches the sim, a replay or a score.
+     */
+    @Volatile var simHold = false
+
     /** The rewarded ad was watched: bring the orb back at its last planet with a shield. */
     fun revive() {
         queue.offer(Command.REVIVE)
@@ -176,7 +182,7 @@ class GameHost(
         gate.onFrame(frameTimeNs)
         if (gate.consumeResumed()) runner.restart() // the pause must not show up as one huge catch-up step
         if (!menu && gate.simMayRun && !p.tooSmall) {
-            runner.onFrame(frameTimeNs)
+            if (simHold) runner.hold(frameTimeNs) else runner.onFrame(frameTimeNs)
             session.clearEvents() // no audio or event consumers yet
             if (!session.inProgress && !recorded && !reviveHeld) {
                 if (session === solo && reviveOffer?.invoke(solo) == true) {
