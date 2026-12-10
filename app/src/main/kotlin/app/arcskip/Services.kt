@@ -549,7 +549,7 @@ class Services(private val app: Application) {
     private val scoreOutbox: ScoreOutbox by lazy {
         ScoreOutbox(
             ScoreDb(app),
-            { s, late -> PublicBoardClient.scoreBody(store.playerId, store.playerName, s.score, s.streak, s.ticks, s.sim.ifEmpty { "s11" }, s.seed, BuildConfig.VERSION_CODE, s.replay, s.revives, late) },
+            { s, late -> PublicBoardClient.scoreBody(store.playerId, store.playerName, s.score, s.streak, s.ticks, s.sim.ifEmpty { "s12" }, s.seed, BuildConfig.VERSION_CODE, s.replay, s.revives, late) },
             { body -> boardClient?.submit(body) ?: SubmitResult.RETRY },
             { System.currentTimeMillis() },
             { prefs.getInt("board_sent_best", 0) },
@@ -560,7 +560,7 @@ class Services(private val app: Application) {
     private fun queueBoardScore(run: FinishedRun) {
         if (run.score <= 0) return
         val replay = if (run.replayJson.length <= 40_000) run.replayJson else ""
-        val saved = SavedScore("r" + java.util.UUID.randomUUID().toString().replace("-", ""), run.mode, run.score, run.streak, run.ticks, run.sim.ifEmpty { "s11" }, run.seedId, run.revives, System.currentTimeMillis(), replay)
+        val saved = SavedScore("r" + java.util.UUID.randomUUID().toString().replace("-", ""), run.mode, run.score, run.streak, run.ticks, run.sim.ifEmpty { "s12" }, run.seedId, run.revives, System.currentTimeMillis(), replay)
         io.execute {
             try {
                 if (scoreOutbox.record(saved)) flushBoard()

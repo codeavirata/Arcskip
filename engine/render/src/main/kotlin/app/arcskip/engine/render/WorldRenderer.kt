@@ -49,7 +49,6 @@ class WorldRenderer(private val sprites: Sprites) {
     private val rim = RimPlanet()
     private val labelText = Theme.tabular(Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; style = Paint.Style.FILL; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); letterSpacing = 0.16f })
     private val pill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val ghostDash = android.graphics.DashPathEffect(floatArrayOf(18f, 14f), 0f)
     private var bestDash = android.graphics.DashPathEffect(floatArrayOf(10f, 8f), 0f)
     private var hiddenDash = android.graphics.DashPathEffect(floatArrayOf(3f, 5f), 0f)
     private var dashFor = 1f
@@ -64,26 +63,9 @@ class WorldRenderer(private val sprites: Sprites) {
     private val arc = RectF()
     private var t: ViewTransform = ViewTransform(1f, 0, 0f, 0f)
 
-    private val rock = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        shader = RadialGradient(-0.4f, -0.45f, 1.5f, intArrayOf(Color.rgb(196, 190, 200), Color.rgb(110, 104, 122), Color.rgb(40, 36, 52)), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
-    }
-    private val rockEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Color.argb(230, 255, 96, 96); strokeJoin = Paint.Join.ROUND }
-    private val rockPaths = Array(ROCKS) { lumpy(it) }
-    private val wellCore = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        shader = RadialGradient(0f, 0f, 1f, intArrayOf(Color.argb(235, 4, 2, 20), Color.argb(150, 40, 20, 110), Color.argb(0, 80, 50, 200)), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
-    }
-
-    private val shipPath = Path().apply {
-        moveTo(0f, -1f); lineTo(0.5f, -0.2f); lineTo(1.1f, 0.5f); lineTo(0.5f, 0.3f); lineTo(0.22f, 0.85f)
-        lineTo(-0.22f, 0.85f); lineTo(-0.5f, 0.3f); lineTo(-1.1f, 0.5f); lineTo(-0.5f, -0.2f); close()
-    }
-    private val hull = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        shader = RadialGradient(-0.3f, -0.4f, 1.6f, intArrayOf(Color.rgb(120, 110, 140), Color.rgb(52, 46, 68), Color.rgb(18, 14, 28)), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
-    }
-    private val hullEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Color.argb(240, 255, 70, 110); strokeJoin = Paint.Join.ROUND }
+    /** The 18 hazards (HazardArt.kt): fields under the planets, solids over them. */
+    private val art = HazardArt(sprites)
+    private val artHost = object : HazardArt.Host { override fun fade(x: Float, y: Float): Float = fd(x, y) }
 
     // trail of the orb, per corridor (at most two), sampled by wall clock so it looks the same at 60 and 120 Hz
     private val ribX = Array(2) { FloatArray(TRAIL) }   // ring buffers: the newest sample is at ribHead
@@ -204,11 +186,11 @@ class WorldRenderer(private val sprites: Sprites) {
         watch(ci, s, a, nowNs)
         stepCamera(ci)
         c.translate(camX[ci], camY[ci])
-        drawWells(c, s, a)
-        drawHoles(c, s, a)
+        art.begin(artHost, nowS, dpL, lx(lerp(s.prevOrbX, s.orbX, a)), ly(lerp(s.prevOrbY, s.orbY, a)))
+        art.drawFields(c, s, a)
         drawGhosts(c, ci, nowNs)
         drawPlanets(c, s, a)
-        drawHazards(c, s, a)
+        art.drawSolids(c, s, a)
         drawOrb(c, ci, s, a, nowNs)
         drawEffects(c, ci, nowNs)
         drawLevelBanner(c, ci, nowNs)
@@ -257,69 +239,6 @@ class WorldRenderer(private val sprites: Sprites) {
     private fun rnd(): Float {
         seed = seed * 1664525 + 1013904223
         return ((seed ushr 8) and 0xFFFF) / 65536f
-    }
-
-    // ---- wells ---------------------------------------------------------------------------------------------------------------
-
-    private fun drawWells(c: Canvas, s: SimSnapshot, a: Float) {
-        for (i in 0 until s.hazardCount) {
-            if (s.hKind[i] != Sim.H_WELL) continue
-            val x = lx(lerp(s.hPrevX[i], s.hX[i], a))
-            val y = ly(lerp(s.hPrevY[i], s.hY[i], a))
-            val f = fd(x, y)
-            if (f <= 0f) continue
-            val rad = r(s.hR[i])
-            c.save()
-            c.translate(x, y)
-            c.scale(rad * 0.5f, rad * 0.5f)
-            wellCore.alpha = (255 * f).toInt()
-            c.drawCircle(0f, 0f, 1f, wellCore)
-            c.restore()
-            sprites.glow(c, Sprites.VIOLET, x, y, rad * 0.9f, 0.22f * f)
-            // three arms swirling inwards
-            stroke.strokeWidth = 3f
-            for (k in 0 until 3) {
-                val rr = rad * (0.34f + 0.26f * k)
-                arc.set(x - rr, y - rr, x + rr, y + rr)
-                stroke.color = faded(Color.argb(150 - k * 30, 150, 120, 255), f)
-                c.drawArc(arc, nowS * (70f - k * 18f) + k * 120f, 80f, false, stroke)
-                c.drawArc(arc, nowS * (70f - k * 18f) + k * 120f + 180f, 50f, false, stroke)
-            }
-        }
-    }
-
-    /** Black holes: a lensing glow, accretion arcs in orange and white spiralling in, a black disc with a bright rim. The faint circle is where the pull starts. */
-    private fun drawHoles(c: Canvas, s: SimSnapshot, a: Float) {
-        for (i in 0 until s.hazardCount) {
-            if (s.hKind[i] != Sim.H_HOLE) continue
-            val x = lx(lerp(s.hPrevX[i], s.hX[i], a))
-            val y = ly(lerp(s.hPrevY[i], s.hY[i], a))
-            val f = fd(x, y)
-            if (f <= 0f) continue
-            val rad = r(s.hR[i])
-            val core = r(s.hAux[i])
-            sprites.glow(c, Sprites.VIOLET, x, y, rad * 0.8f, 0.2f * f)
-            stroke.strokeWidth = 2f
-            stroke.color = faded(Color.argb(60, 190, 160, 255), f)
-            stroke.pathEffect = ghostDash
-            c.drawCircle(x, y, rad, stroke)
-            stroke.pathEffect = null
-            for (k in 0 until 4) {
-                val rr = core * (1.5f + 0.75f * k)
-                arc.set(x - rr, y - rr, x + rr, y + rr)
-                stroke.strokeWidth = 5f - k
-                stroke.color = faded(if (k % 2 == 0) Color.argb(200 - k * 30, 255, 170, 70) else Color.argb(170 - k * 30, 255, 245, 230), f)
-                val sp = nowS * (140f - k * 22f) + k * 90f
-                c.drawArc(arc, sp, 110f, false, stroke)
-                c.drawArc(arc, sp + 180f, 70f, false, stroke)
-            }
-            sprites.glow(c, Sprites.ORANGE, x, y, core * 2.6f, 0.45f * f)
-            fill.color = faded(Color.argb(255, 0, 0, 4), f)
-            c.drawCircle(x, y, core * 1.1f, fill)
-            stroke.strokeWidth = 3f
-            stroke.color = faded(Color.argb(255, 255, 220, 160), f)
-            c.drawCircle(x, y, core * 1.12f, stroke)
-        }
     }
 
     // ---- planets ------------------------------------------------------------------------------------------------------------
@@ -436,97 +355,6 @@ class WorldRenderer(private val sprites: Sprites) {
         stroke.strokeWidth = 3f * dpL
         stroke.color = Theme.withAlpha(Theme.GOLD, f)
         c.drawArc(arc, -centreDeg - 10f, 20f, false, stroke)
-    }
-
-    // ---- hazards ---------------------------------------------------------------------------------------------------------------
-
-    private fun drawHazards(c: Canvas, s: SimSnapshot, a: Float) {
-        for (i in 0 until s.hazardCount) {
-            val k = s.hKind[i]
-            if (k == Sim.H_WELL || k == Sim.H_HOLE) continue
-            val px0 = lerp(s.hPrevX[i], s.hX[i], a)
-            val py0 = lerp(s.hPrevY[i], s.hY[i], a)
-            val x = lx(px0)
-            val y = ly(py0)
-            val f = fd(x, y)
-            if (f <= 0f) continue
-            val rad = r(s.hR[i])
-            if (k == Sim.H_COMET) {
-                drawComet(c, s, i, x, y, rad, f)
-            } else if (k == Sim.H_PIRATE) {
-                drawPirate(c, s, i, x, y, rad, f)
-            } else if (k == Sim.H_SHOT) {
-                drawShot(c, s, i, x, y, rad, f)
-            } else {
-                // an asteroid: red halo, lumpy rock turning slowly, red rim
-                sprites.glow(c, Sprites.RED, x, y, rad * 2.4f, 0.30f * f)
-                c.save()
-                c.translate(x, y)
-                c.rotate(nowS * (16f + (i % 5) * 7f) * (if (i % 2 == 0) 1f else -1f) + i * 37f)
-                c.scale(rad, rad)
-                rock.alpha = (255 * f).toInt()
-                c.drawPath(rockPaths[i % ROCKS], rock)
-                rockEdge.strokeWidth = 2.6f / rad
-                rockEdge.alpha = (230 * f).toInt()
-                c.drawPath(rockPaths[i % ROCKS], rockEdge)
-                c.restore()
-            }
-        }
-    }
-
-    /** A pirate ship: a dark winged hull with a red rim; a ring closes round it as the cannon charges, and the eye glows when it is about to fire. */
-    private fun drawPirate(c: Canvas, s: SimSnapshot, i: Int, x: Float, y: Float, rad: Float, f: Float) {
-        val charge = s.hAux[i] / 100f
-        val hot = if (charge > 0.8f) 0.55f + 0.45f * Math.sin((nowS * 26f).toDouble()).toFloat() else 0f
-        sprites.glow(c, Sprites.RED, x, y, rad * (2.4f + charge), (0.22f + 0.3f * charge) * f)
-        c.save()
-        c.translate(x, y)
-        c.scale(rad, rad)
-        hull.alpha = (255 * f).toInt()
-        c.drawPath(shipPath, hull)
-        hullEdge.strokeWidth = 2.6f / rad
-        hullEdge.alpha = (240 * f).toInt()
-        c.drawPath(shipPath, hullEdge)
-        c.restore()
-        // the eye
-        fill.color = faded(Color.argb(255, 255, (80 + 120 * hot).toInt().coerceIn(0, 255), (60 + 60 * hot).toInt().coerceIn(0, 255)), f)
-        c.drawCircle(x, y - rad * 0.12f, rad * (0.16f + 0.08f * hot), fill)
-        // charge ring
-        if (charge > 0.05f) {
-            arc.set(x - rad * 1.45f, y - rad * 1.45f, x + rad * 1.45f, y + rad * 1.45f)
-            stroke.strokeWidth = 4f
-            stroke.color = faded(Color.argb(210, 255, (200 - 150 * charge).toInt(), 70), f)
-            c.drawArc(arc, -90f, 360f * charge, false, stroke)
-        }
-    }
-
-    /** A cannonball: a hot core with a short tail opposite to its heading. */
-    private fun drawShot(c: Canvas, s: SimSnapshot, i: Int, x: Float, y: Float, rad: Float, f: Float) {
-        var dx = lx(s.hPrevX[i]) - lx(s.hX[i])
-        var dy = ly(s.hPrevY[i]) - ly(s.hY[i])
-        val len = Math.sqrt((dx * dx + dy * dy).toDouble()).toFloat()
-        if (len < 0.01f) { dx = 0f; dy = -1f } else { dx /= len; dy /= len }
-        for (k in 1..4) sprites.glow(c, Sprites.ORANGE, x + dx * k * rad * 1.3f, y + dy * k * rad * 1.3f, rad * (2.2f - 0.4f * k), 0.5f * (1f - k / 5f) * f)
-        sprites.glow(c, Sprites.RED, x, y, rad * 3.2f, 0.7f * f)
-        fill.color = faded(Color.argb(255, 255, 240, 200), f)
-        c.drawCircle(x, y, rad * 0.9f, fill)
-    }
-
-    private fun drawComet(c: Canvas, s: SimSnapshot, i: Int, x: Float, y: Float, rad: Float, f: Float) {
-        val used = s.hUsed[i] != 0
-        val dim = if (used) 0.3f else 1f
-        var dx = lx(s.hPrevX[i]) - lx(s.hX[i])
-        var dy = ly(s.hPrevY[i]) - ly(s.hY[i])
-        val len = Math.sqrt((dx * dx + dy * dy).toDouble()).toFloat()
-        if (len < 0.01f) { dx = 0f; dy = 1f } else { dx /= len; dy /= len }
-        for (k in 1..TAIL) {
-            val q = k.toFloat() / TAIL
-            val rr = rad * (1f - 0.75f * q)
-            sprites.glow(c, Sprites.GOLD, x + dx * k * rad * 1.1f, y + dy * k * rad * 1.1f, rr * 1.8f, 0.5f * (1f - q) * f * dim)
-        }
-        sprites.glow(c, Sprites.GOLD, x, y, rad * 3.2f, 0.55f * f * dim)
-        fill.color = faded(Color.argb((255 * dim).toInt(), 255, 248, 220), f)
-        c.drawCircle(x, y, rad * 0.62f, fill)
     }
 
     // ---- the orb ------------------------------------------------------------------------------------------------------------------
@@ -836,6 +664,14 @@ class WorldRenderer(private val sprites: Sprites) {
         m.hn = h
     }
 
+    /** The colour a retired hazard fades out in: its family's colour (red solid, amber timed or swept, indigo fields and forces, ice-blue comets). */
+    private fun ghostTint(kind: Int): Int = when (kind) {
+        Sim.H_COMET -> 0xFFBAE6FD.toInt()
+        Sim.H_WELL, Sim.H_HOLE, Sim.H_CASC, Sim.H_ION, Sim.H_RICO, Sim.H_PHASE -> Theme.HAZARD_INDIGO
+        Sim.H_FLARE, Sim.H_BEACON, Sim.H_EMP, Sim.H_REPEL -> Theme.HAZARD_AMBER
+        else -> Theme.HAZARD_RED
+    }
+
     private fun drawGhosts(c: Canvas, ci: Int, nowNs: Long) {
         var k = 0
         while (k < gN[ci]) {
@@ -855,7 +691,7 @@ class WorldRenderer(private val sprites: Sprites) {
                 val rad = gR[ci][k]
                 if (gKind[ci][k] == 2) {
                     val hk = gPal[ci][k]
-                    val tint = if (hk == Sim.H_COMET) Theme.HAZARD_AMBER else if (hk == Sim.H_WELL) Theme.HAZARD_INDIGO else Theme.HAZARD_RED
+                    val tint = ghostTint(hk)
                     stroke.pathEffect = null
                     stroke.strokeWidth = Theme.HAIR_DP * dpL
                     stroke.color = Theme.withAlpha(tint, f)
@@ -916,22 +752,6 @@ class WorldRenderer(private val sprites: Sprites) {
         }
     }
 
-    private fun lumpy(seedIdx: Int): Path {
-        val p = Path()
-        var s = 0x9E3779B1.toInt() xor (seedIdx * 7919)
-        val n = 9
-        for (k in 0 until n) {
-            s = s * 1664525 + 1013904223
-            val rr = 0.78f + 0.22f * (((s ushr 8) and 0xFFFF) / 65536f)
-            val ang = k.toFloat() / n * TWO_PI
-            val x = Math.cos(ang.toDouble()).toFloat() * rr
-            val y = Math.sin(ang.toDouble()).toFloat() * rr
-            if (k == 0) p.moveTo(x, y) else p.lineTo(x, y)
-        }
-        p.close()
-        return p
-    }
-
     private companion object {
         const val INV = 1f / 65536f
         const val HOST_Y = Logical.HOST_Y.toFloat()
@@ -939,9 +759,7 @@ class WorldRenderer(private val sprites: Sprites) {
         const val HZ_F = 120f
         const val ORB_DRAW_R = 19f // a little larger than the sim's 14, so the orb reads at a glance; the hit test uses the sim's size
         const val TWO_PI = 6.2831855f
-        const val ROCKS = 6
         const val PIPS = 8
-        const val TAIL = 7
         const val TRAIL = Theme.RIBBON_SAMPLES // samples kept in the ring buffer
         const val TRAIL_EVERY_NS = 16_000_000L
         const val PARTS = 120

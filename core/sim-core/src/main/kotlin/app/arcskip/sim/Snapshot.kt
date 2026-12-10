@@ -58,6 +58,19 @@ class SimSnapshot {
     @JvmField val hUsed = IntArray(Sim.HCAP)
     /** s11: a black hole's core radius, a pirate's charge (0 to 100), a cannonball's heading is its hX/hY change. */
     @JvmField val hAux = IntArray(Sim.HCAP)
+    /** s12: the hub a rotor or a gate turns about / slides from (everything else: its own position). */
+    @JvmField val hCx = IntArray(Sim.HCAP)
+    @JvmField val hCy = IntArray(Sim.HCAP)
+    /** s12: heading in Brad (a rotor's first arm, a tether's axis, a beacon's cone axis, a plate's tilt, a ring's gap centre). */
+    @JvmField val hAng = IntArray(Sim.HCAP)
+    /** s12: the main size of the hazard besides its hit radius: a rotor's arm, a tether's half length, a ring's radius, a flare's reach, a beacon's cone length, an ion band's half width. */
+    @JvmField val hExt = IntArray(Sim.HCAP)
+    /** s12: where the hazard is in its cycle, 0 to 4095 (flares, EMP fields, ion storms, phase barriers, cascades). */
+    @JvmField val hCycle = IntArray(Sim.HCAP)
+    /** s12: a rotor's arms and arm number (arms + 16 * number), a gate pylon's side (-1 or 1). */
+    @JvmField val hVar = IntArray(Sim.HCAP)
+    /** The world clock in whole sim ticks (slow motion slows it), for animations that follow the world. */
+    @JvmField var worldTicks = 0
 }
 
 /** Copy the visible state into [out]. Allocation-free. */
@@ -88,6 +101,7 @@ fun Sim.fill(out: SimSnapshot) {
     out.orbY = orbY
     out.prevOrbX = prevOrbX
     out.prevOrbY = prevOrbY
+    out.worldTicks = (worldClock shr 16).toInt()
 
     var n = 0
     for (i in 0 until Sim.PCAP) {
@@ -119,8 +133,22 @@ fun Sim.fill(out: SimSnapshot) {
         out.hAux[m] = when (hKind[i]) {
             Sim.H_HOLE -> hAmp[i]
             Sim.H_PIRATE -> if (hSpeed[i] > 0) (hState[i] * 100 / hSpeed[i]).coerceIn(0, 100) else 0
+            Sim.H_CASC -> hAmp[i]
             else -> 0
         }
+        out.hCx[m] = hCx[i]
+        out.hCy[m] = hCy[i]
+        out.hAng[m] = hAng[i]
+        out.hExt[m] = when (hKind[i]) {
+            Sim.H_BEACON -> hSpeed[i]
+            Sim.H_GATE -> hSpeed[i]
+            else -> hAmp[i]
+        }
+        out.hCycle[m] = when (hKind[i]) {
+            Sim.H_FLARE, Sim.H_EMP, Sim.H_PHASE, Sim.H_ION, Sim.H_CASC -> cycleOf(i)
+            else -> 0
+        }
+        out.hVar[m] = hDir[i]
         m++
     }
     out.hazardCount = m

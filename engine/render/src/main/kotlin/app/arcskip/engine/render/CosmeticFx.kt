@@ -168,6 +168,15 @@ object CosmeticFx {
         line.strokeWidth = r * 0.1f
         line.color = col(mixRgb(BONE, GOLD, 0.5f + 0.5f * sin(t * 2f)), a)
         c.drawCircle(x, y, r * 1.0f, line)
+        // the near half of the accretion ring passes in front of the disc
+        c.save()
+        c.translate(x, y)
+        c.rotate(-18f + 6f * sin(t * 0.8f))
+        line.strokeWidth = r * 0.12f
+        line.color = col(GOLD, 0.95f * a)
+        oval.set(-r * 1.75f, -r * 0.5f, r * 1.75f, r * 0.5f)
+        c.drawArc(oval, 10f, 160f, false, line)
+        c.restore()
     }
 
     private fun prism(c: Canvas, x: Float, y: Float, r: Float, t: Float, a: Float) {

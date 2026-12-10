@@ -45,6 +45,30 @@ class Sim {
         const val H_PIRATE = 7
         /** s11: the cannonball of a pirate (its slot is reserved with the ship). Idle (hState 0) until fired; solid while in flight (hState 1). */
         const val H_SHOT = 8
+        /** s12, world 1: a debris ring around the planet ahead, with a 70 degree gap that turns. Lethal everywhere on the band except the gap. */
+        const val H_RING = 9
+        /** s12, world 1: a solar flare. A ring closes on the planet ahead (telegraph), then a lethal ring bursts outward from it. */
+        const val H_FLARE = 10
+        /** s12, world 1: a drift mine, a solid ball on a slow ellipse. */
+        const val H_MINE = 11
+        /** s12, world 2: two nodes joined by a laser beam, turning about their middle. Beam and nodes are solid. */
+        const val H_TETHER = 12
+        /** s12, world 2: a lighthouse whose 18 degree cone sweeps across the flight line. The cone is solid. */
+        const val H_BEACON = 13
+        /** s12, world 2: two pylons that slide apart and together (one slot each, hDir = -1 or 1). Solid. */
+        const val H_GATE = 14
+        /** s12, world 3: an EMP field that comes and goes. Inside it the planets stop pulling, the spin stops bending the throw and a shield is stripped. Not lethal. */
+        const val H_EMP = 15
+        /** s12, world 3: a tilted plate that slides side to side and bounces the orb off. Not lethal. */
+        const val H_RICO = 16
+        /** s12, world 4: an ion storm: a wide, short band in which a gust pushes the orb sideways, left then right. Not lethal. */
+        const val H_ION = 17
+        /** s12, world 4: a bar that is solid for just over half of its cycle and a ghost for the rest. */
+        const val H_PHASE = 18
+        /** s12, world 4: a magnet that pushes the orb away (a well with the opposite sign). */
+        const val H_REPEL = 19
+        /** s12, world 5: one of three small black holes, each pulling in a wave and each with a lethal core. */
+        const val H_CASC = 20
 
         const val M_NONE = 0
         const val M_DRIFT = 1
@@ -65,6 +89,7 @@ class Sim {
         const val EV_SCORE = 11 // a = points, b = total
         const val EV_PIRATE_FIRE = 12 // a = hazard slot of the ship
         const val EV_HOLE_DEATH = 13 // the orb fell into a black hole
+        const val EV_RICOCHET = 14 // a = hazard slot of the plate
 
         fun whyName(w: Int): String = when (w) {
             WHY_AST -> "AST"
@@ -169,6 +194,10 @@ class Sim {
     @JvmField val hY = IntArray(HCAP)
     @JvmField val hPrevX = IntArray(HCAP)
     @JvmField val hPrevY = IntArray(HCAP)
+    /** s12: derived each tick from the world clock (not hashed): the heading of a turning hazard in Brad, and its hub (the centre it turns about). */
+    @JvmField val hAng = IntArray(HCAP)
+    @JvmField val hCx = IntArray(HCAP)
+    @JvmField val hCy = IntArray(HCAP)
 
     // ---- generation cursor ------------------------------------------------------------------------------------------------
     @JvmField var spawned = -1
@@ -358,6 +387,7 @@ class Sim {
         }
         val span = fx(Tuning.COMET_SPAN_U).toLong()
         for (i in 0 until HCAP) {
+            hAng[i] = 0
             when (hKind[i]) {
                 H_SINGLE -> {
                     hX[i] = hX0[i] + mulQ30(hAmp[i], Trig.sinQ30(phase(hPh0[i], hOmega[i])))
@@ -367,10 +397,59 @@ class Sim {
                     val ph = phase(hPh0[i], hOmega[i])
                     hX[i] = hX0[i] + mulQ30(hAmp[i], Trig.cosQ30(ph))
                     hY[i] = hY0[i] + mulQ30(hAmp[i], Trig.sinQ30(ph))
+                    hAng[i] = ph
+                    hCx[i] = hX0[i]
+                    hCy[i] = hY0[i]
                 }
-                H_WELL -> {
+                H_WELL, H_EMP, H_ION, H_REPEL, H_CASC -> {
                     hX[i] = hX0[i]
                     hY[i] = hY0[i]
+                }
+                H_RING, H_FLARE -> {
+                    // planet-centred: follows the planet the hazard guards, which may drift
+                    val g = hGap[i] + 1
+                    val s = g and (PCAP - 1)
+                    if (pIdx[s] == g) {
+                        hX[i] = pX[s]
+                        hY[i] = pY[s]
+                    } else {
+                        hX[i] = hX0[i]
+                        hY[i] = hY0[i]
+                    }
+                    hAng[i] = phase(hPh0[i], hOmega[i])
+                }
+                H_MINE -> {
+                    val ph = phase(hPh0[i], hOmega[i])
+                    hX[i] = hX0[i] + mulQ30(hAmp[i], Trig.cosQ30(ph))
+                    hY[i] = hY0[i] + mulQ30(hSpeed[i], Trig.sinQ30(ph))
+                }
+                H_TETHER -> {
+                    hX[i] = hX0[i]
+                    hY[i] = hY0[i]
+                    hAng[i] = phase(hPh0[i], hOmega[i])
+                }
+                H_BEACON -> {
+                    hX[i] = hX0[i]
+                    hY[i] = hY0[i]
+                    hAng[i] = hDir[i] + mulQ30(hAmp[i], Trig.sinQ30(phase(hPh0[i], hOmega[i])))
+                }
+                H_GATE -> {
+                    val ph = phase(hPh0[i], hOmega[i])
+                    val off = hSpeed[i] + (hAmp[i] + mulQ30(hAmp[i], Trig.sinQ30(ph))) / 2
+                    hX[i] = hX0[i] + hDir[i] * off
+                    hY[i] = hY0[i]
+                    hCx[i] = hX0[i]
+                    hCy[i] = hY0[i]
+                }
+                H_RICO -> {
+                    hX[i] = hX0[i] + mulQ30(hAmp[i], Trig.sinQ30(phase(hPh0[i], hOmega[i])))
+                    hY[i] = hY0[i]
+                    hAng[i] = hSpeed[i]
+                }
+                H_PHASE -> {
+                    hX[i] = hX0[i]
+                    hY[i] = hY0[i]
+                    hAng[i] = hSpeed[i]
                 }
                 H_COMET, H_BELT -> {
                     val off = ((((hSpeed[i].toLong() * worldClock) shr 16) + hPh0[i]) % span).toInt()
@@ -386,9 +465,15 @@ class Sim {
                     hY[i] = hY0[i]
                 }
             }
+            if (hKind[i] != H_PAIR && hKind[i] != H_GATE) {
+                hCx[i] = hX[i]
+                hCy[i] = hY[i]
+            }
         }
     }
 
+    /** s12: where hazard [i] is in its cycle, 0 to 4095 (the top 12 bits of its phase). Used by flares, EMP fields, ion storms, phase barriers and cascades. */
+    fun cycleOf(i: Int): Int = phase(hPh0[i], hOmega[i]) ushr 20
     /** s11: 0 = the planet in [slot] is solid, 1 = it is about to vanish (flickers), 2 = it is hidden (cannot be captured and has no pull). */
     fun hideState(slot: Int): Int {
         if (pKind[slot] != M_HIDE) return 0
@@ -518,15 +603,23 @@ class Sim {
     @JvmField var magnus = true
 
     private fun flightTick() {
-        for (i in 0 until HCAP) if (hKind[i] == H_WELL || hKind[i] == H_HOLE) applyWell(i)
-        if (planetGravity) pull(hostX, 0)
+        var jam = false
+        for (i in 0 until HCAP) {
+            when (hKind[i]) {
+                H_WELL, H_HOLE, H_REPEL, H_CASC -> applyWell(i)
+                H_ION -> applyIon(i)
+                H_EMP -> if (empJams(i)) jam = true
+            }
+        }
+        // s12: inside an EMP field the planets stop pulling and the spin stops bending the throw
+        if (planetGravity && !jam) pull(hostX, 0)
         var g = hostIdx + 1
-        while (planetGravity && g <= hostIdx + 4) {
+        while (planetGravity && !jam && g <= hostIdx + 4) {
             val slot = g and (PCAP - 1)
             if (pIdx[slot] == g && hideState(slot) != 2) pull(pX[slot], pY[slot])
             g++
         }
-        if (spin != 0 && magnus) {
+        if (spin != 0 && magnus && !jam) {
             // s5: spin turns the heading (a Magnus-style force perpendicular to the velocity), then bleeds off
             val ax = -fxMul(spin, velY)
             val ay = fxMul(spin, velX)
@@ -553,6 +646,10 @@ class Sim {
         velY += fxMul((a.toLong() * dy / d).toInt(), timeScale)
     }
 
+    /**
+     * A well, a black hole, a repulsor (negative strength) or one of a cascade's three holes (strength pulses between nothing and full, each hole a third of a
+     * turn behind the last, so the pull runs along them like a wave).
+     */
     private fun applyWell(i: Int) {
         val dx = hX[i] - orbX
         val dy = hY[i] - orbY
@@ -563,9 +660,32 @@ class Sim {
         val d = distFromSq(d2)
         if (d == 0) return
         val u = fxDiv(rw - d, rw)
-        val a = fxMul(fxMul(u, u), hSpeed[i])
+        var a = fxMul(fxMul(u, u), hSpeed[i])
+        if (hKind[i] == H_CASC) a = fxMul(a, cascGain(i))
         velX += fxMul((a.toLong() * dx / d).toInt(), timeScale)
         velY += fxMul((a.toLong() * dy / d).toInt(), timeScale)
+    }
+
+    /** s12: a cascade hole's pull as a share of full strength, Q16: half plus half a sine, so it swells and fades. */
+    fun cascGain(i: Int): Int = ONE / 2 + mulQ30(ONE / 2, Trig.sinQ30(phase(hPh0[i], hOmega[i])))
+
+    /** s12: the gust of an ion storm: sideways acceleration while the orb is inside the band, changing direction as the gust phase turns. */
+    private fun applyIon(i: Int) {
+        if (iabs(orbX - hX[i]) > hAmp[i] || iabs(orbY - hY[i]) > hR[i]) return
+        val g = mulQ30(hSpeed[i], Trig.sinQ30(phase(hPh0[i], hOmega[i])))
+        velX += fxMul(g, timeScale)
+    }
+
+    /** s12: true while the orb is inside an EMP field that is up; the first time it also strips a shield. */
+    private fun empJams(i: Int): Boolean {
+        if (cycleOf(i) >= Tuning.EMP_ACTIVE) return false
+        val r = hR[i]
+        if (lenSq(hX[i] - orbX, hY[i] - orbY) > r.toLong() * r) return false
+        if (shield > 0) {
+            shield = 0
+            emit(EV_SHIELD_BREAK, i, 1)
+        }
+        return true
     }
 
     private fun clampSpeed() {
@@ -609,20 +729,33 @@ class Sim {
     private fun testAsteroids() {
         for (i in 0 until HCAP) {
             val k = hKind[i]
-            if (k == H_HOLE) {
-                // s11: nothing leaves a black hole, shield or not
+            if (k == H_NONE) continue
+            if (k == H_HOLE || k == H_CASC) {
+                // s11: nothing leaves a black hole, shield or not (s12: nor one of a cascade's three)
                 val rc = ORB_R_FX + hAmp[i]
                 if (lenSq(hX[i] - orbX, hY[i] - orbY) <= rc.toLong() * rc) {
-                    killKind = H_HOLE
+                    killKind = k
                     emit(EV_HOLE_DEATH, i, 0)
                     die(WHY_AST)
                     return
                 }
                 continue
             }
-            if (k != H_SINGLE && k != H_PAIR && k != H_BELT && k != H_PIRATE && !(k == H_SHOT && hState[i] == 1)) continue
-            val rr = ORB_R_FX + hR[i]
-            if (lenSq(hX[i] - orbX, hY[i] - orbY) <= rr.toLong() * rr) {
+            val hit = when (k) {
+                H_SINGLE, H_PAIR, H_BELT, H_PIRATE, H_MINE, H_GATE -> circleHit(i)
+                H_SHOT -> hState[i] == 1 && circleHit(i)
+                H_RING -> ringHit(i)
+                H_FLARE -> flareHit(i)
+                H_TETHER -> tetherHit(i)
+                H_BEACON -> beaconHit(i)
+                H_PHASE -> phaseHit(i)
+                H_RICO -> {
+                    if (state == FLYING) ricochet(i)
+                    false
+                }
+                else -> false
+            }
+            if (hit) {
                 if (shield > 0) {
                     shield = 0
                     if (k == H_SHOT) hState[i] = 0 else hKind[i] = H_NONE
@@ -633,6 +766,107 @@ class Sim {
                     return
                 }
             }
+        }
+    }
+
+    private fun circleHit(i: Int): Boolean {
+        val rr = ORB_R_FX + hR[i]
+        return lenSq(hX[i] - orbX, hY[i] - orbY) <= rr.toLong() * rr
+    }
+
+    // s12: oriented-segment geometry. The segment runs through (cx, cy) at heading [ang], from -half to +half. After a call the orb's position in that frame is in
+    // segAlong (the overshoot past the nearer end, 0 along the segment) and segRaw (the position along the axis), segPerp, and the frame's axes in segC and segS (Q30).
+    private var segAlong = 0
+    private var segRaw = 0
+    private var segPerp = 0
+    private var segC = 0
+    private var segS = 0
+
+    /** Squared distance from the orb to the segment. */
+    private fun segDistSq(cx: Int, cy: Int, ang: Int, half: Int): Long {
+        val c = Trig.cosQ30(ang)
+        val s = Trig.sinQ30(ang)
+        val rx = orbX - cx
+        val ry = orbY - cy
+        val along = mulQ30(rx, c) + mulQ30(ry, s)
+        val perp = mulQ30(ry, c) - mulQ30(rx, s)
+        segAlong = along - iclamp(along, -half, half)
+        segRaw = along
+        segPerp = perp
+        segC = c
+        segS = s
+        return lenSq(segAlong, segPerp)
+    }
+
+    /** s12: the debris ring is lethal on its band except inside the gap. */
+    private fun ringHit(i: Int): Boolean {
+        val dx = orbX - hX[i]
+        val dy = orbY - hY[i]
+        val d = distFromSq(lenSq(dx, dy))
+        if (iabs(d - hAmp[i]) > hR[i] + ORB_R_FX) return false
+        return angleDiffAbs(Trig.atan2Brad(dy, dx), hAng[i]) > Tuning.RING_GAP_HALF
+    }
+
+    /** s12: the solar flare is lethal only while its burst ring passes over the orb. */
+    private fun flareHit(i: Int): Boolean {
+        val c = cycleOf(i)
+        if (c < Tuning.FLARE_TEL || c >= Tuning.FLARE_TEL + Tuning.FLARE_BURST) return false
+        val u = ((c - Tuning.FLARE_TEL) shl 16) / Tuning.FLARE_BURST
+        val rb = hR[i] + fxMul(hAmp[i], u)
+        val d = distFromSq(lenSq(orbX - hX[i], orbY - hY[i]))
+        return iabs(d - rb) <= fx(Tuning.FLARE_BAND_U) + ORB_R_FX
+    }
+
+    private fun tetherHit(i: Int): Boolean {
+        val half = hAmp[i]
+        val rb = ORB_R_FX + fx(Tuning.TETHER_W_U)
+        if (segDistSq(hX[i], hY[i], hAng[i], half) <= rb.toLong() * rb) return true
+        // the two nodes are wider than the beam
+        val rn = ORB_R_FX + hR[i]
+        val rn2 = rn.toLong() * rn
+        return lenSq(segRaw - half, segPerp) <= rn2 || lenSq(segRaw + half, segPerp) <= rn2
+    }
+
+    private fun beaconHit(i: Int): Boolean {
+        val rn = ORB_R_FX + hR[i]
+        val rx = orbX - hX[i]
+        val ry = orbY - hY[i]
+        if (lenSq(rx, ry) <= rn.toLong() * rn) return true
+        val ang = hAng[i]
+        val c = Trig.cosQ30(ang)
+        val s = Trig.sinQ30(ang)
+        val along = mulQ30(rx, c) + mulQ30(ry, s)
+        if (along < 0 || along > hSpeed[i]) return false
+        val perp = mulQ30(ry, c) - mulQ30(rx, s)
+        return iabs(perp) <= fxMul(along, Tuning.BEACON_TAN_Q16) + ORB_R_FX
+    }
+
+    private fun phaseHit(i: Int): Boolean {
+        if (cycleOf(i) >= Tuning.PHASE_SOLID) return false
+        val rb = ORB_R_FX + fx(Tuning.PHASE_W_U)
+        return segDistSq(hX[i], hY[i], hAng[i], hR[i]) <= rb.toLong() * rb
+    }
+
+    /** s12: the ricochet plate turns the orb round: it reflects the velocity about the plate's normal (when the orb is moving into it) and pushes the orb clear. */
+    private fun ricochet(i: Int) {
+        val rr = ORB_R_FX + fx(Tuning.RICO_T_U)
+        val d2 = segDistSq(hX[i], hY[i], hAng[i], hR[i])
+        if (d2 > rr.toLong() * rr) return
+        val d = distFromSq(d2)
+        val nlx = if (d <= 0) 0 else fxDiv(segAlong, d)
+        val nly = if (d <= 0) ONE else fxDiv(segPerp, d)
+        val nx = mulQ30(nlx, segC) - mulQ30(nly, segS)
+        val ny = mulQ30(nlx, segS) + mulQ30(nly, segC)
+        val vn = fxMul(velX, nx) + fxMul(velY, ny)
+        if (vn < 0) {
+            velX -= 2 * fxMul(vn, nx)
+            velY -= 2 * fxMul(vn, ny)
+            emit(EV_RICOCHET, i, 0)
+        }
+        val pen = rr - d
+        if (pen > 0) {
+            orbX += fxMul(pen, nx)
+            orbY += fxMul(pen, ny)
         }
     }
 
@@ -686,7 +920,7 @@ class Sim {
     private fun updateNearMiss() {
         for (i in 0 until HCAP) {
             val k = hKind[i]
-            if (k != H_SINGLE && k != H_PAIR && k != H_BELT) continue
+            if (!nearKind(k)) continue
             val band = ORB_R_FX + hR[i] + fx(Tuning.NEAR_BAND_AST)
             val inside = lenSq(hX[i] - orbX, hY[i] - orbY) <= band.toLong() * band
             val st = hState[i]
@@ -715,6 +949,9 @@ class Sim {
         }
     }
 
+    /** The solid, round hazards that score a near miss when the orb grazes them (s12: also the mine and the gate's pylons). */
+    private fun nearKind(k: Int) = k == H_SINGLE || k == H_PAIR || k == H_BELT || k == H_MINE || k == H_GATE
+
     private fun nearMiss() {
         award(Tuning.PTS_NEAR)
         if (slowmo == 0) slowmo = 1
@@ -722,7 +959,7 @@ class Sim {
     }
 
     private fun clearArmed() {
-        for (i in 0 until HCAP) if (hState[i] == 1 && (hKind[i] == H_SINGLE || hKind[i] == H_PAIR || hKind[i] == H_BELT)) hState[i] = 0
+        for (i in 0 until HCAP) if (hState[i] == 1 && nearKind(hKind[i])) hState[i] = 0
         for (i in 0 until PCAP) if (pNear[i] == 1) pNear[i] = 0
     }
 
@@ -1078,11 +1315,12 @@ class Sim {
         r.reseed(hashN(seed, n, Tuning.SALT_SPECIAL))
         if (!r.chance(pct)) return false
         val roll = r.below(100)
+        // s12: belts (the asteroid field in bulk) from world 2, pirates from sector 23 (world 3), black holes from sector 41 and cascades from sector 44 (world 5)
         val kind = when {
-            t < 20 -> H_BELT
-            t < 30 -> if (roll < 45) H_BELT else H_HOLE
-            t < 40 -> if (roll < 30) H_BELT else if (roll < 60) H_HOLE else H_PIRATE
-            else -> if (roll < 25) H_BELT else if (roll < 55) H_HOLE else H_PIRATE
+            t < 22 -> H_BELT
+            t < 40 -> if (roll < 50) H_BELT else H_PIRATE
+            t < 43 -> if (roll < 30) H_BELT else if (roll < 60) H_PIRATE else H_HOLE
+            else -> if (roll < 20) H_BELT else if (roll < 45) H_PIRATE else if (roll < 75) H_HOLE else H_CASC
         }
         val ramp = Tuning.ramp(t)
         val hy = ay + ((by - ay).toLong() * 50 / 100).toInt()
@@ -1122,6 +1360,24 @@ class Sim {
                 hAmp[i] = fx(Tuning.HOLE_CORE_U)
                 hSpeed[i] = (Tuning.WELL_G_TICK2.toLong() * ramp / 100 * 12 / 5).toInt()
             }
+            H_CASC -> {
+                // three small black holes across the flight line, staggered up and down; their pull swells and fades one after another
+                if (freeCount() < 3) return false
+                val spacing = r.range(140, 160)
+                val rad = fx(r.range(150, 170))
+                val omega = r.sign() * ((1L shl 32) * 1000 / (Tuning.HZ.toLong() * r.range(2200, 3000))).toInt()
+                val ph0 = (r.nextLong() ushr 32).toInt()
+                val centre = iclamp(midX + side * fx(r.range(0, 50)), fx(spacing + 120), fx(CORRIDOR_W_U - spacing - 120))
+                for (k in 0 until 3) {
+                    val i = freeHazard()
+                    fillHazard(i, H_CASC, n - 1, centre + (k - 1) * fx(spacing), hy + (if (k == 1) fx(-48) else fx(36)))
+                    hR[i] = rad
+                    hAmp[i] = fx(Tuning.CASC_CORE_U)
+                    hSpeed[i] = (Tuning.WELL_G_TICK2.toLong() * ramp / 100 * 2).toInt()
+                    hOmega[i] = omega
+                    hPh0[i] = ph0 + k * BRAD_THIRD
+                }
+            }
             else -> { // pirate
                 if (freeCount() < 2) return false
                 val i = freeHazard()
@@ -1148,8 +1404,11 @@ class Sim {
 
     private fun spawnHazard(n: Int, t: Int, ax: Int, ay: Int, bx: Int, by: Int) {
         if (t >= 10 && spawnSpecial(n, t, ax, ay, bx, by)) return
+        placedKind = H_NONE
         val side = spawnHazardOne(n, t, ax, ay, bx, by, Tuning.SALT_HAZARD, 0)
         if (side == 0) return
+        // s12: a large hazard (ring, flare, tether, beacon, gate, EMP field, plate, storm, barrier) has its gap to itself
+        if (!isSmall(placedKind)) return
         // s6: from level 6 a gap can hold a second hazard, on the other side of the corridor, from its own seeded draw
         val r = rng
         r.reseed(hashN(seed, n, Tuning.SALT_HAZARD2))
@@ -1161,22 +1420,46 @@ class Sim {
         }
     }
 
+    /** s12: the ordinary hazard for [roll] (0 to 99) at tier [t]: a weighted pick among the kinds introduced by then; a second or third hazard comes only from the small ones. */
+    /** The kind placed by the last [spawnHazardOne]; only read right after it. */
+    private var placedKind = H_NONE
+
+    private fun isSmall(kind: Int): Boolean {
+        for (k in Tuning.POOL_KIND.indices) if (Tuning.POOL_KIND[k] == kind) return Tuning.POOL_SMALL[k] == 1
+        return false
+    }
+
+    private fun pickKind(t: Int, roll: Int, smallOnly: Boolean): Int {
+        var total = 0
+        for (k in Tuning.POOL_KIND.indices) total += poolWeight(k, t, smallOnly)
+        if (total <= 0) return H_NONE
+        var at = roll * total / 100
+        for (k in Tuning.POOL_KIND.indices) {
+            val w = poolWeight(k, t, smallOnly)
+            if (at < w) return Tuning.POOL_KIND[k]
+            at -= w
+        }
+        return H_NONE
+    }
+
+    private fun poolWeight(k: Int, t: Int, smallOnly: Boolean): Int {
+        val from = Tuning.POOL_FROM[k]
+        if (t < from || (smallOnly && Tuning.POOL_SMALL[k] == 0)) return 0
+        return Tuning.POOL_WEIGHT[k] * (if (t - from < Tuning.POOL_NEW_TIERS) 2 else 1)
+    }
+
     /** Places one hazard in the gap before planet [n]. Returns the side of the corridor it was placed on (-1 or 1), or 0 when nothing was placed. */
     private fun spawnHazardOne(n: Int, t: Int, ax: Int, ay: Int, bx: Int, by: Int, salt: Int, forceSide: Int): Int {
         val r = rng
         r.reseed(hashN(seed, n, salt))
         if (forceSide == 0 && !r.chance(Tuning.HAZARD_PCT[t])) return 0
         val roll = r.below(100)
-        val kind = when (t) {
-            1 -> H_SINGLE
-            2 -> if (roll < 40) H_SINGLE else H_PAIR
-            3 -> if (roll < 25) H_SINGLE else if (roll < 55) H_PAIR else H_WELL
-            4, 5, 6 -> if (roll < 20) H_SINGLE else if (roll < 45) H_PAIR else if (roll < 70) H_WELL else H_COMET
-            else -> if (roll < 10) H_SINGLE else if (roll < 30) H_PAIR else if (roll < 65) H_WELL else H_COMET
-        }
+        val kind = pickKind(t, roll, forceSide != 0)
+        if (kind == H_NONE) return 0
+        placedKind = kind
         // s10: the hazard sits on the flight line between the two planets, not beside it. The first hazard of a gap is in the middle band; a
         // second or third one takes the band nearer the planet it flanks, and sits a little to the side, so two never overlap.
-        val frac = if (kind == H_WELL) 50 else if (forceSide == 0) 42 + r.below(17) else if (forceSide < 0) 33 + r.below(8) else 60 + r.below(8)
+        val frac = if (kind == H_WELL || kind == H_REPEL) 50 else if (forceSide == 0) 42 + r.below(17) else if (forceSide < 0) 33 + r.below(8) else 60 + r.below(8)
         val hy = ay + ((by - ay).toLong() * frac / 100).toInt()
         val midX = ax + ((bx - ax).toLong() * frac / 100).toInt()
         val rolledSide = r.sign()
@@ -1185,6 +1468,7 @@ class Sim {
         val i = freeHazard()
         if (i < 0) return 0
         val ramp = Tuning.ramp(t)
+        val hr = 100 + (ramp - 100) / 2 // cycle-timed hazards (flare, beacon, gate, plate, storm) speed up at half the rate of the movers
         when (kind) {
             H_SINGLE -> {
                 val aU = r.range(60, 140)
@@ -1211,8 +1495,6 @@ class Sim {
                 val omega = r.sign() * ((1L shl 32) * mil / (Tuning.HZ * 1000L)).toInt()
                 val ph0 = (r.nextLong() ushr 32).toInt()
                 val cx = iclamp(midX + lateral, arm + radius + fx(60), fx(CORRIDOR_W_U) - arm - radius - fx(60))
-                fillHazard(i, H_PAIR, n - 1, cx, hy)
-                hR[i] = radius; hAmp[i] = arm; hOmega[i] = omega; hPh0[i] = ph0
                 // s8, world 3: some rotors have three arms. The extra draw comes last, so earlier draws are unchanged.
                 val triad = r.chance(Tuning.triadPct(t))
                 if (triad) {
@@ -1223,25 +1505,125 @@ class Sim {
                         f
                     }
                     if (k >= 0) {
-                        fillHazard(i, H_PAIR, n - 1, cx, hy)
-                        hR[i] = radius; hAmp[i] = arm; hOmega[i] = omega; hPh0[i] = ph0
-                        fillHazard(j, H_PAIR, n - 1, cx, hy)
-                        hR[j] = radius; hAmp[j] = arm; hOmega[j] = omega; hPh0[j] = ph0 + BRAD_THIRD
-                        fillHazard(k, H_PAIR, n - 1, cx, hy)
-                        hR[k] = radius; hAmp[k] = arm; hOmega[k] = omega; hPh0[k] = ph0 + 2 * BRAD_THIRD
+                        rotorArm(i, n, cx, hy, radius, arm, omega, ph0, 3, 0)
+                        rotorArm(j, n, cx, hy, radius, arm, omega, ph0 + BRAD_THIRD, 3, 1)
+                        rotorArm(k, n, cx, hy, radius, arm, omega, ph0 + 2 * BRAD_THIRD, 3, 2)
                         return side
                     }
                 }
-                fillHazard(i, H_PAIR, n - 1, cx, hy)
-                hR[i] = radius; hAmp[i] = arm; hOmega[i] = omega; hPh0[i] = ph0
-                fillHazard(j, H_PAIR, n - 1, cx, hy)
-                hR[j] = radius; hAmp[j] = arm; hOmega[j] = omega; hPh0[j] = ph0 + BRAD_HALF
+                rotorArm(i, n, cx, hy, radius, arm, omega, ph0, 2, 0)
+                rotorArm(j, n, cx, hy, radius, arm, omega, ph0 + BRAD_HALF, 2, 1)
             }
             H_WELL -> {
                 val off = fx(r.range(-60, 60))
                 fillHazard(i, H_WELL, n - 1, iclamp(midX + off, fx(150), fx(CORRIDOR_W_U - 150)), hy)
                 hR[i] = fx(Tuning.WELL_RADIUS_U)
                 hSpeed[i] = (Tuning.WELL_G_TICK2.toLong() * ramp / 100).toInt()
+            }
+            H_RING -> {
+                // around the planet ahead; a gap of 70 degrees turns slowly round it
+                fillHazard(i, H_RING, n - 1, bx, by)
+                hR[i] = fx(Tuning.RING_BAND_U)
+                hAmp[i] = Tuning.r0(t) + fx(Tuning.RING_OUT_U)
+                hOmega[i] = r.sign() * ((1L shl 32) * (r.range(60, 110) * hr / 100) / (Tuning.HZ * 1000L)).toInt()
+                hPh0[i] = (r.nextLong() ushr 32).toInt()
+            }
+            H_FLARE -> {
+                fillHazard(i, H_FLARE, n - 1, bx, by)
+                hR[i] = Tuning.r0(t)
+                hAmp[i] = fx(Tuning.FLARE_REACH_U)
+                hOmega[i] = ((1L shl 32) / (r.range(300, 380) * 100 / hr)).toInt()
+                hPh0[i] = (r.nextLong() ushr 32).toInt()
+            }
+            H_MINE -> {
+                val ax2 = fx(r.range(50, 110))
+                val ay2 = fx(r.range(30, 70))
+                val rad = fx(Tuning.MINE_R_U)
+                fillHazard(i, H_MINE, n - 1, iclamp(midX + lateral, ax2 + rad + fx(60), fx(CORRIDOR_W_U) - ax2 - rad - fx(60)), hy)
+                hR[i] = rad
+                hAmp[i] = ax2
+                hSpeed[i] = ay2
+                hOmega[i] = r.sign() * ((1L shl 32) * (r.range(250, 450) * ramp / 100) / (Tuning.HZ * 1000L)).toInt()
+                hPh0[i] = (r.nextLong() ushr 32).toInt()
+            }
+            H_TETHER -> {
+                val half = fx(r.range(70, 95))
+                val node = fx(Tuning.TETHER_NODE_U)
+                fillHazard(i, H_TETHER, n - 1, iclamp(midX + lateral, half + node + fx(60), fx(CORRIDOR_W_U) - half - node - fx(60)), hy)
+                hR[i] = node
+                hAmp[i] = half
+                hOmega[i] = r.sign() * ((1L shl 32) * (r.range(220, 420) * ramp / 100) / (Tuning.HZ * 1000L)).toInt()
+                hPh0[i] = (r.nextLong() ushr 32).toInt()
+            }
+            H_BEACON -> {
+                // the lighthouse stands to one side of the flight line and sweeps its cone across it
+                val nodeSide = side
+                fillHazard(i, H_BEACON, n - 1, iclamp(midX + nodeSide * fx(r.range(150, 230)), fx(70), fx(CORRIDOR_W_U - 70)), hy)
+                hR[i] = fx(Tuning.BEACON_NODE_U)
+                hAmp[i] = Tuning.BEACON_SWEEP
+                hSpeed[i] = fx(r.range(250, 320))
+                hDir[i] = if (nodeSide > 0) BRAD_HALF else 0
+                hOmega[i] = r.sign() * ((1L shl 32) * 1000 / (Tuning.HZ.toLong() * (r.range(3000, 4400) * 100 / hr))).toInt()
+                hPh0[i] = (r.nextLong() ushr 32).toInt()
+            }
+            H_GATE -> {
+                val j = run {
+                    hKind[i] = H_GATE
+                    val f = freeHazard()
+                    hKind[i] = H_NONE
+                    f
+                }
+                if (j < 0) return 0
+                val pylon = fx(Tuning.GATE_R_U)
+                val base = fx(r.range(60, 80))
+                val amp = fx(r.range(60, 100))
+                val omega = r.sign() * ((1L shl 32) * 1000 / (Tuning.HZ.toLong() * (r.range(2200, 3400) * 100 / hr))).toInt()
+                val ph0 = (r.nextLong() ushr 32).toInt()
+                val cx = iclamp(midX + lateral, fx(280), fx(CORRIDOR_W_U - 280))
+                fillHazard(i, H_GATE, n - 1, cx, hy)
+                hR[i] = pylon; hAmp[i] = amp; hSpeed[i] = base; hOmega[i] = omega; hPh0[i] = ph0; hDir[i] = -1
+                fillHazard(j, H_GATE, n - 1, cx, hy)
+                hR[j] = pylon; hAmp[j] = amp; hSpeed[j] = base; hOmega[j] = omega; hPh0[j] = ph0; hDir[j] = 1
+            }
+            H_EMP -> {
+                val rad = fx(r.range(110, 140))
+                fillHazard(i, H_EMP, n - 1, iclamp(midX + lateral, rad + fx(60), fx(CORRIDOR_W_U) - rad - fx(60)), hy)
+                hR[i] = rad
+                hOmega[i] = ((1L shl 32) / r.range(260, 340)).toInt()
+                hPh0[i] = (r.nextLong() ushr 32).toInt()
+            }
+            H_RICO -> {
+                val half = fx(r.range(45, 65))
+                val slide = fx(r.range(40, 110))
+                fillHazard(i, H_RICO, n - 1, iclamp(midX + lateral, slide + half + fx(60), fx(CORRIDOR_W_U) - slide - half - fx(60)), hy)
+                hR[i] = half
+                hAmp[i] = slide
+                hSpeed[i] = r.sign() * r.range(35, 55) * Tuning.ONE_DEGREE_BRAD
+                hOmega[i] = r.sign() * ((1L shl 32) * 1000 / (Tuning.HZ.toLong() * (r.range(2400, 3800) * 100 / hr))).toInt()
+                hPh0[i] = (r.nextLong() ushr 32).toInt()
+            }
+            H_ION -> {
+                val halfW = fx(r.range(330, 460))
+                fillHazard(i, H_ION, n - 1, iclamp(midX + lateral, fx(280), fx(CORRIDOR_W_U - 280)), hy)
+                hAmp[i] = halfW
+                hR[i] = fx(r.range(55, 75))
+                hSpeed[i] = (fx(Tuning.ION_ACCEL_U).toLong() / (Tuning.HZ * Tuning.HZ) * ramp / 100).toInt()
+                hOmega[i] = r.sign() * ((1L shl 32) * 1000 / (Tuning.HZ.toLong() * (r.range(2000, 3200) * 100 / hr))).toInt()
+                hPh0[i] = (r.nextLong() ushr 32).toInt()
+            }
+            H_PHASE -> {
+                val half = fx(r.range(80, 120))
+                fillHazard(i, H_PHASE, n - 1, iclamp(midX + lateral, half + fx(60), fx(CORRIDOR_W_U) - half - fx(60)), hy)
+                hR[i] = half
+                hSpeed[i] = r.range(-30, 30) * Tuning.ONE_DEGREE_BRAD
+                hOmega[i] = ((1L shl 32) / r.range(330, 420)).toInt()
+                hPh0[i] = (r.nextLong() ushr 32).toInt()
+            }
+            H_REPEL -> {
+                val off = fx(r.range(-60, 60))
+                fillHazard(i, H_REPEL, n - 1, iclamp(midX + off, fx(150), fx(CORRIDOR_W_U - 150)), hy)
+                hR[i] = fx(r.range(120, 170))
+                hSpeed[i] = -(Tuning.WELL_G_TICK2.toLong() * ramp / 100 * 2).toInt()
             }
             else -> { // comet
                 val sp = r.range(900, 1100) * ramp / 100
@@ -1267,6 +1649,13 @@ class Sim {
             }
         }
         return side
+    }
+
+    /** One arm of a rotor: [arms] 2 or 3 and the arm's number [idx] go in hDir (arms + 16 * idx, plus 256 when it turns clockwise) so the renderer can draw the whole rotor and its leading edges. */
+    private fun rotorArm(i: Int, n: Int, cx: Int, hy: Int, radius: Int, arm: Int, omega: Int, ph0: Int, arms: Int, idx: Int) {
+        fillHazard(i, H_PAIR, n - 1, cx, hy)
+        hR[i] = radius; hAmp[i] = arm; hOmega[i] = omega; hPh0[i] = ph0
+        hDir[i] = arms + 16 * idx + (if (omega < 0) 256 else 0)
     }
 
     private fun fillHazard(i: Int, kind: Int, gap: Int, x: Int, y: Int) {

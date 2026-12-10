@@ -48,6 +48,14 @@ object GoldenTool {
         Spec("daily-sector31-twin-comets", Sim.MODE_DAILY, 15, Tuning.TIER_FROM[30], 0, Autopilot(tolerancePct = 60)),
         Spec("daily-sector41-storm", Sim.MODE_DAILY, 16, Tuning.TIER_FROM[40], 0, Autopilot(preferSkip = true, tolerancePct = 60)),
         Spec("daily-sector50-endless", Sim.MODE_DAILY, 17, Tuning.TIER_FROM[49], 0, Autopilot(tolerancePct = 60)),
+        // s12: one vector per world feature, started inside the sector that introduces it
+        Spec("daily-sector4-debris-ring", Sim.MODE_DAILY, 18, Tuning.TIER_FROM[3], 0, Autopilot(tolerancePct = 60)),
+        Spec("daily-sector8-mine-flare", Sim.MODE_DAILY, 19, Tuning.TIER_FROM[5], 0, Autopilot(preferSkip = true, tolerancePct = 60)),
+        Spec("daily-sector11-tether-belt", Sim.MODE_DAILY, 20, Tuning.TIER_FROM[10], 0, Autopilot(tolerancePct = 60)),
+        Spec("daily-sector15-beacon-gate", Sim.MODE_DAILY, 21, Tuning.TIER_FROM[14], 0, Autopilot(preferSkip = true, tolerancePct = 60)),
+        Spec("daily-sector25-emp-ricochet-pirates", Sim.MODE_DAILY, 22, Tuning.TIER_FROM[24], 0, Autopilot(tolerancePct = 60)),
+        Spec("daily-sector35-ion-phase-repulsor", Sim.MODE_DAILY, 23, Tuning.TIER_FROM[34], 0, Autopilot(preferSkip = true, tolerancePct = 60)),
+        Spec("daily-sector44-cascade-hole", Sim.MODE_DAILY, 24, Tuning.TIER_FROM[43], 0, Autopilot(tolerancePct = 60)),
     )
 
     fun seedFor(material: Int): Long = hashN(0x41726353L, material, 99)
