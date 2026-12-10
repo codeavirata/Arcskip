@@ -73,7 +73,7 @@ class AeroIcons {
         )
 
         /** A tiny SVG path-data reader: absolute M L H V C Q Z, the command letter written straight in front of its first number. Runs once per icon, at start-up. */
-        internal fun parse(d: String): Path {
+        fun parse(d: String): Path {
             val p = Path()
             val t = d.replace(Regex("([MLHVCQZ])"), " $1 ").trim().split(' ').filter { it.isNotEmpty() }
             var i = 0
