@@ -179,26 +179,95 @@ object CosmeticFx {
         c.restore()
     }
 
+    // Quantum Prism crystal: an octahedron tumbling in 3D, flat-shaded per facet; vertex order +X -X +Y -Y +Z -Z, faces by sign triple.
+    private val pvx = FloatArray(6)
+    private val pvy = FloatArray(6)
+    private val pvz = FloatArray(6)
+    private const val VIOLET = 0xA78BFA
+    private const val LAVENDER = 0xDDD6FE
+    private const val ICE = 0xE0F7FF
+    private const val DEEP = 0x3B2F8F
+    private val FACET_TINT = intArrayOf(0xA78BFA, 0x38BDF8, 0xDDD6FE, 0x6366F1, 0x7DD3FC, 0xC4B5FD, 0x22D3EE, 0x818CF8)
+
+    /** Rotates the local point (px, py, pz) by yaw, pitch and roll and returns x in [rotX], y in [rotY], z in [rotZ]. */
+    private var rotX = 0f
+    private var rotY = 0f
+    private var rotZ = 0f
+    private fun rotate3(px: Float, py: Float, pz: Float, cy: Float, sy: Float, cp: Float, sp: Float, cr: Float, sr: Float) {
+        val x1 = px * cy + pz * sy
+        val z1 = -px * sy + pz * cy
+        val y2 = py * cp - z1 * sp
+        val z2 = py * sp + z1 * cp
+        rotX = x1 * cr - y2 * sr
+        rotY = x1 * sr + y2 * cr
+        rotZ = z2
+    }
+
     private fun prism(c: Canvas, x: Float, y: Float, r: Float, t: Float, a: Float) {
-        // two counter-rotating plasma rings round a faceted octahedral core
-        line.strokeWidth = r * 0.11f
-        c.save(); c.translate(x, y); c.rotate(t * 70f)
-        line.color = col(CYAN, 0.85f * a)
-        ring(c, 0f, 0f, r * 1.6f, r * 0.6f, line)
-        c.restore()
-        c.save(); c.translate(x, y); c.rotate(-t * 70f + 90f)
-        line.color = col(INDIGO, 0.85f * a)
-        ring(c, 0f, 0f, r * 1.6f, r * 0.6f, line)
-        c.restore()
-        path.reset()
-        path.moveTo(x, y - r); path.lineTo(x + r * 0.85f, y); path.lineTo(x, y + r); path.lineTo(x - r * 0.85f, y); path.close()
-        fill.color = col(NIGHT, a)
-        c.drawPath(path, fill)
+        // halo: a violet ring round a faint violet disc, and a wider whisper of a ring beyond it
+        fill.color = col(VIOLET, 0.13f * a)
+        c.drawCircle(x, y, r * 1.45f, fill)
         line.strokeWidth = r * 0.07f
-        line.color = col(INDIGO, a)
-        c.drawPath(path, line)
-        c.drawLine(x, y - r, x, y + r, line)
-        c.drawLine(x - r * 0.85f, y, x + r * 0.85f, y, line)
+        line.color = col(VIOLET, 0.85f * a)
+        c.drawCircle(x, y, r * 1.45f, line)
+        line.strokeWidth = r * 0.04f
+        line.color = col(0x7DD3FC, 0.22f * a)
+        c.drawCircle(x, y, r * 1.9f, line)
+        // two thin orbit rings; the far half goes behind the crystal, the near half in front
+        for (side in 0..1) {
+            if (side == 1) prismCrystal(c, x, y, r, t, a)
+            for (k in 0..1) {
+                c.save(); c.translate(x, y); c.rotate(if (k == 0) t * 40f - 20f else -t * 32f + 62f)
+                line.strokeWidth = r * 0.045f
+                line.color = col(if (k == 0) ICE else LAVENDER, (if (side == 0) 0.4f else 0.8f) * a)
+                oval.set(-r * 1.7f, -r * 0.5f, r * 1.7f, r * 0.5f)
+                c.drawArc(oval, if (side == 0) 180f else 0f, 180f, false, line)
+                c.restore()
+            }
+        }
+    }
+
+    private fun prismCrystal(c: Canvas, x: Float, y: Float, r: Float, t: Float, a: Float) {
+        val big = r * 1.18f
+        val yaw = t * 1.9f
+        val pitch = 0.95f + 0.25f * sin(t * 0.9f)
+        val roll = -0.5f
+        val cy = cos(yaw); val sy = sin(yaw); val cp = cos(pitch); val sp = sin(pitch); val cr = cos(roll); val sr = sin(roll)
+        for (i in 0 until 6) {
+            val lx = if (i == 0) 1f else if (i == 1) -1f else 0f
+            val ly = if (i == 2) 1f else if (i == 3) -1f else 0f
+            val lz = if (i == 4) 1f else if (i == 5) -1f else 0f
+            rotate3(lx, ly, lz, cy, sy, cp, sp, cr, sr)
+            pvx[i] = x + rotX * big; pvy[i] = y + rotY * big; pvz[i] = rotZ
+        }
+        var bestLam = 0f; var gx = x; var gy = y
+        line.strokeWidth = r * 0.05f
+        for (fy in 0..1) for (fx in 0..1) for (fz in 0..1) {
+            val ix = fx; val iy = 2 + fy; val iz = 4 + fz
+            // facet normal (±1, ±1, ±1) / sqrt(3), rotated
+            rotate3(if (fx == 0) 0.577f else -0.577f, if (fy == 0) 0.577f else -0.577f, if (fz == 0) 0.577f else -0.577f, cy, sy, cp, sp, cr, sr)
+            if (rotZ <= 0.02f) continue                                   // back-facing: hidden
+            val lam = Math.pow((rotX * -0.35f + rotY * -0.55f + rotZ * 0.76f).coerceIn(0f, 1f).toDouble(), 0.7).toFloat()
+            val shimmer = 0.5f + 0.5f * sin(t * 2.4f + (fx + fy * 2 + fz * 4) * 1.3f)
+            var body = if (lam < 0.5f) mixRgb(DEEP, 0x38BDF8, lam * 2f) else mixRgb(0x38BDF8, ICE, (lam - 0.5f) * 2f)
+            body = mixRgb(body, FACET_TINT[fx + fy * 2 + fz * 4], 0.25f + 0.3f * shimmer)
+            path.reset()
+            path.moveTo(pvx[ix], pvy[ix]); path.lineTo(pvx[iy], pvy[iy]); path.lineTo(pvx[iz], pvy[iz]); path.close()
+            fill.color = col(body, 0.94f * a)
+            c.drawPath(path, fill)
+            line.color = col(ICE, 0.75f * a)
+            c.drawPath(path, line)
+            if (lam > bestLam) { bestLam = lam; gx = (pvx[ix] + pvx[iy] + pvx[iz]) / 3f; gy = (pvy[ix] + pvy[iy] + pvy[iz]) / 3f }
+        }
+        // a specular glint on the brightest facet, with a four-point sparkle that breathes
+        val tw = 0.55f + 0.45f * sin(t * 5.2f)
+        fill.color = col(0xFFFFFF, 0.9f * a)
+        c.drawCircle(gx, gy, r * 0.16f, fill)
+        line.strokeWidth = r * 0.05f
+        line.color = col(0xFFFFFF, 0.8f * tw * a)
+        val s = r * (0.35f + 0.25f * tw)
+        c.drawLine(gx - s, gy, gx + s, gy, line)
+        c.drawLine(gx, gy - s, gx, gy + s, line)
     }
 
     // ---- trails -------------------------------------------------------------------------------------------------------------------
@@ -209,6 +278,11 @@ object CosmeticFx {
      */
     fun trail(c: Canvas, sprites: Sprites, style: Int, xs: FloatArray, ys: FloatArray, n: Int, rad: Float, f: Float, fever: Boolean, t: Float) {
         if (n < 2) return
+        if (style == 6) {
+            helix(c, xs, ys, minOf(n, HELIX_MAX), rad, f, t)
+            sprites.glow(c, Sprites.VIOLET, xs[0], ys[0], rad * 1.4f, 0.25f * f)
+            return
+        }
         val count = n.toFloat()
         for (k in n - 1 downTo 1) {
             val q = k / count
@@ -274,21 +348,73 @@ object CosmeticFx {
                         c.drawCircle(x, y, rad * (0.7f + 1.4f * q), line)
                     }
                 }
-                6 -> { // double helix: two strands swaying out of phase, with sparkling ion motes
-                    val sw = sin(k * 0.55f - t * 9f) * rad * 0.55f * (0.4f + 0.6f * tp)
-                    fill.color = col(CYAN, al)
-                    c.drawCircle(x + nx * sw, y + ny * sw, w * 0.9f, fill)
-                    fill.color = col(INDIGO, al)
-                    c.drawCircle(x - nx * sw, y - ny * sw, w * 0.9f, fill)
-                    if (k % 7 == 0) {
-                        fill.color = col(BONE, 0.7f * tp * f * (0.5f + 0.5f * sin(t * 15f + k)))
-                        c.drawCircle(x + nx * sw * 1.6f, y + ny * sw * 1.6f, 1.3f, fill)
-                    }
-                }
             }
         }
         // the head of a bright trail gets a little bloom so it joins the orb
         if (style != 0) sprites.glow(c, if (fever) Sprites.GOLD else Sprites.CYAN, xs[0], ys[0], rad * 1.4f, 0.25f * f)
+    }
+
+    private const val HELIX_MAX = 96
+    private val hax = FloatArray(HELIX_MAX)
+    private val hay = FloatArray(HELIX_MAX)
+    private val hbx = FloatArray(HELIX_MAX)
+    private val hby = FloatArray(HELIX_MAX)
+    private val hph = FloatArray(HELIX_MAX)
+
+    /**
+     * Quantum Prism trail: two glowing strands, cyan and violet, twisting round the flight path. Where a strand passes in front it is drawn
+     * thick and bright over the other; where it passes behind it is thinner and dimmer, so the weave reads as a real double helix.
+     */
+    private fun helix(c: Canvas, xs: FloatArray, ys: FloatArray, n: Int, rad: Float, f: Float, t: Float) {
+        val count = n.toFloat()
+        for (k in 0 until n) {
+            val tp = 1f - k / count
+            val dx = xs[maxOf(k - 1, 0)] - xs[minOf(k + 1, n - 1)]
+            val dy = ys[maxOf(k - 1, 0)] - ys[minOf(k + 1, n - 1)]
+            val len = Math.sqrt((dx * dx + dy * dy).toDouble()).toFloat()
+            val nx = if (len > 0.001f) -dy / len else 0f
+            val ny = if (len > 0.001f) dx / len else 0f
+            val ph = k * 0.5f - t * 7f
+            val amp = rad * (0.25f + 0.8f * tp)                 // the weave opens out near the orb and tightens toward the tail
+            val s = sin(ph) * amp
+            hax[k] = xs[k] + nx * s; hay[k] = ys[k] + ny * s
+            hbx[k] = xs[k] - nx * s; hby[k] = ys[k] - ny * s
+            hph[k] = ph
+        }
+        for (pass in 0..1) {                                        // pass 0: the strands behind; pass 1: the strands in front
+            for (layer in 0..2) {                                   // halo, body, bright core: each layer over the whole pass, so a later segment never covers an earlier core
+                for (k in n - 2 downTo 0) {
+                    val tp = 1f - (k + 0.5f) / count
+                    val depth = cos(hph[k] * 0.5f + hph[k + 1] * 0.5f)   // > 0: strand A is in front, B behind
+                    val al = (f * (0.15f + 0.85f * tp)).coerceIn(0f, 1f)
+                    for (strand in 0..1) {
+                        val front = if (strand == 0) depth > 0f else depth <= 0f
+                        if (front != (pass == 1)) continue
+                        val w = rad * (0.09f + 0.34f * tp) * (if (front) 1f else 0.7f)
+                        val dim = if (front) 1f else 0.5f
+                        val x0 = if (strand == 0) hax[k] else hbx[k]; val y0 = if (strand == 0) hay[k] else hby[k]
+                        val x1 = if (strand == 0) hax[k + 1] else hbx[k + 1]; val y1 = if (strand == 0) hay[k + 1] else hby[k + 1]
+                        val body = if (strand == 0) CYAN else VIOLET
+                        val core = if (strand == 0) ICE else LAVENDER
+                        when (layer) {
+                            0 -> { line.strokeCap = Paint.Cap.ROUND; line.strokeWidth = w * 2.4f; line.color = col(body, 0.07f * al * dim) }
+                            1 -> { line.strokeCap = Paint.Cap.ROUND; line.strokeWidth = w; line.color = col(mixRgb(0x0B1020, body, al * dim), 1f) }
+                            else -> { line.strokeCap = Paint.Cap.ROUND; line.strokeWidth = w * 0.4f; line.color = col(mixRgb(0x0B1020, core, al * dim), 1f) }
+                        }
+                        c.drawLine(x0, y0, x1, y1, line)
+                    }
+                }
+            }
+        }
+        line.strokeCap = Paint.Cap.ROUND
+        // ion motes drifting off the weave, each twinkling on its own beat
+        for (k in 3 until n step 4) {
+            val tp = 1f - k / count
+            val m = 1.5f + 0.9f * sin(k * 2.7f)
+            val tw = 0.5f + 0.5f * sin(t * 11f + k * 1.7f)
+            fill.color = col(if (k % 8 == 3) ICE else CYAN, 0.8f * tp * f * tw)
+            c.drawCircle(xs[k] + (hax[k] - xs[k]) * m, ys[k] + (hay[k] - ys[k]) * m, 1.2f + 1.0f * tp, fill)
+        }
     }
 
     // ---- glows --------------------------------------------------------------------------------------------------------------------
@@ -333,10 +459,10 @@ object CosmeticFx {
                 sprites.glow(c, Sprites.GOLD, x, y, rad * 3.8f * k, 0.55f * f)
                 sprites.glow(c, Sprites.ORANGE, x, y, rad * 4.6f * k, 0.16f * f)
             }
-            6 -> { // prism refraction: the halo drifts between cyan and indigo
+            6 -> { // prism refraction: the halo drifts between cyan and violet
                 val m = 0.5f + 0.5f * sin(t * 2.2f)
                 sprites.glow(c, if (fever) Sprites.GOLD else Sprites.CYAN, x, y, rad * 3.2f * k, 0.5f * (1f - m) * f)
-                sprites.glow(c, Sprites.BLUE, x, y, rad * 3.2f * k, 0.55f * m * f)
+                sprites.glow(c, Sprites.VIOLET, x, y, rad * 3.2f * k, 0.55f * m * f)
             }
         }
     }
