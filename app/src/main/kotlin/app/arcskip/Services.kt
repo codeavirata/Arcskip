@@ -758,7 +758,7 @@ class Services(private val app: Application) {
     fun tints(): IntArray {
         val p = profile
         fun tint(k: CosmeticKind): Int = Economy.active(p, k).let { if (it.price == 0 && !it.founder && !it.premium && !it.pro) 0 else it.argb }
-        return intArrayOf(tint(CosmeticKind.ORB), tint(CosmeticKind.TRAIL), tint(CosmeticKind.PALETTE), tint(CosmeticKind.GLOW))
+        return intArrayOf(tint(CosmeticKind.ORB), tint(CosmeticKind.TRAIL), Economy.skyTint(p), tint(CosmeticKind.GLOW))
     }
 
     /** The loadout trail and glow designs of the equipped pieces (0 = the plain trail / halo), for the renderer. */
@@ -888,7 +888,7 @@ class Services(private val app: Application) {
         return "Unlocked and equipped."
     }
 
-    fun lockerEquip(id: String) { update { Economy.equip(it, id) } }
+    fun lockerEquip(id: String) { update { Economy.equipWithSet(it, id) } }
 
     /** EQUIP FULL SET: wears every usable piece of the loadout. */
     fun lockerEquipSet(loadoutId: String) { update { Economy.equipLoadout(it, loadoutId) } }

@@ -12,7 +12,7 @@ open class Handler(looper: Looper) {
     fun removeCallbacks(r: Runnable) {}
 }
 open class HandlerThread(name: String) : Thread(name) { val looper: Looper = Looper(); fun quitSafely(): Boolean = true }
-object SystemClock { fun elapsedRealtimeNanos(): Long = 0L; fun uptimeMillis(): Long = 0L }
+object SystemClock { @JvmField var fakeMs: Long = 0L; fun elapsedRealtimeNanos(): Long = 0L; fun uptimeMillis(): Long = fakeMs }
 object Build {
     @JvmField val SUPPORTED_ABIS: Array<String> = arrayOf("arm64-v8a")
     object VERSION { @JvmField val SDK_INT: Int = 35 }

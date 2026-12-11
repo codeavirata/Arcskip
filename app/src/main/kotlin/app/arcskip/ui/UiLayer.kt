@@ -1444,7 +1444,8 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         // the stage, with an arrow either side
         val stageH = (layerH() * (if (compact) 0.28f else 0.36f)).toInt()
         val stage = FrameLayout(context)
-        stage.addView(LockerStage(context, lockerKind, item.style, item.argb, 0.5f), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, stageH))
+        val setStyle = if (item.loadout.isEmpty()) 0 else if (lockerKind == "ORB") item.style - 7 else if (lockerKind == "TRAIL" || lockerKind == "GLOW") item.style else 0
+        stage.addView(LockerStage(context, lockerKind, item.style, item.argb, 0.5f, setStyle), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, stageH))
         stage.addView(arrowKey(false, "Previous") { flick(idx - 1) }, FrameLayout.LayoutParams(Ui.dp(context, 40f), Ui.dp(context, 48f), Gravity.START or Gravity.CENTER_VERTICAL).also { it.leftMargin = Ui.dp(context, 16f) })
         stage.addView(arrowKey(true, "Next") { flick(idx + 1) }, FrameLayout.LayoutParams(Ui.dp(context, 40f), Ui.dp(context, 48f), Gravity.END or Gravity.CENTER_VERTICAL).also { it.rightMargin = Ui.dp(context, 16f) })
         c.addView(full(stage))
@@ -1512,7 +1513,8 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
                 val i = iv.index
                 val li = iv.value
                 val have = li.owned || li.trialRunsLeft > 0
-                val thumb = OrbThumb(context, li.argb, i == idx, !have, li.name, li.style, li.founder, lockerKind)
+                val thumbSet = if (li.loadout.isEmpty()) 0 else if (lockerKind == "ORB") li.style - 7 else if (lockerKind == "TRAIL" || lockerKind == "GLOW") li.style else 0
+                val thumb = OrbThumb(context, li.argb, i == idx, !have, li.name, li.style, li.founder, lockerKind, thumbSet)
                 thumb.setOnClickListener { _ -> lockerIdx = i; instant = true; goto(Screen.LOCKER) }
                 r.addView(weighted(thumb, if (k == 0) 0f else 4f, if (k == 4) 0f else 4f))
             }

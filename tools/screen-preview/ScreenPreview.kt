@@ -94,13 +94,21 @@ class FakeHost(val variant: String) : UiLayer.Host {
     override fun runShards(score: Int) = score / 10
     override fun locker() = LockerState(0, listOf(
         item("silver", "ORB", "Silver", 0, 0xFFE2E8F0.toInt(), owned = true, equipped = true),
-        item("copper", "ORB", "Copper", 300, 0xFFD97706.toInt()),
-        item("violet", "ORB", "Violet", 450, 0xFF8B5CF6.toInt()),
-        item("crown", "ORB", "Sovereign Crown", 0, 0xFFE5C17B.toInt(), founder = true, style = 9),
-        item("ruby", "ORB", "Firewall", 0, 0xFFEF4444.toInt(), rubies = 25, style = 3),
-        item("neutron", "ORB", "Neutron Star", 0, 0xFF38BDF8.toInt(), pro = true, style = 5),
-        item("t1", "TRAIL", "Ion", 200, 0xFF38BDF8.toInt()),
-        item("g1", "GLOW", "Halo", 200, 0xFF22D3EE.toInt()),
+        item("neutron_star", "ORB", "Neutron Star", 0, 0xFF38BDF8.toInt(), pro = true, style = 8, loadout = "neutron_star"),
+        item("glowing_firewall", "ORB", "Glowing Firewall", 0, 0xFFF97316.toInt(), rubies = 25, style = 9, loadout = "glowing_firewall"),
+        item("valkyrie_ship", "ORB", "Valkyrie Interceptor", 0, 0xFF38BDF8.toInt(), pro = true, style = 10, loadout = "valkyrie_ship"),
+        item("sovereign_crown", "ORB", "Sovereign Crown", 0, 0xFFE5C17B.toInt(), founder = true, style = 11, loadout = "sovereign_crown"),
+        item("solar_eclipse", "ORB", "Solar Eclipse", 0, 0xFFE5C17B.toInt(), founder = true, style = 12, loadout = "solar_eclipse"),
+        item("quantum_prism", "ORB", "Quantum Prism", 0, 0xFF818CF8.toInt(), rubies = 20, style = 13, loadout = "quantum_prism"),
+        item("t0", "TRAIL", "Ice", 0, 0xFF6FE7FF.toInt(), owned = true, equipped = true),
+        item("pulsar_beam", "TRAIL", "Pulsar Beam", 0, 0xFF38BDF8.toInt(), pro = true, style = 1, loadout = "neutron_star"),
+        item("solar_firewall", "TRAIL", "Solar Firewall", 0, 0xFFEF4444.toInt(), rubies = 25, style = 2, loadout = "glowing_firewall"),
+        item("twin_afterburner", "TRAIL", "Twin Afterburner", 0, 0xFF38BDF8.toInt(), pro = true, style = 3, loadout = "valkyrie_ship"),
+        item("gilded_flame", "TRAIL", "Gilded Flame", 0, 0xFFE5C17B.toInt(), founder = true, style = 4, loadout = "sovereign_crown"),
+        item("accretion_warp", "TRAIL", "Accretion Warp", 0, 0xFFE5C17B.toInt(), founder = true, style = 5, loadout = "solar_eclipse"),
+        item("double_helix", "TRAIL", "Double Helix", 0, 0xFF818CF8.toInt(), rubies = 20, style = 6, loadout = "quantum_prism"),
+        item("g0", "GLOW", "Soft Halo", 0, 0xFF6FE7FF.toInt(), owned = true, equipped = true),
+        item("magnetar_corona", "GLOW", "Magnetar Corona", 0, 0xFF38BDF8.toInt(), pro = true, style = 1, loadout = "neutron_star"),
         item("p1", "PALETTE", "Dusk", 200, 0xFF3B2A6B.toInt()),
     ), true, 0)
     override fun lockerBuy(id: String) = ""
@@ -116,7 +124,7 @@ private class Insets : WindowInsets() {
     override fun getSystemWindowInsetBottom() = (20 * DENSITY).toInt()
 }
 
-private fun render(layer: UiLayer, w: Int, h: Int, full: Boolean, out: File) {
+private fun render(layer: UiLayer, w: Int, h: Int, full: Boolean, out: File, warm: Int = 0) {
     var ph = h
     layer.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
     layer.layout(0, 0, w, h)
@@ -146,6 +154,8 @@ private fun render(layer: UiLayer, w: Int, h: Int, full: Boolean, out: File) {
     c.drawRect(0f, 0f, w.toFloat(), ph.toFloat(), bg)
     bg.shader = RadialGradient(w / 2f, ph * 0.3f, w * 1.2f, intArrayOf(Theme.VOID_CENTRE, Theme.VOID_EDGE), floatArrayOf(0f, 1f), Shader.TileMode.CLAMP)
     c.drawRect(0f, 0f, w.toFloat(), ph.toFloat(), bg)
+    // live stages (the Locker) fill their trail from the clock: step it so the picture shows a trail
+    for (i in 0 until warm) { android.os.SystemClock.fakeMs += 16; val tmp = Canvas(BufferedImage(8, 8, BufferedImage.TYPE_INT_ARGB).createGraphics()); layer.draw(tmp) }
     layer.draw(c)
     File(out.parent).mkdirs()
     ImageIO.write(img, "png", out)
@@ -172,8 +182,11 @@ fun main(args: Array<String>) {
         val screenCls = Class.forName("app.arcskip.ui.UiLayer\$Screen")
         val target = screenCls.enumConstants.first { it.toString() == name }
         UiLayer::class.java.getDeclaredMethod("goto", screenCls).apply { isAccessible = true }.invoke(layer, target)
+        if (variant.startsWith("set")) UiLayer::class.java.getDeclaredField("lockerIdx").apply { isAccessible = true }.setInt(layer, variant.substring(3).toInt())
         val tag = name.lowercase() + (if (variant == "default") "" else "_$variant")
-        render(layer, w, h, false, File("/tmp/screens/$tag.png"))
+        val warm = if (name == "LOCKER") 40 else 0
+        UiLayer::class.java.getDeclaredMethod("goto", screenCls).apply { isAccessible = true }.invoke(layer, target)
+        render(layer, w, h, false, File("/tmp/screens/$tag.png"), warm)
         render(layer, w, h, true, File("/tmp/screens/${tag}_full.png"))
     }
 }

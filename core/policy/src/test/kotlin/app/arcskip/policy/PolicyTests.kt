@@ -115,6 +115,13 @@ object PolicyTests {
             h.check(p.equipped[CosmeticKind.ORB] == "neutron_star" && p.equipped[CosmeticKind.TRAIL] == "gilded_flame" && p.equipped[CosmeticKind.GLOW] == "eclipse_corona", "three different loadouts, one per slot")
             val q = Economy.equipLoadout(p, "valkyrie_ship")
             h.check(q.equipped[CosmeticKind.ORB] == "valkyrie_ship" && q.equipped[CosmeticKind.TRAIL] == "twin_afterburner" && q.equipped[CosmeticKind.GLOW] == "vector_thruster_halo", "EQUIP FULL SET wears all three")
+            // picking a loadout orb brings its trail and glow, and its sky; a palette the player chose wins over the orb's sky
+            val auto = Economy.equipWithSet(Economy.withPro(Profile(), true), "valkyrie_ship")
+            h.check(auto.equipped[CosmeticKind.TRAIL] == "twin_afterburner" && auto.equipped[CosmeticKind.GLOW] == "vector_thruster_halo", "an orb brings its own trail and glow")
+            h.eq(Economy.skyTint(auto), Catalog.get("valkyrie_ship")!!.argb, "and its sky")
+            h.eq(Economy.skyTint(Profile()), 0, "a plain orb keeps the normal sky")
+            h.check(Economy.equipWithSet(Profile(), "valkyrie_ship").equipped.isEmpty(), "a locked orb equips nothing")
+            h.eq(Economy.equipWithSet(Economy.withPro(Profile(), true), "pulsar_beam").equipped[CosmeticKind.ORB], null, "a trail alone does not bring an orb")
             val locked = Economy.equipLoadout(Profile(), "valkyrie_ship")
             h.check(locked.equipped.isEmpty(), "a locked loadout equips nothing")
             // persistence of the three slots and the Pro flag

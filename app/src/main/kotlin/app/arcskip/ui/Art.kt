@@ -235,9 +235,10 @@ class SectorRow(ctx: Context, number: String, what: String, from: Int, state: In
  * The live preview in the Locker. It runs the same cosmetic code the game draws with: the orb on a hairline orbit, with the chosen trail
  * (via [CosmeticFx.trail]) and glow (via [CosmeticFx.glow]) and the orb design (via [OrbStyles]) on it, so what you pick is exactly what flies.
  * [kind] is the Locker tab (ORB, TRAIL, GLOW or PALETTE), [style] the chosen item's design number, [argb] its colour. [centreFrac] is how far
- * down the view the orbit's centre sits, so the stage can fill the whole screen and show above the drawer.
+ * down the view the orbit's centre sits, so the stage can fill the whole screen and show above the drawer. [setStyle] (1..6) is the loadout the item
+ * belongs to: the stage then shows that whole loadout, its orb, trail and glow together over its own sky, exactly as it flies.
  */
-class LockerStage(ctx: Context, private val kind: String, private val style: Int, private val argb: Int, private val centreFrac: Float = 0.5f) : View(ctx) {
+class LockerStage(ctx: Context, private val kind: String, private val style: Int, private val argb: Int, private val centreFrac: Float = 0.5f, private val setStyle: Int = 0) : View(ctx) {
     private val d = ctx.resources.displayMetrics.density
     private val sprites = Sprites()
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -255,9 +256,9 @@ class LockerStage(ctx: Context, private val kind: String, private val style: Int
 
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-        sprites.trailStyle = if (kind == "TRAIL") style else 0
-        sprites.glowStyle = if (kind == "GLOW") style else 0
-        sprites.orbStyle = if (kind == "ORB") style else 0
+        sprites.trailStyle = if (setStyle in 1..6) setStyle else if (kind == "TRAIL") style else 0
+        sprites.glowStyle = if (setStyle in 1..6) setStyle else if (kind == "GLOW") style else 0
+        sprites.orbStyle = if (setStyle in 1..6) 7 + setStyle else if (kind == "ORB") style else 0
         sprites.setTints(if (kind == "ORB" || kind == "PALETTE") argb else Ui.BONE, 0, 0)
     }
 
@@ -278,6 +279,12 @@ class LockerStage(ctx: Context, private val kind: String, private val style: Int
         // a palette is a new sky: a soft wash of its colour behind the stage
         if (kind == "PALETTE") {
             fill.shader = RadialGradient(cx, cy, maxOf(w, h) * 0.6f, Theme.alpha(Theme.withAlpha(argb, 1f), 0.30f), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+            c.drawRect(0f, 0f, w, h, fill)
+            fill.shader = null
+        }
+        val whole = setStyle in 1..6
+        if (whole) {                                                // a loadout brings its own sky
+            fill.shader = RadialGradient(cx, cy, maxOf(w, h) * 0.6f, Theme.alpha(Theme.withAlpha(argb, 1f), 0.22f), Color.TRANSPARENT, Shader.TileMode.CLAMP)
             c.drawRect(0f, 0f, w, h, fill)
             fill.shader = null
         }
@@ -309,8 +316,10 @@ class LockerStage(ctx: Context, private val kind: String, private val style: Int
             xs[k] = hx[(head - k + n) % n]
             ys[k] = hy[(head - k + n) % n]
         }
-        val rad = 12f * d
-        if (kind == "TRAIL" && style in 1..6) {
+        val rad = (if (whole) 22f else 12f) * d
+        if (whole) {
+            CosmeticFx.trail(c, sprites, setStyle, xs, ys, minOf(count, Theme.RIBBON_SAMPLES), rad, 1f, false, t)
+        } else if (kind == "TRAIL" && style in 1..6) {
             CosmeticFx.trail(c, sprites, style, xs, ys, count, rad, 1f, false, t)
         } else if (count > 1) {
             // the plain ribbon: an accent hairline fading from the head
@@ -321,8 +330,11 @@ class LockerStage(ctx: Context, private val kind: String, private val style: Int
                 c.drawLine(xs[k], ys[k], xs[k - 1], ys[k - 1], line)
             }
         }
-        if (kind == "GLOW" && style in 1..6) CosmeticFx.glow(c, sprites, style, ox, oy, rad, 1f, false, true, heading, t)
-        if (kind == "ORB" && style != 0) {
+        if (whole) CosmeticFx.glow(c, sprites, setStyle, ox, oy, rad, 1f, false, true, heading, t)
+        else if (kind == "GLOW" && style in 1..6) CosmeticFx.glow(c, sprites, style, ox, oy, rad, 1f, false, true, heading, t)
+        if (whole) {
+            OrbStyles.draw(c, 7 + setStyle, ox, oy, rad, argb, heading, t, 1f)
+        } else if (kind == "ORB" && style != 0) {
             OrbStyles.draw(c, style, ox, oy, rad * 1.25f, argb, heading, t, 1f)
         } else {
             val body = if (kind == "ORB" || kind == "PALETTE") argb else Ui.BONE
@@ -335,11 +347,14 @@ class LockerStage(ctx: Context, private val kind: String, private val style: Int
 }
 
 /** One swatch of the Locker grid: a rounded square with the orb, trail or glow on it. Selected is a 2 dp cyan ring, Legacy a gold one, locked a faint lock. */
-class OrbThumb(ctx: Context, private val color: Int, private val selected: Boolean, private val locked: Boolean, desc: String, private val style: Int = 0, private val legacy: Boolean = false, private val kind: String = "ORB") : View(ctx) {
+class OrbThumb(ctx: Context, private val color: Int, private val selected: Boolean, private val locked: Boolean, desc: String, private val style: Int = 0, private val legacy: Boolean = false, private val kind: String = "ORB", private val setStyle: Int = 0) : View(ctx) {
     private val d = ctx.resources.displayMetrics.density
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val box = RectF()
+    private val sprites by lazy { Sprites() }
+    private val sx = FloatArray(16)
+    private val sy = FloatArray(16)
 
     init {
         contentDescription = desc
@@ -368,6 +383,19 @@ class OrbThumb(ctx: Context, private val color: Int, private val selected: Boole
         val cy = h / 2f
         val r = w * 0.2f
         val a = if (locked) 0.45f else 1f
+        if (setStyle in 1..6) {
+            // a loadout piece shows its whole loadout in miniature: trail, glow and orb, as they fly
+            val rr = w * 0.085f
+            val hx = cx + w * 0.16f
+            val hy = cy - w * 0.12f
+            for (k in 0 until 16) { sx[k] = hx - k * w * 0.024f; sy[k] = hy + k * w * 0.008f + k * k * w * 0.0011f }
+            CosmeticFx.trail(c, sprites, setStyle, sx, sy, 16, rr, a, false, 0.6f)
+            CosmeticFx.glow(c, sprites, setStyle, hx, hy, rr, a, false, true, 0.7f, 0.6f)
+            OrbStyles.draw(c, 7 + setStyle, hx, hy, rr, color, 0.7f, 0.6f, a)
+            if (locked) IconView.drawAt(c, Icon.LOCK, w - 14f * d, 14f * d, 14f * d, d, Ui.FAINT, line)
+            if (legacy) IconView.drawAt(c, Icon.CROWN, 14f * d, 14f * d, 14f * d, d, Ui.GOLD, line)
+            return
+        }
         if (kind == "TRAIL" || kind == "GLOW") {
             // a small swatch of the effect: a tapered stroke for a trail, a soft halo for a glow
             val col = if (color != 0) color else Ui.ACCENT

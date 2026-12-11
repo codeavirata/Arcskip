@@ -272,6 +272,27 @@ object Economy {
         return q
     }
 
+    /**
+     * Picking an orb of a loadout wears the rest of that loadout with it (its trail and glow, each only if usable now), so the orb always flies in its own look;
+     * a plain orb, or a trail, glow or palette, is equipped on its own. The player can still change a trail or glow afterwards.
+     */
+    fun equipWithSet(p: Profile, id: String): Profile {
+        val c = Catalog.get(id) ?: return p
+        val q = equip(p, id)
+        return if (c.kind == CosmeticKind.ORB && c.loadout.isNotEmpty() && q !== p) equipLoadout(q, c.loadout) else q
+    }
+
+    /**
+     * The sky tint for the renderer (0 = the normal look): the equipped palette if the player chose one, otherwise the colour of the equipped
+     * loadout orb, so a loadout orb brings its own sky; plain orbs keep the normal one.
+     */
+    fun skyTint(p: Profile): Int {
+        val pal = active(p, CosmeticKind.PALETTE)
+        if (pal.price != 0 || pal.founder || pal.premium || pal.pro) return pal.argb
+        val orb = active(p, CosmeticKind.ORB)
+        return if (orb.loadout.isNotEmpty()) orb.argb else 0
+    }
+
     /** What the renderer should use now for [kind]: the equipped item if it is still usable, else the default. */
     fun active(p: Profile, kind: CosmeticKind): Cosmetic {
         val id = p.equipped[kind]
