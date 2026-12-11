@@ -73,110 +73,186 @@ object CosmeticFx {
     }
 
     private fun neutron(c: Canvas, x: Float, y: Float, r: Float, t: Float, a: Float) {
-        // two opposing polar pulsar beams, turning at 6 rad/s
+        // two long, thin polar beams crossing through the star and turning slowly; each fades out along its length
         c.save()
         c.translate(x, y)
-        c.rotate(t * 6f * DEG)
-        line.strokeWidth = r * 0.16f
-        line.color = col(CYAN, 0.8f * a)
-        c.drawLine(-r * 3.0f, 0f, -r * 0.7f, 0f, line)
-        c.drawLine(r * 0.7f, 0f, r * 3.0f, 0f, line)
+        c.rotate(-62f + t * 2.0f * DEG * 0.35f)
+        for (side in 0..1) {
+            val sg = if (side == 0) 1f else -1f
+            for (j in 0 until 5) {
+                val f0 = 0.55f + j * 0.62f; val f1 = f0 + 0.66f
+                val fade = 1f - j * 0.2f
+                line.strokeWidth = r * 0.22f; line.color = col(CYAN, 0.10f * fade * a)
+                c.drawLine(sg * r * f0, 0f, sg * r * f1, 0f, line)
+                line.strokeWidth = r * 0.07f; line.color = col(0xE0F7FF, 0.75f * fade * a)
+                c.drawLine(sg * r * f0, 0f, sg * r * f1, 0f, line)
+            }
+        }
         c.restore()
-        // the magnetic dipole ring, spinning: two bright arcs on a thin circle
-        line.strokeWidth = r * 0.13f
-        line.color = col(CYAN, 0.9f * a)
-        oval.set(x - r * 1.05f, y - r * 1.05f, x + r * 1.05f, y + r * 1.05f)
-        val sp = t * 360f
-        c.drawArc(oval, sp, 110f, false, line)
-        c.drawArc(oval, sp + 180f, 110f, false, line)
-        fill.color = col(BONE, a)
-        c.drawCircle(x, y, r * 0.58f, fill)
-    }
-
-    private fun firewall(c: Canvas, x: Float, y: Float, r: Float, t: Float, a: Float) {
-        fill.color = col(CRIMSON, a)
-        c.drawCircle(x, y, r, fill)
-        fill.color = col(ORANGE, a)
-        c.drawCircle(x, y, r * 0.86f, fill)
-        fill.color = col(0xFFF7ED, a)
-        c.drawCircle(x - r * 0.08f, y - r * 0.08f, r * 0.6f, fill)
-        // six micro-flares licking round the rim, each flickering on its own beat
-        line.strokeWidth = r * 0.14f
-        for (k in 0 until 6) {
-            val flick = 0.55f + 0.45f * sin(t * 13f + k * 1.9f)
-            line.color = col(mixRgb(ORANGE, 0xFFD27A, flick), (0.5f + 0.5f * flick) * a)
-            oval.set(x - r * 1.12f, y - r * 1.12f, x + r * 1.12f, y + r * 1.12f)
-            c.drawArc(oval, t * 90f + k * 60f, 26f + 14f * flick, false, line)
+        // the tilted magnetic ring: far half behind the star, near half in front
+        for (side in 0..1) {
+            if (side == 1) {
+                fill.color = col(CYAN, 0.30f * a)
+                c.drawCircle(x, y, r * 1.0f, fill)
+                fill.color = col(BONE, a)
+                c.drawCircle(x, y, r * 0.78f, fill)
+                fill.color = col(0xFFFFFF, a)
+                c.drawCircle(x, y, r * 0.55f, fill)
+            }
+            c.save(); c.translate(x, y); c.rotate(-28f + 14f * sin(t * 0.9f))
+            line.strokeWidth = r * 0.07f
+            line.color = col(CYAN, (if (side == 0) 0.45f else 0.95f) * a)
+            oval.set(-r * 1.4f, -r * 0.5f, r * 1.4f, r * 0.5f)
+            c.drawArc(oval, if (side == 0) 180f else 0f, 180f, false, line)
+            c.restore()
         }
     }
 
+    private fun firewall(c: Canvas, x: Float, y: Float, r: Float, t: Float, a: Float) {
+        // flame tongues round the rim: a dark-red outer set, then a brighter orange set, each licking on its own beat
+        for (layer in 0..1) {
+            for (j in 0 until 9) {
+                val flick = 0.5f + 0.5f * sin(t * 11f + j * 2.1f + layer)
+                val an = t * 1.2f * (1f - 0.4f * layer) + j * (TWO_PI / 9f) + layer * 0.2f
+                val len = r * (if (layer == 0) 0.62f else 0.38f) * (0.55f + 0.45f * flick)
+                val lean = 0.32f + 0.12f * flick
+                val c0 = cos(an - 0.24f); val s0 = sin(an - 0.24f)
+                val c1 = cos(an + lean); val s1 = sin(an + lean)
+                val c2 = cos(an + 0.24f); val s2 = sin(an + 0.24f)
+                path.reset()
+                path.moveTo(x + c0 * r * 0.9f, y + s0 * r * 0.9f)
+                path.lineTo(x + c1 * (r + len), y + s1 * (r + len))
+                path.lineTo(x + c2 * r * 0.9f, y + s2 * r * 0.9f)
+                path.close()
+                fill.color = col(if (layer == 0) CRIMSON else ORANGE, (if (layer == 0) 0.85f else 0.95f) * a)
+                c.drawPath(path, fill)
+            }
+        }
+        fill.color = col(mixRgb(CRIMSON, ORANGE, 0.45f), a)
+        c.drawCircle(x, y, r * 1.0f, fill)
+        fill.color = col(ORANGE, a)
+        c.drawCircle(x, y, r * 0.82f, fill)
+        // swirling plasma: pale-gold arcs turning at different rates round the hot core
+        line.strokeWidth = r * 0.17f
+        oval.set(x - r * 0.62f, y - r * 0.62f, x + r * 0.62f, y + r * 0.62f)
+        line.color = col(0xFFC247, 0.9f * a)
+        c.drawArc(oval, t * 160f, 130f, false, line)
+        c.drawArc(oval, t * 160f + 190f, 70f, false, line)
+        oval.set(x - r * 0.4f, y - r * 0.4f, x + r * 0.4f, y + r * 0.4f)
+        line.color = col(0xFFE08A, 0.9f * a)
+        c.drawArc(oval, -t * 210f, 150f, false, line)
+        fill.color = col(0xFFF1B8, a)
+        c.drawCircle(x - r * 0.06f, y - r * 0.06f, r * 0.42f, fill)
+        fill.color = col(0xFFFBEB, a)
+        c.drawCircle(x - r * 0.08f, y - r * 0.08f, r * 0.24f, fill)
+    }
+
     private fun valkyrie(c: Canvas, x: Float, y: Float, r: Float, heading: Float, a: Float) {
-        // a delta-wing fighter whose nose points along the instantaneous velocity
+        // a swept-wing interceptor, nose along the instantaneous velocity: pale hull, blue canopy, twin lit nozzles
         c.save()
         c.translate(x, y)
         c.rotate(heading * DEG)
-        path.reset()
-        path.moveTo(r * 1.5f, 0f)
-        path.lineTo(-r * 0.95f, r * 1.0f)
-        path.lineTo(-r * 0.5f, 0f)
-        path.lineTo(-r * 0.95f, -r * 1.0f)
-        path.close()
-        fill.color = col(SLATE, a)
+        c.scale(r, r)
+        for (sd in 0..1) {                                     // the two swept wings, then their darker leading edges
+            val sg = if (sd == 0) 1f else -1f
+            path.reset()
+            path.moveTo(0.55f, sg * 0.24f); path.lineTo(-0.55f, sg * 1.62f); path.lineTo(-0.98f, sg * 1.58f); path.lineTo(-0.82f, sg * 0.3f)
+            path.close()
+            fill.color = col(0xCBD5E1, a)
+            c.drawPath(path, fill)
+            line.strokeWidth = 0.07f; line.color = col(0x64748B, a)
+            c.drawPath(path, line)
+            path.reset()                                       // tail fin
+            path.moveTo(-0.7f, sg * 0.28f); path.lineTo(-1.25f, sg * 0.62f); path.lineTo(-1.3f, sg * 0.42f); path.lineTo(-1.1f, sg * 0.22f)
+            path.close()
+            fill.color = col(0xB6C2D2, a)
+            c.drawPath(path, fill)
+            c.drawPath(path, line)
+        }
+        path.reset()                                           // fuselage
+        path.moveTo(1.95f, 0f); path.lineTo(0.7f, 0.3f); path.lineTo(-0.9f, 0.4f); path.lineTo(-1.2f, 0.3f)
+        path.lineTo(-1.2f, -0.3f); path.lineTo(-0.9f, -0.4f); path.lineTo(0.7f, -0.3f); path.close()
+        fill.color = col(0xE2E8F0, a)
         c.drawPath(path, fill)
-        line.strokeWidth = r * 0.1f
-        line.color = col(BONE, a)
+        line.strokeWidth = 0.07f; line.color = col(0x64748B, a)
         c.drawPath(path, line)
-        fill.color = col(CYAN, a)
-        c.drawCircle(r * 0.35f, 0f, r * 0.2f, fill)
-        fill.color = col(BONE, 0.9f * a)
-        c.drawCircle(r * 0.28f, -r * 0.06f, r * 0.07f, fill)
+        path.reset()                                           // canopy
+        path.moveTo(0.95f, 0f); path.lineTo(0.45f, 0.2f); path.lineTo(-0.1f, 0.16f); path.lineTo(-0.1f, -0.16f); path.lineTo(0.45f, -0.2f)
+        path.close()
+        fill.color = col(0x38BDF8, a)
+        c.drawPath(path, fill)
+        fill.color = col(0xE0F7FF, 0.8f * a)
+        c.drawCircle(0.52f, -0.07f, 0.06f, fill)
+        for (sd in 0..1) {                                     // twin engine flames
+            val sg = if (sd == 0) 1f else -1f
+            fill.color = col(CYAN, 0.55f * a); c.drawCircle(-1.3f, sg * 0.2f, 0.26f, fill)
+            fill.color = col(0xE0F7FF, 0.95f * a); c.drawCircle(-1.28f, sg * 0.2f, 0.12f, fill)
+        }
         c.restore()
     }
 
     private fun crown(c: Canvas, x: Float, y: Float, r: Float, t: Float, a: Float) {
-        fill.color = col(BONE, a)
-        c.drawCircle(x, y, r * 0.66f, fill)
-        line.strokeWidth = r * 0.08f
-        line.color = col(GOLD, 0.7f * a)
-        c.drawCircle(x, y, r * 0.88f, line)
-        // a rotating three-point crown halo
-        line.strokeWidth = r * 0.1f
-        line.color = col(GOLD, a)
-        val base = t * 1.4f
-        path.reset()
-        for (j in 0 until 6) { // alternating peaks and valleys: three points
-            val an = base + j * (TWO_PI / 6f)
-            val rr = if (j % 2 == 0) r * 1.55f else r * 1.08f
-            val px = x + cos(an) * rr; val py = y + sin(an) * rr
-            if (j == 0) path.moveTo(px, py) else path.lineTo(px, py)
+        fill.color = col(GOLD, 0.14f * a)
+        c.drawCircle(x, y, r * 1.5f, fill)
+        line.strokeWidth = r * 0.03f
+        line.color = col(GOLD, 0.3f * a)
+        c.drawCircle(x, y, r * 1.5f, line)
+        // a gilded ring tilted round the orb: far half behind, near half in front
+        for (side in 0..1) {
+            if (side == 1) {
+                fill.color = col(0xFFE9A8, a)
+                c.drawCircle(x, y, r * 0.82f, fill)
+                fill.color = col(0xFFFBEB, a)
+                c.drawCircle(x, y, r * 0.62f, fill)
+                fill.color = col(0xFFFFFF, 0.9f * a)
+                c.drawCircle(x - r * 0.1f, y - r * 0.1f, r * 0.34f, fill)
+            }
+            c.save(); c.translate(x, y); c.rotate(-36f + 5f * sin(t * 0.8f))
+            oval.set(-r * 1.25f, -r * 0.78f, r * 1.25f, r * 0.78f)
+            line.strokeWidth = r * 0.17f; line.color = col(GOLD, (if (side == 0) 0.6f else 1f) * a)
+            c.drawArc(oval, if (side == 0) 180f else 0f, 180f, false, line)
+            line.strokeWidth = r * 0.05f; line.color = col(0xFFF3C4, (if (side == 0) 0.5f else 0.95f) * a)
+            c.drawArc(oval, if (side == 0) 180f else 0f, 180f, false, line)
+            c.restore()
         }
-        path.close()
+        // a small gold crown riding the upper right of the orb
+        c.save()
+        c.translate(x + r * 0.78f, y - r * 0.95f + sin(t * 2.2f) * r * 0.05f)
+        c.rotate(24f)
+        path.reset()
+        path.moveTo(-0.55f * r, 0.32f * r); path.lineTo(-0.58f * r, -0.42f * r); path.lineTo(-0.28f * r, -0.08f * r); path.lineTo(0f, -0.72f * r)
+        path.lineTo(0.28f * r, -0.08f * r); path.lineTo(0.58f * r, -0.42f * r); path.lineTo(0.55f * r, 0.32f * r); path.close()
+        fill.color = col(GOLD, a)
+        c.drawPath(path, fill)
+        line.strokeWidth = r * 0.06f; line.color = col(0xFFF3C4, 0.9f * a)
         c.drawPath(path, line)
+        c.restore()
     }
 
     private fun eclipse(c: Canvas, x: Float, y: Float, r: Float, t: Float, a: Float) {
-        // the tilted accretion ring behind the disc, the disc, then the photon rim and the near half of the ring
-        c.save()
-        c.translate(x, y)
-        c.rotate(-18f + 6f * sin(t * 0.8f))
-        line.strokeWidth = r * 0.12f
-        line.color = col(GOLD, 0.65f * a)
-        ring(c, 0f, 0f, r * 1.75f, r * 0.5f, line)
-        c.restore()
-        fill.color = col(OBSIDIAN, a)
-        c.drawCircle(x, y, r * 1.0f, fill)
-        line.strokeWidth = r * 0.1f
-        line.color = col(mixRgb(BONE, GOLD, 0.5f + 0.5f * sin(t * 2f)), a)
-        c.drawCircle(x, y, r * 1.0f, line)
-        // the near half of the accretion ring passes in front of the disc
-        c.save()
-        c.translate(x, y)
-        c.rotate(-18f + 6f * sin(t * 0.8f))
-        line.strokeWidth = r * 0.12f
-        line.color = col(GOLD, 0.95f * a)
-        oval.set(-r * 1.75f, -r * 0.5f, r * 1.75f, r * 0.5f)
-        c.drawArc(oval, 10f, 160f, false, line)
-        c.restore()
+        val tilt = -18f + 6f * sin(t * 0.8f)
+        // far half of the double accretion ring, behind the disc
+        for (side in 0..1) {
+            if (side == 1) {
+                // the corona: stacked gold rings that glow outward from the black disc
+                line.color = col(GOLD, 0.08f * a); line.strokeWidth = r * 0.55f; c.drawCircle(x, y, r * 1.18f, line)
+                line.color = col(GOLD, 0.16f * a); line.strokeWidth = r * 0.3f; c.drawCircle(x, y, r * 1.08f, line)
+                fill.color = col(OBSIDIAN, a)
+                c.drawCircle(x, y, r * 0.98f, fill)
+                line.strokeWidth = r * 0.12f
+                line.color = col(mixRgb(0xFFF3C4, GOLD, 0.5f + 0.5f * sin(t * 2f)), a)
+                c.drawCircle(x, y, r * 1.0f, line)
+            }
+            c.save(); c.translate(x, y); c.rotate(tilt)
+            val sw = if (side == 0) 0.55f else 1f
+            oval.set(-r * 1.9f, -r * 0.52f, r * 1.9f, r * 0.52f)
+            line.strokeWidth = r * 0.13f; line.color = col(GOLD, 0.9f * sw * a)
+            c.drawArc(oval, if (side == 0) 180f else 0f, 180f, false, line)
+            oval.set(-r * 1.65f, -r * 0.42f, r * 1.65f, r * 0.42f)
+            line.strokeWidth = r * 0.05f; line.color = col(0xFFF3C4, 0.8f * sw * a)
+            c.drawArc(oval, if (side == 0) 180f else 0f, 180f, false, line)
+            c.restore()
+        }
     }
 
     // Quantum Prism crystal: an octahedron tumbling in 3D, flat-shaded per facet; vertex order +X -X +Y -Y +Z -Z, faces by sign triple.
@@ -276,20 +352,28 @@ object CosmeticFx {
      * Draws trail [style] (1..6) over the newest [n] samples in [xs]/[ys] (index 0 is the head), tapered in width and opacity from head to tail.
      * [rad] is the orb radius, [f] the screen-edge fade, [t] the clock in seconds. Samples are drawn tail first so the head ends on top.
      */
-    fun trail(c: Canvas, sprites: Sprites, style: Int, xs: FloatArray, ys: FloatArray, n: Int, rad: Float, f: Float, fever: Boolean, t: Float) {
-        if (n < 2) return
+    fun trail(c: Canvas, sprites: Sprites, style: Int, xs0: FloatArray, ys0: FloatArray, n0: Int, rad: Float, f: Float, fever: Boolean, t: Float) {
+        if (n0 < 2) return
         if (style == 6) {
-            helix(c, xs, ys, minOf(n, HELIX_MAX), rad, f, t)
-            sprites.glow(c, Sprites.VIOLET, xs[0], ys[0], rad * 1.4f, 0.25f * f)
+            helix(c, xs0, ys0, minOf(n0, HELIX_MAX), rad, f, t)
+            sprites.glow(c, Sprites.VIOLET, xs0[0], ys0[0], rad * 1.4f, 0.25f * f)
             return
         }
+        // stamp twice as densely: a midpoint between every pair of samples, so the ribbon reads as one smooth stroke and not a string of beads
+        val m = minOf(n0, TRAIL_MAX / 2)
+        for (i in 0 until m) {
+            tx[2 * i] = xs0[i]; ty[2 * i] = ys0[i]
+            if (i + 1 < m) { tx[2 * i + 1] = (xs0[i] + xs0[i + 1]) * 0.5f; ty[2 * i + 1] = (ys0[i] + ys0[i + 1]) * 0.5f }
+        }
+        val n = 2 * m - 1
+        val xs = tx; val ys = ty
         val count = n.toFloat()
         for (k in n - 1 downTo 1) {
             val q = k / count
             val tp = 1f - q
-            val w = rad * (0.30f * tp * tp + 0.03f)           // quadratic taper, head to tail
-            val al = 0.75f * tp * f
-            // local direction (toward the head) and its normal, for the styles that sway sideways
+            val al = f * tp
+            val ab = al * 0.6f                                    // stamps overlap twice as often now, so each is fainter
+            // local direction (toward the head) and its normal, for the styles that sway or run in pairs
             val dx = xs[k - 1] - xs[minOf(k + 1, n - 1)]
             val dy = ys[k - 1] - ys[minOf(k + 1, n - 1)]
             val len = Math.sqrt((dx * dx + dy * dy).toDouble()).toFloat()
@@ -297,64 +381,119 @@ object CosmeticFx {
             val ny = if (len > 0.001f) dx / len else 0f
             val x = xs[k]; val y = ys[k]
             when (style) {
-                1 -> { // pulsar beam: cyan to white plasma, a pulse tick every 8 samples
-                    fill.color = col(mixRgb(BONE, CYAN, q), al)
-                    c.drawCircle(x, y, w * 1.15f, fill)
-                    if (k % 8 == 0) {
-                        line.strokeWidth = w * 0.5f + 0.8f
-                        line.color = col(BONE, al)
-                        c.drawLine(x + nx * w * 2.2f, y + ny * w * 2.2f, x - nx * w * 2.2f, y - ny * w * 2.2f, line)
+                1 -> { // neutron stream: a wide cyan-to-white plasma ribbon, bright streaks, and tilted hoops spun off along it
+                    val hw = rad * (0.08f + 0.7f * tp * tp)
+                    fill.color = col(CYAN, 0.07f * ab)
+                    c.drawCircle(x, y, hw * 2.2f, fill)
+                    fill.color = col(mixRgb(0xE0F7FF, CYAN, q), 0.34f * ab + 0.06f * f * tp)
+                    c.drawCircle(x, y, hw, fill)
+                    fill.color = col(BONE, 0.6f * ab)
+                    c.drawCircle(x, y, hw * 0.32f, fill)
+                    if (k % 4 == 0) {
+                        line.strokeWidth = 1f
+                        line.color = col(0xE0F7FF, 0.4f * al)
+                        c.drawLine(x + nx * hw * 0.5f, y + ny * hw * 0.5f, xs[k - 1] + nx * hw * 0.5f, ys[k - 1] + ny * hw * 0.5f, line)
+                    }
+                    if (k % 14 == 6 && tp > 0.12f) {
+                        c.save(); c.translate(x, y); c.rotate(Math.atan2(dy.toDouble(), dx.toDouble()).toFloat() * DEG + 90f + 22f)
+                        line.strokeWidth = 1.2f
+                        line.color = col(CYAN, 0.6f * al)
+                        ring(c, 0f, 0f, rad * (0.45f + 0.85f * tp), rad * 0.24f, line)
+                        c.restore()
                     }
                 }
-                2 -> { // solar firewall: wide turbulent flame, shedding embers
-                    val sway = sin(t * 22f + k * 1.3f) * rad * 0.16f * q
-                    fill.color = col(if (q < 0.5f) mixRgb(ORANGE, CRIMSON, q * 2f) else mixRgb(CRIMSON, EMBER_DARK, (q - 0.5f) * 2f), al)
-                    c.drawCircle(x + nx * sway, y + ny * sway, w * 1.7f, fill)
-                    if (k % 5 == 0) {
-                        val away = sin(k * 2.3f) * rad * (0.5f + 1.1f * q)
-                        fill.color = col(ORANGE, 0.8f * tp * f)
-                        c.drawCircle(x + nx * away, y + ny * away, 1.5f, fill)
-                    }
-                }
-                3 -> { // twin afterburner: two ion streams from the rear nozzles, amber at the ignition tips
-                    val off = rad * 0.36f
-                    val tip = if (k < 5) 1f - k / 5f else 0f
-                    val cc = col(mixRgb(CYAN, 0xF59E0B, tip), al)
-                    fill.color = cc
-                    c.drawCircle(x + nx * off, y + ny * off, w * 0.8f, fill)
-                    c.drawCircle(x - nx * off, y - ny * off, w * 0.8f, fill)
-                }
-                4 -> { // gilded flame: champagne gold to amber, with slow gold-leaf diamonds
-                    fill.color = col(mixRgb(GOLD, AMBER, q), al)
-                    c.drawCircle(x, y, w * 1.25f, fill)
+                2 -> { // firewall: a broad flame ribbon, white-gold at the head to crimson at the tail, with lashing tongues and embers
+                    val lick = 1f + 0.2f * sin(t * 20f + k * 1.3f)
+                    val hw = rad * (0.12f + 0.8f * Math.pow(tp.toDouble(), 1.2).toFloat()) * lick
+                    val body = if (q < 0.45f) mixRgb(0xFFD27A, ORANGE, q / 0.45f) else mixRgb(ORANGE, CRIMSON, ((q - 0.45f) / 0.55f).coerceIn(0f, 1f))
+                    fill.color = col(CRIMSON, 0.10f * ab)
+                    c.drawCircle(x, y, hw * 1.9f, fill)
+                    fill.color = col(body, 0.5f * ab + 0.08f * f * tp)
+                    c.drawCircle(x, y, hw, fill)
+                    if (tp > 0.35f) { fill.color = col(0xFFF1B8, 0.5f * al); c.drawCircle(x, y, hw * 0.42f, fill) }
                     if (k % 6 == 0) {
+                        val sway = sin(t * 17f + k * 0.9f) * hw * 0.95f
+                        fill.color = col(mixRgb(ORANGE, CRIMSON, q), 0.4f * al)
+                        c.drawCircle(x + nx * sway, y + ny * sway, hw * 0.5f, fill)
+                    }
+                    if (k % 8 == 0) {
+                        val away = sin(k * 2.3f) * rad * (0.7f + 1.3f * q)
+                        fill.color = col(0xFFB347, 0.85f * al)
+                        c.drawCircle(x + nx * away, y + ny * away, 1.1f + 0.8f * tp, fill)
+                    }
+                }
+                3 -> { // twin afterburner: two slender ion streams from the nozzles, white at the nozzle fading to cyan, with ion motes
+                    val off = rad * 0.4f * (1f + 0.35f * q)
+                    val hw = rad * (0.06f + 0.13f * tp)
+                    for (sd in 0..1) {
+                        val sg = if (sd == 0) 1f else -1f
+                        val px = x + nx * off * sg; val py = y + ny * off * sg
+                        fill.color = col(CYAN, 0.10f * ab)
+                        c.drawCircle(px, py, hw * 3.2f, fill)
+                        fill.color = col(mixRgb(0xE0F7FF, CYAN, q), 0.75f * ab)
+                        c.drawCircle(px, py, hw, fill)
+                        fill.color = col(0xFFFFFF, 0.9f * ab)
+                        c.drawCircle(px, py, hw * 0.4f, fill)
+                    }
+                    if (k % 12 == 4) {
+                        val side = sin(k * 3.1f) * off * 1.9f
+                        fill.color = col(CYAN, 0.8f * al)
+                        c.drawCircle(x + nx * side, y + ny * side, 1.3f, fill)
+                    }
+                }
+                4 -> { // gilded flame: a wide champagne-to-amber ribbon scattered with gold-leaf dust and slow diamonds
+                    val hw = rad * (0.10f + 0.7f * Math.pow(tp.toDouble(), 1.3).toFloat())
+                    fill.color = col(GOLD, 0.09f * ab)
+                    c.drawCircle(x, y, hw * 2.0f, fill)
+                    fill.color = col(mixRgb(0xFFF0C0, if (q > 0.6f) AMBER else GOLD, q), 0.5f * ab + 0.06f * f * tp)
+                    c.drawCircle(x, y, hw, fill)
+                    fill.color = col(0xFFFBEB, 0.65f * ab)
+                    c.drawCircle(x, y, hw * 0.34f, fill)
+                    if (k % 3 != 1) {
+                        val side = sin(k * 1.9f + 3.1f) * hw * 1.7f
+                        val tw = 0.5f + 0.5f * sin(t * 9f + k * 2.1f)
+                        fill.color = col(GOLD, 0.9f * al * tw)
+                        c.drawCircle(x + nx * side, y + ny * side, 0.9f + 1.2f * tp, fill)
+                    }
+                    if (k % 18 == 8) {
                         val side = sin(k * 1.7f) * rad * (0.5f + 0.9f * q)
                         val px = x + nx * side; val py = y + ny * side
-                        val s = 1.4f + 2.2f * tp
+                        val sz = 1.6f + 2.2f * tp
                         path.reset()
-                        path.moveTo(px, py - s); path.lineTo(px + s, py); path.lineTo(px, py + s); path.lineTo(px - s, py); path.close()
-                        fill.color = col(GOLD, 0.7f * tp * f)
+                        path.moveTo(px, py - sz); path.lineTo(px + sz, py); path.lineTo(px, py + sz); path.lineTo(px - sz, py); path.close()
+                        fill.color = col(0xFFF3C4, 0.8f * al)
                         c.drawPath(path, fill)
                     }
                 }
-                5 -> { // accretion warp: golden edges round a dark centre channel, with faint gravitational ripples
-                    fill.color = col(GOLD, al)
-                    c.drawCircle(x, y, w * 1.5f, fill)
-                    fill.color = col(OBSIDIAN, 0.85f * tp * f)
-                    c.drawCircle(x, y, w * 0.8f, fill)
-                    if (k % 18 == 9) {
-                        line.strokeWidth = 1.2f
-                        line.color = col(GOLD, 0.35f * tp * f)
-                        c.drawCircle(x, y, rad * (0.7f + 1.4f * q), line)
+                5 -> { // accretion warp: a golden swirl that thins to a long amber tail, with nested gravitational ripples across it
+                    val hw = rad * (0.10f + 0.75f * Math.pow(tp.toDouble(), 1.2).toFloat())
+                    fill.color = col(GOLD, 0.08f * ab)
+                    c.drawCircle(x, y, hw * 2.2f, fill)
+                    fill.color = col(mixRgb(0xFCE7A8, AMBER, q), 0.4f * ab + 0.05f * f * tp)
+                    c.drawCircle(x, y, hw, fill)
+                    fill.color = col(0xFFF3C4, 0.55f * ab)
+                    c.drawCircle(x, y, hw * 0.3f, fill)
+                    if (k % 20 == 10 && tp > 0.1f) {
+                        c.save(); c.translate(x, y); c.rotate(Math.atan2(dy.toDouble(), dx.toDouble()).toFloat() * DEG + 90f + 16f)
+                        line.strokeWidth = 1.3f
+                        for (j in 0..1) {
+                            line.color = col(GOLD, (0.5f - 0.2f * j) * al)
+                            val sc = 1f - 0.3f * j
+                            ring(c, 0f, 0f, rad * (0.7f + 1.1f * q) * sc, rad * (0.28f + 0.4f * q) * sc, line)
+                        }
+                        c.restore()
                     }
                 }
             }
         }
         // the head of a bright trail gets a little bloom so it joins the orb
-        if (style != 0) sprites.glow(c, if (fever) Sprites.GOLD else Sprites.CYAN, xs[0], ys[0], rad * 1.4f, 0.25f * f)
+        if (style != 0) sprites.glow(c, if (fever || style == 4 || style == 5) Sprites.GOLD else if (style == 2) Sprites.ORANGE else Sprites.CYAN, xs[0], ys[0], rad * 1.4f, 0.25f * f)
     }
 
     private const val HELIX_MAX = 96
+    private const val TRAIL_MAX = 192
+    private val tx = FloatArray(TRAIL_MAX)
+    private val ty = FloatArray(TRAIL_MAX)
     private val hax = FloatArray(HELIX_MAX)
     private val hay = FloatArray(HELIX_MAX)
     private val hbx = FloatArray(HELIX_MAX)
@@ -430,7 +569,7 @@ object CosmeticFx {
                 val pulse = 0.5f + 0.5f * sin(t * 4f * TWO_PI)
                 sprites.glow(c, if (fever) Sprites.GOLD else Sprites.CYAN, x, y, rad * (3.1f + 0.7f * pulse) * k, (0.55f + 0.2f * pulse) * f)
                 line.strokeWidth = 1f
-                line.color = col(if (fever) GOLD else CYAN, 0.22f * f)
+                line.color = col(if (fever) GOLD else CYAN, 0.12f * f)
                 c.drawCircle(x, y, rad * 4.4f * k, line)
             }
             2 -> { // thermal bloom: a warm heat halo with a shimmering ring
