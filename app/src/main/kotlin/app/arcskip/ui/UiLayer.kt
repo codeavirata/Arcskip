@@ -58,6 +58,8 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         fun startTutorial(done: () -> Unit)
         /** The signed-in Google Play Games name, or null when nobody is signed in. Answers on the main thread. */
         fun googleName(done: (String?) -> Unit)
+        /** Opens Google's sign-in for Play Games; answers the player's name, or null when they did not sign in. */
+        fun googleSignIn(done: (String?) -> Unit)
 
         // Shop and ads
         fun shopState(): ShopState
@@ -667,6 +669,12 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
 
     // ---- Settings -------------------------------------------------------------------------------------------------------
 
+    /** The Settings row that opens Google's Play Games sign-in; absent when Play Games is not configured in this build. */
+    private fun googleRow(): Array<ListRow> = if (!host.playGamesAvailable) emptyArray() else arrayOf(
+        NavRow(context, "Google Play Games", "Sign in to show your name and join leagues", null) {
+            host.googleSignIn { g -> post { Toast.makeText(context, if (g != null) "Signed in as $g" else "Google Play Games sign-in did not finish.", Toast.LENGTH_SHORT).show(); if (g != null) goto(Screen.SETTINGS) } }
+        })
+
     private fun group(title: String, vararg rows: ListRow): View {
         val box = column()
         box.addView(full(Ui.label(context, title, Ui.DIM, 10.5f).also { it.gravity = Gravity.START; it.setPadding(Ui.dp(context, 4f), 0, 0, Ui.dp(context, 8f)) }))
@@ -694,6 +702,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         c.addView(full(group(
             "Profile",
             NavRow(context, "Pilot name", "Shown on the leaderboards", host.playerName) { askName { goto(Screen.SETTINGS) } },
+            *googleRow(),
             NavRow(context, "Pilot card", if (host.founderSince() != null) "Founder since " + host.founderSince() else "Your record, Flight Log and Legacy crest", null, Ui.GOLD) { goto(Screen.PILOT) },
         ), 20f))
         c.addView(full(group(
@@ -847,12 +856,19 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
             val who = Ui.text(context, "", Ui.LABEL, Ui.DIM)
             who.visibility = View.GONE
             c.addView(full(who, 12f))
+            val btn = GlowButton(context, "GOOGLE PLAY GAMES", GlowButton.Kind.GHOST)
+            var signedIn = false
+            btn.setOnClickListener {
+                if (signedIn) host.openPlayGames()
+                else host.googleSignIn { g -> post { if (g != null) goto(Screen.RANKS) else Toast.makeText(context, "Google Play Games sign-in did not finish.", Toast.LENGTH_SHORT).show() } }
+            }
+            c.addView(full(btn, 6f))
             host.googleName { g ->
                 if (mine != token || screen != Screen.RANKS || g == null) return@googleName
+                signedIn = true
                 who.text = "Signed in as $g"
                 who.visibility = View.VISIBLE
             }
-            c.addView(full(GlowButton(context, "GOOGLE PLAY GAMES", GlowButton.Kind.GHOST).also { it.setOnClickListener { host.openPlayGames() } }, 6f))
         }
         // the pilot's name stays under the board, whatever the list's length
         val pilot = glassColumn(context).also { it.addView(full(NavRow(context, "Your pilot name", "Tap to change it", host.playerName) { askName { goto(Screen.RANKS) } }.also { r -> r.last = true })) }

@@ -42,6 +42,7 @@ class FakeHost(val variant: String) : UiLayer.Host {
     override fun coachFinished() {}
     override fun startTutorial(done: () -> Unit) {}
     override fun googleName(done: (String?) -> Unit) { done(null) }
+    override fun googleSignIn(done: (String?) -> Unit) { done(null) }
     override fun shopState() = ShopState(removeAds = variant == "owned", founders = variant == "owned", removeAdsPrice = "₹199", foundersPrice = "₹499", testMode = true)
     override fun buy(removeAds: Boolean, done: (String) -> Unit) {}
     override fun restorePurchases(done: (String) -> Unit) {}
