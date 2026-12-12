@@ -81,4 +81,22 @@ object PlayGamesProfile {
             done(null)
         }
     }
+
+    /**
+     * Asks Google to sign the player in (its own consent sheet appears when needed), then reads the display name.
+     * Calls [done] on the main thread with the name, or null when the player declined or sign-in failed. (verified: GamesSignInClient.signIn() -> Task<AuthenticationResult>)
+     */
+    fun signIn(activity: Activity, done: (String?) -> Unit) {
+        try {
+            PlayGames.getGamesSignInClient(activity).signIn().addOnCompleteListener { r ->
+                if (!r.isSuccessful || r.result?.isAuthenticated != true) {
+                    Log.w("ArcSkipPgs", "sign-in not completed: ${r.exception?.javaClass?.simpleName ?: "declined"}")
+                    done(null)
+                } else load(activity, done)
+            }
+        } catch (e: Exception) {
+            Log.w("ArcSkipPgs", "sign-in failed: ${e.javaClass.simpleName}")
+            done(null)
+        }
+    }
 }

@@ -43,6 +43,15 @@ class MainActivity : Activity() {
     private var focused = false
     private var backCallback: OnBackInvokedCallback? = null
 
+    /** The first time the game opens with Play Games configured, Google's own sign-in sheet is offered once; after that the Ranks and Settings screens carry the button. */
+    private fun offerGoogleSignIn() {
+        if (!services.leaderboardAvailable) return
+        val prefs = getSharedPreferences("arcskip_pgs", MODE_PRIVATE)
+        if (prefs.getBoolean("offered", false)) return
+        prefs.edit().putBoolean("offered", true).apply()
+        app.arcskip.boards.android.PlayGamesProfile.signIn(this) { n -> if (n != null) store.adoptGoogleName(n) }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowSetup.apply(this)
@@ -69,6 +78,7 @@ class MainActivity : Activity() {
         }
         setContentView(root)
         services.onActivityCreated(this, root)
+        offerGoogleSignIn()
         game.requestFocus()
         observer = PostureObserver(this, game) { plan -> game.submitPlan(plan) }
         observer.hand = readHand()
@@ -179,6 +189,13 @@ class MainActivity : Activity() {
         override val playGamesAvailable: Boolean get() = services.leaderboardAvailable
         override fun openPlayGames() = services.showLeaderboard(this@MainActivity)
         override fun coachFinished() { services.onCoachFinished() }
+        override fun googleSignIn(done: (String?) -> Unit) {
+            if (!services.leaderboardAvailable) { done(null); return }
+            app.arcskip.boards.android.PlayGamesProfile.signIn(this@MainActivity) { n ->
+                if (n != null) store.adoptGoogleName(n)
+                done(n)
+            }
+        }
         override fun googleName(done: (String?) -> Unit) {
             if (!services.leaderboardAvailable) { done(null); return }
             app.arcskip.boards.android.PlayGamesProfile.load(this@MainActivity) { n ->
