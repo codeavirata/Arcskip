@@ -899,28 +899,31 @@ object SimUnitTests {
             h.check(hasEvent(g, Sim.EV_TIER), "tier event")
         }
 
-        h.test("hazards: each kind appears at its tier and never earlier") {
-            val seen = Array(Tuning.TIERS) { IntArray(9) }
+        h.test("hazards (s12): each of the ordinary kinds appears from its own tier and never earlier") {
+            val seen = Array(Tuning.TIERS) { IntArray(24) }
             for (t in 0 until Tuning.TIERS) {
                 for (seed in 1L..300L) {
                     val s = newSim(seed = seed * 2654435761L, idx = Tuning.TIER_FROM[t] + 4)
                     for (i in 0 until Sim.HCAP) {
                         val k = s.hKind[i]
                         if (k == Sim.H_NONE) continue
-                        val tierOfGap = Tuning.tierOf(s.hGap[i] + 1)
-                        seen[tierOfGap][k]++
+                        seen[Tuning.tierOf(s.hGap[i] + 1)][k]++
                     }
                 }
             }
-            for (k in 1..8) h.eq(seen[0][k], 0, "no hazards in tier 0 (kind $k)")
-            h.check(seen[1][Sim.H_SINGLE] > 0, "singles in tier 1")
-            h.eq(seen[1][Sim.H_PAIR] + seen[1][Sim.H_WELL] + seen[1][Sim.H_COMET], 0, "only singles in tier 1")
-            h.check(seen[2][Sim.H_PAIR] > 0, "pairs in tier 2")
-            h.eq(seen[2][Sim.H_WELL] + seen[2][Sim.H_COMET], 0, "no wells or comets before tier 3 / 4")
-            h.check(seen[3][Sim.H_WELL] > 0, "wells in tier 3")
-            h.eq(seen[3][Sim.H_COMET], 0, "no comets before tier 4")
-            h.check(seen[4][Sim.H_COMET] > 0, "comets in tier 4")
-            for (t in 5 until Tuning.TIERS) h.check(seen[t][Sim.H_WELL] > 0 && seen[t][Sim.H_COMET] > 0 && seen[t][Sim.H_PAIR] > 0, "every kind except singles-only appears in level ${t + 1}")
+            for (k in 1..21) h.eq(seen[0][k], 0, "no hazards in sector 1 (kind $k)")
+            for (k in Tuning.POOL_KIND.indices) {
+                val kind = Tuning.POOL_KIND[k]
+                val from = Tuning.POOL_FROM[k]
+                for (t in 0 until from) h.eq(seen[t][kind], 0, "kind $kind never before sector ${from + 1} (seen in sector ${t + 1})")
+                h.check((from..from + 2).sumOf { seen[it][kind] } > 0, "kind $kind shows up in its first three sectors (sector ${from + 1})")
+                h.check((from + 3..Tuning.TIERS - 1).filter { it < Tuning.TIERS }.sumOf { seen[it][kind] } > 0 || from + 3 >= Tuning.TIERS, "kind $kind stays in the pool")
+            }
+            // each world introduces its own four (or two) hazards: the first sector of a world already holds the first of them
+            h.check(seen[1][Sim.H_SINGLE] > 0 && seen[3][Sim.H_RING] > 0 && seen[5][Sim.H_FLARE] > 0 && seen[7][Sim.H_MINE] > 0, "world 1: asteroid field, debris ring, solar flare, drift mine")
+            h.check(seen[10][Sim.H_TETHER] > 0 && seen[12][Sim.H_WELL] > 0 && seen[14][Sim.H_BEACON] > 0 && seen[16][Sim.H_GATE] > 0, "world 2: tether, well, beacon, split gate")
+            h.check(seen[20][Sim.H_PAIR] > 0 && seen[24][Sim.H_EMP] > 0 && seen[26][Sim.H_RICO] > 0, "world 3: rotor, EMP, ricochet")
+            h.check(seen[30][Sim.H_COMET] > 0 && seen[32][Sim.H_ION] > 0 && seen[34][Sim.H_PHASE] > 0 && seen[36][Sim.H_REPEL] > 0, "world 4: comets, ion storm, phase barrier, repulsor")
         }
 
         h.test("levels: fifty tiers, the table only gets harder, and the last level is endless") {
@@ -1086,8 +1089,8 @@ object SimUnitTests {
             h.check(hidden in 120..140 && warn in 30..40 && seen > 300, "a 4 s cycle hides for about 27 percent and warns for about 7 (hidden=$hidden warn=$warn)")
         }
 
-        h.test("s11 worlds: belts from sector 11, black holes and hide-and-seek planets from 21, pirates from 31, never earlier; a gap holds one special or ordinary hazards") {
-            val belt = IntArray(Tuning.TIERS); val hole = IntArray(Tuning.TIERS); val pirate = IntArray(Tuning.TIERS); val hide = IntArray(Tuning.TIERS)
+        h.test("s12 worlds: belts from sector 11, hiders from 21, pirates from 23, black holes from 41, cascades from 44, never earlier; a gap holds one special or ordinary hazards") {
+            val belt = IntArray(Tuning.TIERS); val hole = IntArray(Tuning.TIERS); val pirate = IntArray(Tuning.TIERS); val hide = IntArray(Tuning.TIERS); val casc = IntArray(Tuning.TIERS)
             var mixed = 0
             for (t in 0 until Tuning.TIERS) {
                 for (seed in 1L..120L) {
@@ -1099,6 +1102,7 @@ object SimUnitTests {
                         when (k) {
                             Sim.H_BELT -> { belt[tg]++; specialGap.add(g) }
                             Sim.H_HOLE -> { hole[tg]++; specialGap.add(g) }
+                            Sim.H_CASC -> { casc[tg]++; specialGap.add(g) }
                             Sim.H_PIRATE -> { pirate[tg]++; specialGap.add(g) }
                             Sim.H_SHOT -> specialGap.add(g)
                             else -> ordinaryGap.add(g)
@@ -1108,14 +1112,297 @@ object SimUnitTests {
                     for (i in 0 until Sim.PCAP) if (s.pIdx[i] >= 0 && s.pKind[i] == Sim.M_HIDE) hide[Tuning.tierOf(s.pIdx[i])]++
                 }
             }
-            for (t in 0 until 10) h.eq(belt[t] + hole[t] + pirate[t] + hide[t], 0, "sector ${t + 1} is the s10 game")
-            for (t in 0 until 20) h.eq(hole[t] + hide[t], 0, "no black holes or hiders before sector 21 ($t)")
-            for (t in 0 until 30) h.eq(pirate[t], 0, "no pirates before sector 31 ($t)")
+            for (t in 0 until 10) h.eq(belt[t] + hole[t] + pirate[t] + hide[t] + casc[t], 0, "sector ${t + 1} has no special hazards")
+            for (t in 0 until 10) h.eq(belt[t], 0, "no belts before sector 11 ($t)")
+            for (t in 0 until 20) h.eq(hide[t], 0, "no hiders before sector 21 ($t)")
+            for (t in 0 until 22) h.eq(pirate[t], 0, "no pirates before sector 23 ($t)")
+            for (t in 0 until 40) h.eq(hole[t], 0, "no black holes before sector 41 ($t)")
+            for (t in 0 until 43) h.eq(casc[t], 0, "no cascades before sector 44 ($t)")
             h.check((10..19).sumOf { belt[it] } > 0, "belts in world 2")
-            h.check((20..29).sumOf { hole[it] } > 0 && (20..29).sumOf { hide[it] } > 0, "holes and hiders in world 3")
-            h.check((30..39).sumOf { pirate[it] } > 0, "pirates in world 4")
-            h.check(pirate[45] > 0 && hole[45] > 0 && belt[45] > 0 && hide[45] > 0, "all four in world 5")
+            h.check((20..29).sumOf { hide[it] } > 0 && (22..39).sumOf { pirate[it] } > 0, "hiders and pirates in world 3")
+            h.check((40..49).sumOf { hole[it] } > 0 && (43..49).sumOf { casc[it] } > 0, "black holes and cascades in world 5")
+            h.check(pirate[45] > 0 && hole[45] > 0 && belt[45] > 0 && hide[45] > 0 && casc[45] > 0, "all five in sector 46")
             h.eq(mixed, 0, "a special hazard takes the whole gap")
+        }
+
+        h.test("s12 rotors: from world 3 a rotor has two or three arms, numbered in hDir, three arms always as a set of three") {
+            var two = 0; var three = 0; var badSet = 0
+            for (seed in 1L..400L) {
+                val s = newSim(seed = seed * 7919L, idx = Tuning.TIER_FROM[24] + 4)
+                val arms = HashMap<Int, IntArray>()
+                for (i in 0 until Sim.HCAP) if (s.hKind[i] == Sim.H_PAIR) {
+                    val n = s.hDir[i] and 15; val idx = (s.hDir[i] shr 4) and 15
+                    val c = arms.getOrPut(s.hGap[i] * 4 + n) { IntArray(4) }
+                    c[idx]++
+                }
+                for ((key, c) in arms) {
+                    val n = key and 3
+                    if (n == 2) { two++; if (c[0] < 1 || c[0] != c[1] || c[2] != 0) badSet++ }
+                    else if (n == 3) { three++; if (c[0] < 1 || c[0] != c[1] || c[1] != c[2]) badSet++ }
+                    else badSet++
+                }
+            }
+            h.check(two > 0 && three > 0, "both two-arm and three-arm rotors appear (two=$two three=$three)")
+            h.eq(badSet, 0, "each rotor is complete")
+        }
+
+        h.test("s12 debris ring: lethal on its band everywhere but the 70 degree gap, follows its planet") {
+            fun setup(gapAngle: Int): Pair<Sim, Int> {
+                val s = newSim(); isolate(s, keepAhead = 1); s.planetGravity = false; s.magnus = false
+                val slot = (s.hostIdx + 1) and (Sim.PCAP - 1)
+                val i = addHazard(s, Sim.H_RING, 0, 0, 0)
+                s.hKind[i] = Sim.H_RING; s.hGap[i] = s.hostIdx
+                s.hR[i] = fx(Tuning.RING_BAND_U); s.hAmp[i] = fx(220); s.hPh0[i] = gapAngle
+                return Pair(s, slot)
+            }
+            fun orbAt(s: Sim, slot: Int, ang: Int, rad: Int) = fly(s, s.pX[slot] + mulQ30(rad, Trig.cosQ30(ang)), s.pY[slot] + mulQ30(rad, Trig.sinQ30(ang)), 0, 0)
+            val gap = 0
+            var (s, slot) = setup(gap)
+            s.step(false)
+            orbAt(s, slot, gap, fx(220)); s.step(false)
+            h.eq(s.state, Sim.FLYING, "through the middle of the gap")
+            orbAt(s, slot, 25 * Tuning.ONE_DEGREE_BRAD, fx(220)); s.step(false)
+            h.eq(s.state, Sim.FLYING, "25 degrees off the gap centre is still inside it")
+            orbAt(s, slot, 50 * Tuning.ONE_DEGREE_BRAD, fx(220)); s.step(false)
+            h.eq(s.state, Sim.DEAD, "50 degrees off the gap centre hits the band")
+            h.eq(s.killKind, Sim.H_RING, "killed by the ring")
+            val (t, slot2) = setup(gap)
+            t.step(false)
+            orbAt(t, slot2, BRAD_HALF, fx(220)); t.step(false)
+            h.eq(t.state, Sim.DEAD, "the far side of the ring is solid")
+            val (u, slot3) = setup(gap)
+            u.step(false)
+            orbAt(u, slot3, BRAD_HALF, fx(170)); u.step(false)
+            h.eq(u.state, Sim.FLYING, "inside the ring is safe")
+            val (w, slot4) = setup(gap)
+            w.shield = 1
+            w.step(false)
+            orbAt(w, slot4, BRAD_HALF, fx(220)); w.step(false)
+            h.eq(w.state, Sim.FLYING, "a shield absorbs the hit")
+            h.eq(w.shield, 0, "and is spent")
+            // it turns: the gap centre is its phase
+            val (v, _) = setup(0)
+            v.hOmega[0] = ((1L shl 32) / 240).toInt()
+            val a0 = v.hAng[0]
+            for (n in 0 until 60) v.step(false)
+            h.check(v.hAng[0] != a0, "the gap turns")
+        }
+
+        h.test("s12 solar flare: lethal only while the burst ring passes over the orb") {
+            fun setup(cycle: Int): Pair<Sim, Int> {
+                val s = newSim(); isolate(s, keepAhead = 1); s.planetGravity = false; s.magnus = false
+                val slot = (s.hostIdx + 1) and (Sim.PCAP - 1)
+                val i = addHazard(s, Sim.H_FLARE, 0, 0, 0)
+                s.hGap[i] = s.hostIdx; s.hR[i] = fx(160); s.hAmp[i] = fx(130); s.hPh0[i] = cycle shl 20
+                return Pair(s, slot)
+            }
+            val mid = Tuning.FLARE_TEL + Tuning.FLARE_BURST / 2
+            val rb = fx(160) + fx(130) / 2
+            var (s, slot) = setup(mid)
+            fly(s, s.pX[slot] + rb, s.pY[slot], 0, 0); s.step(false)
+            h.eq(s.state, Sim.DEAD, "on the burst ring")
+            h.eq(s.killKind, Sim.H_FLARE, "killed by the flare")
+            val (t, slot2) = setup(mid)
+            fly(t, t.pX[slot2] + rb + fx(60), t.pY[slot2], 0, 0); t.step(false)
+            h.eq(t.state, Sim.FLYING, "ahead of the ring")
+            val (u, slot3) = setup(mid)
+            fly(u, u.pX[slot3] + rb - fx(60), u.pY[slot3], 0, 0); u.step(false)
+            h.eq(u.state, Sim.FLYING, "behind the ring")
+            val (v, slot4) = setup(3000)
+            fly(v, v.pX[slot4] + fx(160) + fx(65), v.pY[slot4], 0, 0); v.step(false)
+            h.eq(v.state, Sim.FLYING, "idle between flares")
+            val (w, slot5) = setup(Tuning.FLARE_TEL / 2)
+            fly(w, w.pX[slot5] + fx(160) + fx(65), w.pY[slot5], 0, 0); w.step(false)
+            h.eq(w.state, Sim.FLYING, "the telegraph does no harm")
+        }
+
+        h.test("s12 drift mine, tether, beacon, split gate, phase barrier: the shape of each hit") {
+            fun mk(kind: Int, x: Int, y: Int): Pair<Sim, Int> {
+                val s = newSim(); isolate(s); s.planetGravity = false; s.magnus = false
+                return Pair(s, addHazard(s, kind, x, y, 0))
+            }
+            // mine
+            var (s, i) = mk(Sim.H_MINE, fx(540), fx(300)); s.hR[i] = fx(22)
+            fly(s, fx(540) + fx(30), fx(300), 0, 0); s.step(false)
+            h.eq(s.state, Sim.DEAD, "mine: inside 22 + 14")
+            h.eq(s.killKind, Sim.H_MINE, "mine kill kind")
+            s = mk(Sim.H_MINE, fx(540), fx(300)).first.also { it.hR[0] = 0 }
+            val (m, mi) = mk(Sim.H_MINE, fx(540), fx(300)); m.hR[mi] = fx(22); m.hAmp[mi] = fx(80); m.hSpeed[mi] = fx(40)
+            m.step(false)
+            h.eq(m.hX[mi], fx(540) + fx(80), "mine: starts at the right end of its ellipse")
+            h.eq(m.hY[mi], fx(300), "mine: on its middle line")
+            m.hOmega[mi] = ((1L shl 32) / 480).toInt()
+            for (n in 0 until 120) m.step(false)
+            h.check(iabs(m.hX[mi] - fx(540)) < fx(2) && iabs(m.hY[mi] - fx(340)) < fx(2), "mine: a quarter turn later it is at the bottom (${m.hX[mi]}, ${m.hY[mi]})")
+            // tether
+            val (t, ti) = mk(Sim.H_TETHER, fx(540), fx(300)); t.hAmp[ti] = fx(80); t.hR[ti] = fx(14)
+            fly(t, fx(540), fx(300), 0, 0); t.step(false)
+            h.eq(t.state, Sim.DEAD, "tether: on the beam")
+            val (t2, _) = mk(Sim.H_TETHER, fx(540), fx(300)); t2.hAmp[0] = fx(80); t2.hR[0] = fx(14)
+            fly(t2, fx(570), fx(345), 0, 0); t2.step(false)
+            h.eq(t2.state, Sim.FLYING, "tether: 45 units off the beam is clear")
+            val (t3, _) = mk(Sim.H_TETHER, fx(540), fx(300)); t3.hAmp[0] = fx(80); t3.hR[0] = fx(14)
+            fly(t3, fx(540) + fx(80), fx(320), 0, 0); t3.step(false)
+            h.eq(t3.state, Sim.DEAD, "tether: on a node")
+            val (t4, _) = mk(Sim.H_TETHER, fx(540), fx(300)); t4.hAmp[0] = fx(80); t4.hR[0] = fx(14)
+            fly(t4, fx(540) + fx(80) + fx(40), fx(300), 0, 0); t4.step(false)
+            h.eq(t4.state, Sim.FLYING, "tether: beyond the end of a node")
+            // beacon: a cone of 18 degrees, 300 long, pointing along +x
+            fun beacon(ox: Int, oy: Int): Sim {
+                val (b, bi) = mk(Sim.H_BEACON, fx(100), fx(300))
+                b.hR[bi] = fx(16); b.hSpeed[bi] = fx(300); b.hDir[bi] = 0; b.hAmp[bi] = 0
+                fly(b, fx(100) + ox, fx(300) + oy, 0, 0); b.step(false)
+                return b
+            }
+            h.eq(beacon(fx(200), 0).state, Sim.DEAD, "beacon: on the axis")
+            h.eq(beacon(fx(200), fx(35)).state, Sim.DEAD, "beacon: inside the cone edge")
+            h.eq(beacon(fx(200), fx(60)).state, Sim.FLYING, "beacon: outside the cone")
+            h.eq(beacon(-fx(100), 0).state, Sim.FLYING, "beacon: behind the lamp")
+            h.eq(beacon(fx(340), 0).state, Sim.FLYING, "beacon: beyond its reach")
+            h.eq(beacon(fx(10), 0).state, Sim.DEAD, "beacon: on the lamp")
+            val (bs, bsi) = mk(Sim.H_BEACON, fx(100), fx(300)); bs.hSpeed[bsi] = fx(300); bs.hDir[bsi] = 0; bs.hAmp[bsi] = Tuning.BEACON_SWEEP
+            bs.hPh0[bsi] = BRAD_QUARTER
+            bs.step(false)
+            h.check(angleDiffAbs(bs.hAng[bsi], Tuning.BEACON_SWEEP) < 1_000_000L, "beacon: the axis sweeps by 55 degrees at the end of its swing")
+            // split gate: two pylons, one each side, closing to a gap of at least 60
+            val (g, gi) = mk(Sim.H_GATE, fx(540), fx(300))
+            g.hR[gi] = fx(26); g.hSpeed[gi] = fx(70); g.hAmp[gi] = fx(80); g.hDir[gi] = -1
+            val gj = addHazard(g, Sim.H_GATE, fx(540), fx(300), fx(26)); g.hSpeed[gj] = fx(70); g.hAmp[gj] = fx(80); g.hDir[gj] = 1
+            g.hPh0[gi] = BRAD_QUARTER * 3; g.hPh0[gj] = BRAD_QUARTER * 3 // sin = -1: the narrowest
+            g.step(false)
+            h.eq(g.hX[gj] - g.hX[gi], 2 * fx(70), "gate: the pylons are 2 x base apart when narrowest")
+            h.check(g.hX[gj] - g.hX[gi] - 2 * fx(26) >= fx(60), "gate: a clear opening of at least 60 units between pylon edges")
+            fly(g, fx(540), fx(300), 0, 0); g.step(false)
+            h.eq(g.state, Sim.FLYING, "gate: the middle of the opening is clear")
+            fly(g, g.hX[gj], fx(300), 0, 0); g.step(false)
+            h.eq(g.state, Sim.DEAD, "gate: a pylon is solid")
+            // phase barrier
+            fun phase(cycle: Int): Sim {
+                val (p, pi) = mk(Sim.H_PHASE, fx(540), fx(300)); p.hR[pi] = fx(100); p.hPh0[pi] = cycle shl 20
+                fly(p, fx(540) + fx(20), fx(300) + fx(8), 0, 0); p.step(false)
+                return p
+            }
+            h.eq(phase(100).state, Sim.DEAD, "phase barrier: solid early in its cycle")
+            h.eq(phase(Tuning.PHASE_SOLID + 50).state, Sim.FLYING, "phase barrier: a ghost late in its cycle")
+        }
+
+        h.test("s12 EMP disruptor: planets stop pulling and a shield is stripped, only inside a field that is up") {
+            fun setup(cycle: Int, inside: Boolean): Sim {
+                val s = newSim(); isolate(s, keepAhead = 1)
+                val i = addHazard(s, Sim.H_EMP, fx(540), fx(200), fx(120)); s.hPh0[i] = cycle shl 20
+                fly(s, if (inside) fx(540) else fx(540) + fx(300), fx(200), 0, 0)
+                s.shield = 1
+                s.step(false)
+                return s
+            }
+            val up = setup(100, true)
+            h.eq(up.velX, 0, "no pull inside the field (x)")
+            h.eq(up.velY, 0, "no pull inside the field (y)")
+            h.eq(up.shield, 0, "shield stripped")
+            h.check(hasEvent(up, Sim.EV_SHIELD_BREAK), "shield break event")
+            val down = setup(Tuning.EMP_ACTIVE + 100, true)
+            h.check(down.velX != 0 || down.velY != 0, "the field is down: planets pull")
+            h.eq(down.shield, 1, "and the shield stays")
+            val out = setup(100, false)
+            h.check(out.velX != 0 || out.velY != 0, "outside the field planets pull")
+            h.eq(out.shield, 1, "and the shield stays")
+        }
+
+        h.test("s12 ricochet shield: bounces the orb off a tilted plate and never kills") {
+            fun setup(tilt: Int): Sim {
+                val s = newSim(); isolate(s); s.planetGravity = false; s.magnus = false
+                val i = addHazard(s, Sim.H_RICO, fx(540), fx(300), fx(60)); s.hSpeed[i] = tilt
+                return s
+            }
+            val s = setup(0)
+            fly(s, fx(540), fx(300) - fx(24), 0, fx(6)); s.step(false)
+            h.eq(s.state, Sim.FLYING, "no kill")
+            h.check(s.velY < 0, "a flat plate sends a falling orb back up (velY=${s.velY})")
+            h.eq(s.velX, 0, "straight back")
+            h.check(hasEvent(s, Sim.EV_RICOCHET), "ricochet event")
+            h.check(s.orbY <= fx(300) - fx(19), "pushed clear of the plate")
+            // tilted by 45 degrees (+x axis rotated towards +y): a falling orb is thrown sideways
+            val t = setup(45 * Tuning.ONE_DEGREE_BRAD)
+            fly(t, fx(540) - fx(10), fx(300) - fx(28), 0, fx(6)); t.step(false); t.step(false); t.step(false)
+            h.eq(t.state, Sim.FLYING, "tilted plate: no kill")
+            h.check(t.velX != 0 && t.velY < fx(6), "tilted plate: deflected sideways (vx=${t.velX} vy=${t.velY})")
+            val u = setup(0)
+            fly(u, fx(540), fx(300) + fx(40), 0, fx(6)); u.step(false)
+            h.check(u.velY > 0 && !hasEvent(u, Sim.EV_RICOCHET), "an orb moving away from the plate is left alone")
+            // the speed is kept
+            val w = setup(0)
+            fly(w, fx(540), fx(300) - fx(24), 0, fx(6)); w.step(false)
+            h.check(iabs(iabs(w.velY) - fx(6)) < fx(1) / 100, "speed is kept")
+        }
+
+        h.test("s12 ion storm: a gust pushes sideways only inside the band, and reverses with its phase") {
+            fun setup(ph: Int, x: Int, y: Int): Sim {
+                val s = newSim(); isolate(s); s.planetGravity = false; s.magnus = false
+                val i = addHazard(s, Sim.H_ION, fx(540), fx(300), fx(60)); s.hAmp[i] = fx(400); s.hSpeed[i] = fx(1) / 50; s.hPh0[i] = ph
+                fly(s, x, y, 0, 0)
+                for (n in 0 until 10) s.step(false)
+                return s
+            }
+            val right = setup(BRAD_QUARTER, fx(540), fx(300))
+            h.check(right.velX > 0, "gust to the right (${right.velX})")
+            val left = setup(BRAD_QUARTER * 3, fx(540), fx(300))
+            h.check(left.velX < 0, "gust to the left (${left.velX})")
+            h.eq(right.velX, -left.velX, "mirror images")
+            val above = setup(BRAD_QUARTER, fx(540), fx(300) - fx(100))
+            h.eq(above.velX, 0, "no gust above the band")
+            val wide = setup(BRAD_QUARTER, fx(540) + fx(500), fx(300))
+            h.eq(wide.velX, 0, "no gust past the band's end")
+            h.eq(right.state, Sim.FLYING, "never lethal")
+        }
+
+        h.test("s12 magnetic repulsor pushes away, the well pulls in, the cascade pulses and its cores kill through a shield") {
+            fun setup(kind: Int, strength: Int): Sim {
+                val s = newSim(); isolate(s); s.planetGravity = false; s.magnus = false
+                val i = addHazard(s, kind, fx(540), fx(300), fx(150)); s.hSpeed[i] = strength
+                fly(s, fx(540) + fx(40), fx(300), 0, 0)
+                s.step(false)
+                return s
+            }
+            h.check(setup(Sim.H_REPEL, -fx(1) / 10).velX > 0, "repulsor: pushed to the right, away")
+            h.check(setup(Sim.H_WELL, fx(1) / 10).velX < 0, "well: pulled to the left, in")
+            h.check(iabs(setup(Sim.H_REPEL, -fx(1) / 10).velX + setup(Sim.H_WELL, fx(1) / 10).velX) <= 2, "equal and opposite")
+            val c = newSim(); isolate(c)
+            val ci = addHazard(c, Sim.H_CASC, fx(540), fx(300), fx(150)); c.hAmp[ci] = fx(22); c.hSpeed[ci] = fx(1) / 10
+            c.hPh0[ci] = BRAD_QUARTER
+            h.eq(c.cascGain(ci), ONE, "cascade at the top of its swell: full pull")
+            c.hPh0[ci] = BRAD_QUARTER * 3
+            h.check(c.cascGain(ci) < 2, "cascade at the bottom: no pull")
+            c.hPh0[ci] = 0
+            h.check(iabs(c.cascGain(ci) - ONE / 2) < 4, "cascade at the middle: half")
+            c.shield = 1
+            c.planetGravity = false; c.magnus = false
+            fly(c, fx(540) + fx(30), fx(300), 0, 0); c.step(false)
+            h.eq(c.state, Sim.DEAD, "the core of a cascade hole kills through a shield")
+            h.eq(c.killKind, Sim.H_CASC, "kill kind")
+            val ok = newSim(); isolate(ok); ok.planetGravity = false; ok.magnus = false
+            val oi = addHazard(ok, Sim.H_CASC, fx(540), fx(300), fx(150)); ok.hAmp[oi] = fx(22); ok.hSpeed[oi] = 0
+            fly(ok, fx(540) + fx(45), fx(300), 0, 0); ok.step(false)
+            h.eq(ok.state, Sim.FLYING, "outside the core is safe")
+        }
+
+        h.test("s12 hazards: a large hazard has its gap to itself, and every gate leaves a clear opening") {
+            var shared = 0; var narrow = 0; var gates = 0; var large = 0
+            val big = intArrayOf(Sim.H_RING, Sim.H_FLARE, Sim.H_TETHER, Sim.H_BEACON, Sim.H_GATE, Sim.H_EMP, Sim.H_RICO, Sim.H_ION, Sim.H_PHASE)
+            for (t in 5 until Tuning.TIERS) {
+                for (seed in 1L..120L) {
+                    val s = newSim(seed = seed * 104729L, idx = Tuning.TIER_FROM[t] + 4)
+                    for (i in 0 until Sim.HCAP) {
+                        val k = s.hKind[i]
+                        if (k == Sim.H_GATE) { gates++; if (2 * (s.hSpeed[i] - s.hR[i]) < fx(60)) narrow++ }
+                        if (k !in big) continue
+                        large++
+                        for (j in 0 until Sim.HCAP) if (s.hKind[j] != Sim.H_NONE && s.hGap[j] == s.hGap[i] && s.hKind[j] != k) shared++
+                    }
+                }
+            }
+            h.check(large > 0 && gates > 0, "large hazards and gates were generated")
+            h.eq(shared, 0, "nothing shares a gap with a large hazard")
+            h.eq(narrow, 0, "every gate leaves at least 60 units between its pylons")
         }
 
         h.test("s11 stats: releases and sweet releases are counted for the run report, and revives clear the kill") {

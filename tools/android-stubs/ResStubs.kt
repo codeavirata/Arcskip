@@ -1,4 +1,5 @@
 package android.content.res
 import android.util.DisplayMetrics
 class Configuration { @JvmField val smallestScreenWidthDp: Int = 360 }
-class Resources { val displayMetrics: DisplayMetrics = DisplayMetrics(); val configuration: Configuration = Configuration() }
+class AssetFileDescriptor { val fileDescriptor: java.io.FileDescriptor = java.io.FileDescriptor(); val startOffset: Long = 0L; val length: Long = 0L; fun close() {} }
+class Resources { val displayMetrics: DisplayMetrics = DisplayMetrics(); val configuration: Configuration = Configuration(); fun openRawResourceFd(id: Int): AssetFileDescriptor? = null }

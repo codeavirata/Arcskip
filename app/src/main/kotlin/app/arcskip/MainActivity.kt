@@ -138,7 +138,7 @@ class MainActivity : Activity() {
     /** Equipped skins to the renderer (main thread; the renderer picks them up on its next frame). */
     private fun applyCosmetics() {
         val t = services.tints()
-        game.setCosmetics(t[0], t[1], t[2], services.orbStyle())
+        game.setCosmetics(t[0], t[1], t[2], services.orbStyle(), services.trailStyle(), services.glowStyle())
     }
 
     /** Which side the player holds the device with; set on the settings screen. */
@@ -163,7 +163,12 @@ class MainActivity : Activity() {
             services.ads.onRunStarted()
             game.restart()
         }
-        override fun toMenu() = game.toMenu()
+        override fun toMenu() {
+            // leaving the tutorial from the pause card counts as skipping it: no reward, and it is not offered again
+            if (game.tutorialActive) { store.coachDone = true; game.stopTutorial() }
+            game.toMenu()
+        }
+        override fun startTutorial(done: () -> Unit) = game.startTutorial(done)
         override fun setHand(left: Boolean) { observer.hand = if (left) Hand.LEFT else Hand.RIGHT }
         override val duelAvailable: Boolean get() = game.duelAvailable
 
@@ -272,6 +277,7 @@ class MainActivity : Activity() {
         override fun locker() = services.locker()
         override fun lockerBuy(id: String) = services.lockerBuy(id)
         override fun lockerEquip(id: String) = services.lockerEquip(id)
+        override fun lockerEquipSet(loadoutId: String) = services.lockerEquipSet(loadoutId)
         override fun lockerTrial(id: String, done: (String) -> Unit) = services.lockerTrial(id, done)
 
         override fun loadLeague(done: (app.arcskip.ui.LeagueView) -> Unit) = services.loadLeague(done)
@@ -280,7 +286,7 @@ class MainActivity : Activity() {
 
         override fun share(score: Int) {
             val send = Intent(Intent.ACTION_SEND).setType("text/plain")
-                .putExtra(Intent.EXTRA_TEXT, "I scored $score in ArcSkip, the one-tap orb game. Can you beat it?")
+                .putExtra(Intent.EXTRA_TEXT, "I scored $score in Arcskip: Space Arcade, the one-tap orb game. Can you beat it?")
             startActivity(Intent.createChooser(send, "Share your score"))
             services.onShared()
         }
@@ -288,7 +294,7 @@ class MainActivity : Activity() {
         override fun shareApp(): Int {
             val send = Intent(Intent.ACTION_SEND).setType("text/plain")
                 .putExtra(Intent.EXTRA_TEXT, "Try ArcSkip, the one-tap orb game: https://play.google.com/store/apps/details?id=$packageName")
-            startActivity(Intent.createChooser(send, "Share ArcSkip"))
+            startActivity(Intent.createChooser(send, "Share Arcskip"))
             return services.onShared()
         }
         override val feedbackAvailable: Boolean get() = services.feedbackAvailable

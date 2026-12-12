@@ -72,10 +72,21 @@ class Autopilot(
         var spin = s.hostSigma * ((rate.toLong() * Tuning.SPIN_NUM / Tuning.SPIN_DEN * TWO_PI_Q16) shr 32).toInt()
         val margin = fx(26)
         for (step in 0 until Tuning.FLIGHT_MAX_TICKS) {
-            // the pull, as in Sim.flightTick (s11: wells and black holes first, hidden planets do not pull)
+            // the pull, as in Sim.flightTick (s11: wells and black holes first, hidden planets do not pull; s12: repulsors, cascades, ion gusts, EMP fields)
+            var jam = false
             for (i in 0 until Sim.HCAP) {
                 val kind = s.hKind[i]
-                if (kind != Sim.H_WELL && kind != Sim.H_HOLE) continue
+                if (kind == Sim.H_ION) {
+                    if (iabs(x - s.hX[i]) <= s.hAmp[i] && iabs(y - s.hY[i]) <= s.hR[i])
+                        vx += mulQ30(s.hSpeed[i], Trig.sinQ30(s.hPh0[i] + ((s.hOmega[i].toLong() * s.worldClock) shr 16).toInt()))
+                    continue
+                }
+                if (kind == Sim.H_EMP) {
+                    val r = s.hR[i]
+                    if (s.cycleOf(i) < Tuning.EMP_ACTIVE && lenSq(s.hX[i] - x, s.hY[i] - y) <= r.toLong() * r) jam = true
+                    continue
+                }
+                if (kind != Sim.H_WELL && kind != Sim.H_HOLE && kind != Sim.H_REPEL && kind != Sim.H_CASC) continue
                 val dx = s.hX[i] - x
                 val dy = s.hY[i] - y
                 val d2 = lenSq(dx, dy)
@@ -84,19 +95,22 @@ class Autopilot(
                 val d = distFromSq(d2)
                 if (d == 0) continue
                 val u = fxDiv(rw - d, rw)
-                val a = fxMul(fxMul(u, u), s.hSpeed[i])
+                var a = fxMul(fxMul(u, u), s.hSpeed[i])
+                if (kind == Sim.H_CASC) a = fxMul(a, s.cascGain(i))
                 vx += (a.toLong() * dx / d).toInt()
                 vy += (a.toLong() * dy / d).toInt()
             }
-            vx += pullX(s, x, y, s.hostX, 0, true)
-            vy += pullX(s, x, y, s.hostX, 0, false)
-            for (k in 1..4) {
-                val slot = (s.hostIdx + k) and (Sim.PCAP - 1)
-                if (s.pIdx[slot] != s.hostIdx + k || s.hideState(slot) == 2) continue
-                vx += pullX(s, x, y, s.pX[slot], s.pY[slot], true)
-                vy += pullX(s, x, y, s.pX[slot], s.pY[slot], false)
+            if (!jam) {
+                vx += pullX(s, x, y, s.hostX, 0, true)
+                vy += pullX(s, x, y, s.hostX, 0, false)
+                for (k in 1..4) {
+                    val slot = (s.hostIdx + k) and (Sim.PCAP - 1)
+                    if (s.pIdx[slot] != s.hostIdx + k || s.hideState(slot) == 2) continue
+                    vx += pullX(s, x, y, s.pX[slot], s.pY[slot], true)
+                    vy += pullX(s, x, y, s.pX[slot], s.pY[slot], false)
+                }
             }
-            if (spin != 0) {
+            if (spin != 0 && !jam) {
                 val ax = -fxMul(spin, vy)
                 val ay = fxMul(spin, vx)
                 vx += ax; vy += ay
@@ -106,14 +120,13 @@ class Autopilot(
             y += vy
             for (i in 0 until Sim.HCAP) {
                 val kind = s.hKind[i]
-                if (kind == Sim.H_HOLE) {
+                if (kind == Sim.H_HOLE || kind == Sim.H_CASC) {
                     val rc = Tuning.ORB_R + s.hAmp[i] + margin
                     if (lenSq(s.hX[i] - x, s.hY[i] - y) <= rc.toLong() * rc) return false
                     continue
                 }
-                if (kind != Sim.H_SINGLE && kind != Sim.H_PAIR && kind != Sim.H_BELT && kind != Sim.H_PIRATE && !(kind == Sim.H_SHOT && s.hState[i] == 1)) continue
-                val rr = Tuning.ORB_R + s.hR[i] + margin
-                if (lenSq(s.hX[i] - x, s.hY[i] - y) <= rr.toLong() * rr && s.shield == 0) return false
+                if (kind == Sim.H_NONE || kind == Sim.H_WELL || kind == Sim.H_COMET || kind == Sim.H_ION || kind == Sim.H_EMP || kind == Sim.H_REPEL) continue
+                if (s.shield == 0 && shapeHit(s, i, x, y, margin, step)) return false
             }
             for (k in 1..4) {
                 val slot = (s.hostIdx + k) and (Sim.PCAP - 1)
@@ -133,6 +146,93 @@ class Autopilot(
             if (y < Tuning.DRIFT_Y_MIN || y > Tuning.DRIFT_Y_MAX || x < Tuning.DRIFT_X_MIN || x > Tuning.DRIFT_X_MAX) return false
         }
         return false
+    }
+
+    // predicted pose of the hazard being tested, at [n] ticks from now (full speed): where it is, which way it points, where it is in its cycle
+    private var qx = 0
+    private var qy = 0
+    private var qa = 0
+    private var qc = 0
+
+    private fun predict(s: Sim, i: Int, n: Int) {
+        val ph = s.hPh0[i] + (((s.hOmega[i].toLong() * (s.worldClock + n.toLong() * ONE)) shr 16)).toInt()
+        qx = s.hX[i]; qy = s.hY[i]; qa = s.hAng[i]; qc = ph ushr 20
+        when (s.hKind[i]) {
+            Sim.H_SINGLE, Sim.H_PIRATE -> qx = s.hX0[i] + mulQ30(s.hAmp[i], Trig.sinQ30(ph))
+            Sim.H_PAIR -> { qx = s.hX0[i] + mulQ30(s.hAmp[i], Trig.cosQ30(ph)); qy = s.hY0[i] + mulQ30(s.hAmp[i], Trig.sinQ30(ph)) }
+            Sim.H_MINE -> { qx = s.hX0[i] + mulQ30(s.hAmp[i], Trig.cosQ30(ph)); qy = s.hY0[i] + mulQ30(s.hSpeed[i], Trig.sinQ30(ph)) }
+            Sim.H_GATE -> qx = s.hX0[i] + s.hDir[i] * (s.hSpeed[i] + (s.hAmp[i] + mulQ30(s.hAmp[i], Trig.sinQ30(ph))) / 2)
+            Sim.H_RICO -> qx = s.hX0[i] + mulQ30(s.hAmp[i], Trig.sinQ30(ph))
+            Sim.H_RING, Sim.H_TETHER -> qa = ph
+            Sim.H_BEACON -> qa = s.hDir[i] + mulQ30(s.hAmp[i], Trig.sinQ30(ph))
+            Sim.H_BELT, Sim.H_COMET -> { /* sliding: the bot keeps these static, as before */ }
+        }
+    }
+
+    /** True when the orb at (x, y), [n] ticks into the throw, would touch hazard [i] (a round hazard, a ring, a beam, a cone, a bar). Plates are treated as solid. */
+    private fun shapeHit(s: Sim, i: Int, x: Int, y: Int, margin: Int, n: Int): Boolean {
+        val kind = s.hKind[i]
+        val ob = Tuning.ORB_R + margin
+        predict(s, i, n)
+        when (kind) {
+            Sim.H_SINGLE, Sim.H_PAIR, Sim.H_BELT, Sim.H_PIRATE, Sim.H_MINE, Sim.H_GATE -> {
+                val rr = ob + s.hR[i]
+                return lenSq(qx - x, qy - y) <= rr.toLong() * rr
+            }
+            Sim.H_SHOT -> {
+                if (s.hState[i] != 1) return false
+                val rr = ob + s.hR[i]
+                return lenSq(qx - x, qy - y) <= rr.toLong() * rr
+            }
+            Sim.H_RING -> {
+                val dx = x - qx
+                val dy = y - qy
+                val d = distFromSq(lenSq(dx, dy))
+                if (iabs(d - s.hAmp[i]) > s.hR[i] + ob) return false
+                return angleDiffAbs(Trig.atan2Brad(dy, dx), qa) > Tuning.RING_GAP_HALF - Tuning.ONE_DEGREE_BRAD * 6L
+            }
+            Sim.H_FLARE -> {
+                if (qc < Tuning.FLARE_TEL || qc >= Tuning.FLARE_TEL + Tuning.FLARE_BURST) return false
+                val u = ((qc - Tuning.FLARE_TEL) shl 16) / Tuning.FLARE_BURST
+                val rb = s.hR[i] + fxMul(s.hAmp[i], u)
+                val d = distFromSq(lenSq(x - qx, y - qy))
+                return iabs(d - rb) <= fx(Tuning.FLARE_BAND_U) + ob
+            }
+            Sim.H_TETHER -> {
+                val (along, perp) = frame(qx, qy, qa, x, y)
+                val half = s.hAmp[i]
+                val rb = ob + fx(Tuning.TETHER_W_U)
+                val ac = if (along < -half) -half else if (along > half) half else along
+                if (lenSq(along - ac, perp) <= rb.toLong() * rb) return true
+                val rn = ob + s.hR[i]
+                return lenSq(along - half, perp) <= rn.toLong() * rn || lenSq(along + half, perp) <= rn.toLong() * rn
+            }
+            Sim.H_BEACON -> {
+                val rn = ob + s.hR[i]
+                if (lenSq(x - qx, y - qy) <= rn.toLong() * rn) return true
+                val (along, perp) = frame(qx, qy, qa, x, y)
+                if (along < 0 || along > s.hSpeed[i]) return false
+                return iabs(perp) <= fxMul(along, Tuning.BEACON_TAN_Q16) + ob
+            }
+            Sim.H_PHASE, Sim.H_RICO -> {
+                if (kind == Sim.H_PHASE && qc >= Tuning.PHASE_SOLID) return false
+                val (along, perp) = frame(qx, qy, s.hAng[i], x, y)
+                val half = s.hR[i]
+                val ac = if (along < -half) -half else if (along > half) half else along
+                val rb = ob + fx(if (kind == Sim.H_PHASE) Tuning.PHASE_W_U else Tuning.RICO_T_U + 6)
+                return lenSq(along - ac, perp) <= rb.toLong() * rb
+            }
+        }
+        return false
+    }
+
+    /** The point (x, y) in the frame of a hazard at (cx, cy) heading [ang]: along its heading and across it. */
+    private fun frame(cx: Int, cy: Int, ang: Int, x: Int, y: Int): Pair<Int, Int> {
+        val c = Trig.cosQ30(ang)
+        val sn = Trig.sinQ30(ang)
+        val rx = x - cx
+        val ry = y - cy
+        return Pair(mulQ30(rx, c) + mulQ30(ry, sn), mulQ30(ry, c) - mulQ30(rx, sn))
     }
 
     private fun pullX(s: Sim, x: Int, y: Int, cx: Int, cy: Int, horizontal: Boolean): Int {

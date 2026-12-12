@@ -1,6 +1,7 @@
 package app.arcskip.hud.draw
 
 import app.arcskip.adaptive.ResumeGate
+import app.arcskip.hud.TutorialCoach
 
 /** What the host tells the HUD each frame besides the snapshots. Plain fields, filled in place. */
 class HudFrame {
@@ -22,4 +23,14 @@ class HudFrame {
 
     /** True when the app draws its own pause, game-over and result cards as views: the HUD then leaves those texts out. */
     @JvmField var hideEndCards = false
+
+    /** Elapsed-realtime milliseconds, for the HUD's own animations (the tutorial's finger and ripples). */
+    @JvmField var nowMs = 0L
+
+    /** The world camera's offset for corridor 0 in logical units (see WorldRenderer.camOffsetX): overlays that follow world objects add it. */
+    @JvmField var camX = 0f
+    @JvmField var camY = 0f
+
+    /** The finger tutorial, or null in a normal run. The HUD draws it last, over everything but the end cards. */
+    @JvmField var coach: TutorialCoach? = null
 }

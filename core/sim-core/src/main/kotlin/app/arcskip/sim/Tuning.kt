@@ -9,7 +9,7 @@ import app.arcskip.sim.fx.perTickFx
  * Changing anything here (or any table or sim source) requires a new SIM_VERSION.
  */
 object Tuning {
-    const val SIM_VERSION = "s11"
+    const val SIM_VERSION = "s12"
     const val HZ = 120
     const val TICK_NS = 8_333_333L
     /** s8: 45 minutes, so the deep sectors (score in the thousands) are reachable by a perfect run. */
@@ -83,14 +83,59 @@ object Tuning {
     /** s6: hazards and wells get faster and stronger beyond level 5, by this many percent per level. */
     const val HAZARD_RAMP_PCT = 8
 
-    /** s8 world features: world 3 turns some rotating pairs into three-armed rotors, world 4 sends comets in twin streams, world 5 adds a third hazard to a gap. */
-    fun triadPct(t: Int): Int = if (t < 20) 0 else minOf(60, 20 + 2 * (t - 20))
+    /** s8 world features: world 3 turns rotating pairs into three-armed rotors (s12: from its first sector), world 4 sends comets in twin streams, world 5 adds a third hazard to a gap. */
+    fun triadPct(t: Int): Int = if (t < 20) 0 else minOf(70, 40 + 2 * (t - 20))
     fun cometTwinPct(t: Int): Int = if (t < 30) 0 else minOf(60, 25 + 2 * (t - 30))
     fun triplePct(t: Int): Int = if (t < 40) 0 else minOf(60, 20 + 3 * (t - 40))
 
+    // ---- s12: the eighteen hazards, by world -------------------------------------------------------------------------------------
+    // Every hazard appears for the first time in its own world and stays in the pool afterwards. [POOL_FROM] is the first tier (sector - 1)
+    // of each kind in the ordinary pool; the belt (asteroid field), pirate, black hole and cascade are special hazards (see [specialPct]).
+    // World 1: asteroid field, debris ring, solar flare pulse, drift mine. World 2: orbital tether, gravity well, sweeping beacon, split gate.
+    // World 3: three-armed rotor, space pirates, EMP disruptor, ricochet shield. World 4: twin comets, ion storm corridor, phase barrier,
+    // magnetic repulsor. World 5: black hole, singularity cascade.
+    @JvmField val POOL_KIND = intArrayOf(
+        Sim.H_SINGLE, Sim.H_RING, Sim.H_FLARE, Sim.H_MINE,
+        Sim.H_TETHER, Sim.H_WELL, Sim.H_BEACON, Sim.H_GATE,
+        Sim.H_PAIR, Sim.H_EMP, Sim.H_RICO,
+        Sim.H_COMET, Sim.H_ION, Sim.H_PHASE, Sim.H_REPEL,
+    )
+    @JvmField val POOL_FROM = intArrayOf(1, 3, 5, 7, 10, 12, 14, 16, 20, 24, 26, 30, 32, 34, 36)
+    @JvmField val POOL_WEIGHT = intArrayOf(14, 8, 8, 10, 10, 10, 10, 10, 14, 8, 8, 10, 8, 10, 8)
+    /** 1 for a hazard small enough to share a gap with another (a second or third hazard on the other side of the corridor). */
+    @JvmField val POOL_SMALL = intArrayOf(1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1)
+    /** A hazard in its first three sectors is drawn twice as often, so a new world introduces its own hazards at once. */
+    const val POOL_NEW_TIERS = 2
+
+    /** Debris ring: 35 degrees either side of the gap centre (a 70 degree gap), half-thickness of the band, and how far outside the planet's ring it sits. */
+    const val RING_GAP_HALF: Long = 417_566_265L
+    const val RING_BAND_U = 7
+    const val RING_OUT_U = 50
+    /** Solar flare: a cycle is 4096 steps; the telegraph (a ring closing on the planet) and the burst (a lethal ring spreading out) are parts of it. */
+    const val FLARE_TEL = 878
+    const val FLARE_BURST = 439
+    const val FLARE_REACH_U = 110
+    const val FLARE_BAND_U = 10
+    const val MINE_R_U = 22
+    const val TETHER_NODE_U = 14
+    const val TETHER_W_U = 5
+    const val BEACON_NODE_U = 16
+    /** tan of half of the 18 degree cone, in Q16, and the half-width of its sweep (55 degrees), in Brad. */
+    const val BEACON_TAN_Q16 = 10_380
+    const val BEACON_SWEEP = 656_175_558
+    const val GATE_R_U = 26
+    /** EMP: share (of 4096) of the cycle in which the field is up. */
+    const val EMP_ACTIVE = 2457
+    const val RICO_T_U = 5
+    const val ION_ACCEL_U = 1600
+    /** Phase barrier: share (of 4096) of the cycle in which it is solid, and its half-width. */
+    const val PHASE_SOLID = 2253
+    const val PHASE_W_U = 6
+    const val CASC_CORE_U = 22
+    const val ONE_DEGREE_BRAD = 11_930_465
+
     // ---- s11: late-game hazards (sectors 11 and up; sectors 1 to 10 are unchanged) ------------------------------------------------
-    // World 2 (sectors 11-20): asteroid belts. World 3 (21-30): black holes and hide-and-seek planets. World 4 (31-40): pirate ships.
-    // World 5 (41-50): all of them, more often. A gap holds either one of these special hazards or the ordinary hazards of s10, never both.
+    // Belts of rocks from sector 11, hide-and-seek planets from sector 21 (s12: pirates from sector 23, black holes from 41, cascades from 44). A gap holds either one of these special hazards or the ordinary hazards of s10, never both.
     /** Percent chance that the gap in front of a planet holds a special hazard instead of an ordinary one. */
     fun specialPct(t: Int): Int = if (t < 10) 0 else minOf(44, 14 + 2 * (t - 10))
     /** Percent chance that an eligible planet (every other one, from sector 21) hides and shows in a cycle. */

@@ -71,8 +71,11 @@ kc "$OUT/servertest"    "$SRVCP"                                   $(src backend
 
 if [ "${1:-}" = "--android-typecheck" ]; then
   step "android adapters, renderer and HUD type-check (against hand-written stubs; the screens in app/ are compiled for real only by the Gradle build)"
-  kc "$OUT/android" "$OUT/sim:$OUT/replay:$OUT/loop:$OUT/layout:$OUT/hudcore:$OUT/duel:$OUT/host:$OUT/policy:$OUT/mon:$OUT/wire:$OUT/integ:$OUT/boards" $(src tools/android-stubs) \
+  kc "$OUT/android" "$OUT/sim:$OUT/replay:$OUT/loop:$OUT/layout:$OUT/hudcore:$OUT/duel:$OUT/host:$OUT/policy:$OUT/mon:$OUT/wire:$OUT/integ:$OUT/boards" $(find tools/android-stubs/java -name '*.java' | LC_ALL=C sort) $(src tools/android-stubs) \
     $(src adaptive/posture/src monetization/android/src integrity/android/src boards/android/src engine/render/src/main feature/hud/src/main) || fail=1
+  [ $fail -eq 0 ] && echo "ok"
+  step "app screens (app/.../ui) type-check against the same stubs (the rest of app/ is compiled for real only by the Gradle build)"
+  kc "$OUT/appui" "$OUT/sim:$OUT/replay:$OUT/loop:$OUT/layout:$OUT/hudcore:$OUT/duel:$OUT/host:$OUT/policy:$OUT/mon:$OUT/wire:$OUT/integ:$OUT/boards:$OUT/android" $(find tools/android-stubs/java -name '*.java' | LC_ALL=C sort) $(src app/src/main/kotlin/app/arcskip/ui) || fail=1
   [ $fail -eq 0 ] && echo "ok"
 fi
 
@@ -87,6 +90,7 @@ step "engine loop tests"; run "$OUT/looptest:$OUT/loop:$OUT/testkit:$OUT/sim:$RT
 step "integration tests"; run "$OUT/inttest:$OUT/golden:$OUT/replay:$OUT/loop:$OUT/testkit:$OUT/sim:$RT" app.arcskip.tools.IntegrationTestsKt tools/golden/vectors.golden | grep -v '^  ok'; [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
 step "adaptive layout tests"; run "$OUT/layouttest:$OUT/layout:$OUT/testkit:$RT" app.arcskip.adaptive.LayoutTestsKt | grep -v '^  ok'; [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
 step "hud math tests"; run "$OUT/hudtest:$OUT/hudcore:$OUT/sim:$OUT/testkit:$RT" app.arcskip.hud.HudTestsKt | grep -v '^  ok'; [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
+step "tutorial tests"; run "$OUT/hudtest:$OUT/hudcore:$OUT/sim:$OUT/testkit:$RT" app.arcskip.hud.TutorialTestsKt | grep -v '^  ok'; [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
 step "split-orbit tests"; run "$OUT/dueltest:$OUT/duel:$OUT/golden:$OUT/replay:$OUT/loop:$OUT/testkit:$OUT/sim:$RT" app.arcskip.duel.DuelTestsKt | grep -v '^  ok'; [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
 step "audio synth check"; kc "$OUT/audio" "" engine/render/src/main/kotlin/app/arcskip/engine/render/AudioSynth.kt tools/audiocheck/AudioCheck.kt && java -cp "$OUT/audio:$RT" app.arcskip.tools.AudioCheckKt 2>&1 | grep -v -E "^Picked up|^(menu|play|sfx|over|music|all)"; [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1
 step "game host tests"; run "$OUT/hosttest:$OUT/host:$OUT/duel:$OUT/layout:$OUT/golden:$OUT/replay:$OUT/loop:$OUT/testkit:$OUT/sim:$RT" app.arcskip.engine.host.HostTestsKt | grep -v '^  ok'; [ "${PIPESTATUS[0]}" -eq 0 ] || fail=1

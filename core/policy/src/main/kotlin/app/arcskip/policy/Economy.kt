@@ -6,15 +6,26 @@ package app.arcskip.policy
  * Cosmetics are colours only and never reach the sim or the replay (zero pay-to-win by construction).
  */
 
-enum class CosmeticKind { ORB, TRAIL, PALETTE }
+/** [GLOW] is the soft halo drawn around the orb (renderer only). It comes last so older saved profiles keep their ORB/TRAIL/PALETTE order. */
+enum class CosmeticKind { ORB, TRAIL, PALETTE, GLOW }
 
 /**
  * [argb] is the tint the renderer uses: the orb body, the trail glow, or the background nebula. [founder] items come only with the Founder's Pack.
  * [rubies] > 0 marks a premium item bought with Rubies only (its [price] in Star Shards is then 0 and unused).
  */
-class Cosmetic(val id: String, val kind: CosmeticKind, val name: String, val price: Int, val argb: Int, val founder: Boolean = false, val rubies: Int = 0, val style: Int = 0) {
+class Cosmetic(
+    val id: String, val kind: CosmeticKind, val name: String, val price: Int, val argb: Int, val founder: Boolean = false, val rubies: Int = 0, val style: Int = 0,
+    /** Unlocked by ArcSkip Pro (`remove_forced_ads`), never sold for Rubies or shards. */
+    val pro: Boolean = false,
+    /** The matching orb, trail and glow of one loadout share this id (empty for older single items), so EQUIP FULL SET can wear all three. */
+    val loadout: String = "",
+) {
     val premium: Boolean get() = rubies > 0
 }
+
+/** Fixed Ruby prices of the two Ruby loadouts (each of its three pieces costs this much, so the full set is three times). No loot boxes. */
+const val LOADOUT_FIREWALL_RUBIES = 25
+const val LOADOUT_PRISM_RUBIES = 20
 
 object Catalog {
     val all: List<Cosmetic> = listOf(
@@ -41,10 +52,33 @@ object Catalog {
         Cosmetic("trail.void", CosmeticKind.TRAIL, "Void", 0, 0xFFB46BFF.toInt(), rubies = 160),
         Cosmetic("pal.crimson", CosmeticKind.PALETTE, "Crimson Sky", 0, 0xFFE0284A.toInt(), rubies = 200),
         Cosmetic("pal.gold", CosmeticKind.PALETTE, "Golden Hour", 0, 0xFFFFB400.toInt(), rubies = 250),
+        // the free glow, then the six loadouts (orb, trail, glow each). [style] picks the renderer design: orbs 8..13, trails and glows 1..6 in loadout order.
+        Cosmetic("glow.default", CosmeticKind.GLOW, "Soft Halo", 0, 0xFF6FE7FF.toInt()),
+        Cosmetic("neutron_star", CosmeticKind.ORB, "Neutron Star", 0, 0xFF38BDF8.toInt(), pro = true, style = 8, loadout = "neutron_star"),
+        Cosmetic("pulsar_beam", CosmeticKind.TRAIL, "Pulsar Beam", 0, 0xFF38BDF8.toInt(), pro = true, style = 1, loadout = "neutron_star"),
+        Cosmetic("magnetar_corona", CosmeticKind.GLOW, "Magnetar Corona", 0, 0xFF38BDF8.toInt(), pro = true, style = 1, loadout = "neutron_star"),
+        Cosmetic("glowing_firewall", CosmeticKind.ORB, "Glowing Firewall", 0, 0xFFF97316.toInt(), rubies = LOADOUT_FIREWALL_RUBIES, style = 9, loadout = "glowing_firewall"),
+        Cosmetic("solar_firewall", CosmeticKind.TRAIL, "Solar Firewall", 0, 0xFFEF4444.toInt(), rubies = LOADOUT_FIREWALL_RUBIES, style = 2, loadout = "glowing_firewall"),
+        Cosmetic("thermal_bloom", CosmeticKind.GLOW, "Thermal Bloom", 0, 0xFFF97316.toInt(), rubies = LOADOUT_FIREWALL_RUBIES, style = 2, loadout = "glowing_firewall"),
+        Cosmetic("valkyrie_ship", CosmeticKind.ORB, "Valkyrie Interceptor", 0, 0xFF38BDF8.toInt(), pro = true, style = 10, loadout = "valkyrie_ship"),
+        Cosmetic("twin_afterburner", CosmeticKind.TRAIL, "Twin Afterburner", 0, 0xFF38BDF8.toInt(), pro = true, style = 3, loadout = "valkyrie_ship"),
+        Cosmetic("vector_thruster_halo", CosmeticKind.GLOW, "Vector Thruster Halo", 0, 0xFF38BDF8.toInt(), pro = true, style = 3, loadout = "valkyrie_ship"),
+        Cosmetic("sovereign_crown", CosmeticKind.ORB, "Sovereign Crown", 0, 0xFFE5C17B.toInt(), founder = true, style = 11, loadout = "sovereign_crown"),
+        Cosmetic("gilded_flame", CosmeticKind.TRAIL, "Gilded Flame", 0, 0xFFE5C17B.toInt(), founder = true, style = 4, loadout = "sovereign_crown"),
+        Cosmetic("sovereign_aura", CosmeticKind.GLOW, "Sovereign Aura", 0, 0xFFE5C17B.toInt(), founder = true, style = 4, loadout = "sovereign_crown"),
+        Cosmetic("solar_eclipse", CosmeticKind.ORB, "Solar Eclipse", 0, 0xFFE5C17B.toInt(), founder = true, style = 12, loadout = "solar_eclipse"),
+        Cosmetic("accretion_warp", CosmeticKind.TRAIL, "Accretion Warp", 0, 0xFFE5C17B.toInt(), founder = true, style = 5, loadout = "solar_eclipse"),
+        Cosmetic("eclipse_corona", CosmeticKind.GLOW, "Eclipse Corona", 0, 0xFFE5C17B.toInt(), founder = true, style = 5, loadout = "solar_eclipse"),
+        Cosmetic("quantum_prism", CosmeticKind.ORB, "Quantum Prism", 0, 0xFF818CF8.toInt(), rubies = LOADOUT_PRISM_RUBIES, style = 13, loadout = "quantum_prism"),
+        Cosmetic("double_helix", CosmeticKind.TRAIL, "Double Helix", 0, 0xFF818CF8.toInt(), rubies = LOADOUT_PRISM_RUBIES, style = 6, loadout = "quantum_prism"),
+        Cosmetic("prism_refraction", CosmeticKind.GLOW, "Prism Refraction", 0, 0xFF818CF8.toInt(), rubies = LOADOUT_PRISM_RUBIES, style = 6, loadout = "quantum_prism"),
     )
     private val byId = all.associateBy { it.id }
     fun get(id: String): Cosmetic? = byId[id]
-    fun defaultOf(kind: CosmeticKind): Cosmetic = all.first { it.kind == kind && it.price == 0 && !it.founder && !it.premium }
+    fun defaultOf(kind: CosmeticKind): Cosmetic = all.first { it.kind == kind && it.price == 0 && !it.founder && !it.premium && !it.pro }
+    /** The pieces of one loadout (orb, trail, glow), empty for an unknown id. */
+    fun loadout(id: String): List<Cosmetic> = all.filter { it.loadout == id }
+    val loadoutIds: List<String> = all.map { it.loadout }.filter { it.isNotEmpty() }.distinct()
     fun of(kind: CosmeticKind): List<Cosmetic> = all.filter { it.kind == kind }
 }
 
@@ -92,6 +126,8 @@ class Profile(
     val bestFreeIdx: Int = 0,
     val bestDailyIdx: Map<String, Int> = emptyMap(),
     val founders: Boolean = false,
+    /** ArcSkip Pro (`remove_forced_ads`) is owned: unlocks the Pro cosmetics. Refreshed from the verified entitlement, never trusted from the save alone. */
+    val pro: Boolean = false,
     /** The premium currency. Only ever grows by a grant, an exchange or a purchase, and only ever shrinks by spending (never converts back to shards). */
     val rubies: Long = 0,
     /** The UTC day id of the last Shards-to-Rubies exchange and how many Rubies that day already took ([Economy.EXCHANGE_DAILY_CAP]). */
@@ -102,8 +138,8 @@ class Profile(
         shards: Long = this.shards, owned: Set<String> = this.owned, equipped: Map<CosmeticKind, String> = this.equipped,
         trials: List<SkinTrial> = this.trials, daily: DailyState? = this.daily, missions: MissionState? = this.missions,
         ledger: Set<String> = this.ledger, bestFreeIdx: Int = this.bestFreeIdx, bestDailyIdx: Map<String, Int> = this.bestDailyIdx,
-        founders: Boolean = this.founders, rubies: Long = this.rubies, exchangeDay: String = this.exchangeDay, exchangedToday: Int = this.exchangedToday,
-    ) = Profile(shards, owned, equipped, trials, daily, missions, ledger, bestFreeIdx, bestDailyIdx, founders, rubies, exchangeDay, exchangedToday)
+        founders: Boolean = this.founders, pro: Boolean = this.pro, rubies: Long = this.rubies, exchangeDay: String = this.exchangeDay, exchangedToday: Int = this.exchangedToday,
+    ) = Profile(shards, owned, equipped, trials, daily, missions, ledger, bestFreeIdx, bestDailyIdx, founders, pro, rubies, exchangeDay, exchangedToday)
 }
 
 class RunOutcome(val profile: Profile, val shardsEarned: Int, val expiredTrials: List<String>, val newlyDone: List<Int>)
@@ -128,7 +164,7 @@ object Economy {
         return if (pro) (base * (100 + PRO_SHARD_BONUS_PCT) + 50) / 100 else base
     }
 
-    fun ownedOrFree(p: Profile, c: Cosmetic): Boolean = c.id in p.owned || (c.price == 0 && !c.founder && !c.premium) || (c.founder && p.founders)
+    fun ownedOrFree(p: Profile, c: Cosmetic): Boolean = c.id in p.owned || (c.price == 0 && !c.founder && !c.premium && !c.pro) || (c.founder && p.founders) || (c.pro && p.pro)
 
     // ---- Rubies ----------------------------------------------------------------------------------------------------------------------
 
@@ -136,26 +172,26 @@ object Economy {
     const val SHARDS_PER_RUBY = 100
     /** Rubies one player can make from shards per UTC day, so the free route stays a trickle next to the paid packs. */
     const val EXCHANGE_DAILY_CAP = 2
-    /** Rubies for the first continue of a run. Every further continue in the same run costs more, see [continueCost]. */
-    const val CONTINUE_RUBIES = 3
-    /** No continue ever costs more than this, so the price stays inside what a wallet spend may carry. */
-    const val CONTINUE_RUBIES_CAP = 60
+    /** Rubies the first continue of a run costs when it is paid in Rubies instead of a video. */
+    const val CONTINUE_RUBIES = 5
+    /** No continue ever costs more than this (the third and last one), so the price stays inside what a wallet spend may carry. */
+    const val CONTINUE_RUBIES_CAP = 35
 
     /**
-     * Rubies the next continue costs when [revivesTaken] continues were already used in this run (video, shards and Rubies all count):
-     * 3, 5, 8, 12, 17, 23, 30, 38, 47, 57, then [CONTINUE_RUBIES_CAP]. Each one costs two more than the step before it grew by,
-     * so a first rescue is cheap and a long chain of them is a real spend. The run still counts as assisted.
+     * Rubies the next continue costs when [revivesTaken] continues were already used in this run (video, Pro and Rubies all count):
+     * 5, then 15, then 35. A free run has at most three continues, so 35 is also the ceiling for any count above that.
      */
-    fun continueCost(revivesTaken: Int): Int {
-        val n = revivesTaken.coerceIn(0, 1000).toLong()
-        return minOf(CONTINUE_RUBIES + n * (n + 3) / 2, CONTINUE_RUBIES_CAP.toLong()).toInt()
+    fun continueCost(revivesTaken: Int): Int = when (revivesTaken.coerceIn(0, 1000)) {
+        0 -> CONTINUE_RUBIES
+        1 -> 15
+        else -> CONTINUE_RUBIES_CAP
     }
 
-    /** How many continues [rubies] pay for in one fresh run, each one at its rising price. */
+    /** How many continues [rubies] pay for in one fresh run (at most three), each one at its rising price. */
     fun continuesFor(rubies: Long): Int {
         var left = rubies
         var n = 0
-        while (n < 1000) {
+        while (n < 3) {
             val c = continueCost(n)
             if (left < c) break
             left -= c
@@ -207,9 +243,12 @@ object Economy {
     /** Makes the Founder's Pack cosmetics usable and equippable once the purchase is known. */
     fun withFounders(p: Profile, on: Boolean): Profile = if (p.founders == on) p else p.copy(founders = on)
 
+    /** Makes the Pro cosmetics usable once the Pro purchase is known (and takes them back if it is not). */
+    fun withPro(p: Profile, on: Boolean): Profile = if (p.pro == on) p else p.copy(pro = on)
+
     fun canBuy(p: Profile, id: String): Boolean {
         val c = Catalog.get(id) ?: return false
-        return !c.founder && !c.premium && !ownedOrFree(p, c) && p.shards >= c.price
+        return !c.founder && !c.premium && !c.pro && !ownedOrFree(p, c) && p.shards >= c.price
     }
 
     fun buy(p: Profile, id: String): Profile = if (!canBuy(p, id)) p else p.copy(shards = p.shards - Catalog.get(id)!!.price, owned = p.owned + id)
@@ -225,6 +264,66 @@ object Economy {
         if (!usable(p, id)) return p
         return p.copy(equipped = p.equipped + (c.kind to id))
     }
+
+    /** EQUIP FULL SET: wears every piece of [loadoutId] that is usable now (owned, entitled or on trial); the rest stay as they were. */
+    fun equipLoadout(p: Profile, loadoutId: String): Profile {
+        var q = p
+        for (c in Catalog.loadout(loadoutId)) q = equip(q, c.id)
+        return q
+    }
+
+    /** The trail, glow and sky each older orb is shown with; a piece the player cannot use yet falls back to the default, tinted in the orb's own colour. */
+    private val ORB_KIT: Map<String, Triple<String, String, String>> = mapOf(
+        "orb.default" to Triple("trail.default", "glow.default", "pal.default"),
+        "orb.ember" to Triple("trail.comet", "glow.default", "pal.default"),
+        "orb.nova" to Triple("trail.violet", "glow.default", "pal.nebula"),
+        "orb.founder" to Triple("trail.founder", "glow.default", "pal.founder"),
+        "orb.ruby" to Triple("trail.default", "glow.default", "pal.crimson"),
+        "orb.fireball" to Triple("trail.sun", "glow.default", "pal.gold"),
+        "orb.prism" to Triple("trail.void", "glow.default", "pal.default"),
+    )
+
+    private fun wear(p: Profile, id: String, kind: CosmeticKind): Profile {
+        val use = if (usable(p, id)) id else Catalog.defaultOf(kind).id
+        return equip(p, use)
+    }
+
+    /**
+     * Picking ANY orb wears everything that goes with it: a loadout orb brings its trail and glow, an older orb its matching trail and sky (each only if usable now,
+     * otherwise the default one, which then takes the orb's colour in [trailTint], [glowTint] and [skyTint]). A locked orb changes nothing. The player can still change
+     * the trail, glow or palette afterwards.
+     */
+    fun equipWithSet(p: Profile, id: String): Profile {
+        val c = Catalog.get(id) ?: return p
+        var q = equip(p, id)
+        if (q === p || c.kind != CosmeticKind.ORB) return q
+        if (c.loadout.isNotEmpty()) {
+            q = wear(q, Catalog.defaultOf(CosmeticKind.TRAIL).id, CosmeticKind.TRAIL)
+            q = wear(q, Catalog.defaultOf(CosmeticKind.GLOW).id, CosmeticKind.GLOW)
+            q = wear(q, Catalog.defaultOf(CosmeticKind.PALETTE).id, CosmeticKind.PALETTE)
+            return equipLoadout(q, c.loadout)
+        }
+        val kit = ORB_KIT[id] ?: Triple("trail.default", "glow.default", "pal.default")
+        q = wear(q, kit.first, CosmeticKind.TRAIL)
+        q = wear(q, kit.second, CosmeticKind.GLOW)
+        return wear(q, kit.third, CosmeticKind.PALETTE)
+    }
+
+    private fun isPlain(c: Cosmetic) = c.price == 0 && !c.founder && !c.premium && !c.pro && c.rubies == 0
+
+    private fun orbColour(p: Profile): Int = active(p, CosmeticKind.ORB).let { if (isPlain(it)) 0 else it.argb }
+
+    /** The sky tint for the renderer (0 = the normal look): the equipped palette if it is not the default, else the colour of the equipped orb. */
+    fun skyTint(p: Profile): Int {
+        val pal = active(p, CosmeticKind.PALETTE)
+        return if (!isPlain(pal)) pal.argb else orbColour(p)
+    }
+
+    /** The ribbon tint: the equipped trail if it is not the default, else the colour of the equipped orb. */
+    fun trailTint(p: Profile): Int = active(p, CosmeticKind.TRAIL).let { if (!isPlain(it)) it.argb else orbColour(p) }
+
+    /** The halo tint: the equipped glow if it is not the default, else the colour of the equipped orb. */
+    fun glowTint(p: Profile): Int = active(p, CosmeticKind.GLOW).let { if (!isPlain(it)) it.argb else orbColour(p) }
 
     /** What the renderer should use now for [kind]: the equipped item if it is still usable, else the default. */
     fun active(p: Profile, kind: CosmeticKind): Cosmetic {
@@ -317,6 +416,7 @@ object ProfileCodec {
         sb.append("bestfree=").append(p.bestFreeIdx).append('\n')
         sb.append("bestdaily=").append(p.bestDailyIdx.entries.sortedBy { it.key }.joinToString(",") { it.key + ":" + it.value }).append('\n')
         sb.append("founders=").append(if (p.founders) 1 else 0).append('\n')
+        sb.append("pro=").append(if (p.pro) 1 else 0).append('\n')
         sb.append("rubies=").append(p.rubies).append('\n')
         sb.append("xday=").append(p.exchangeDay).append(':').append(p.exchangedToday).append('\n')
         return sb.toString()
@@ -334,7 +434,7 @@ object ProfileCodec {
         fun list(k: String): List<String> = kv[k]?.split(',')?.filter { it.isNotEmpty() } ?: emptyList()
         return try {
             val eq = HashMap<CosmeticKind, String>()
-            for (e in list("eq")) { val j = e.indexOf(':'); if (j > 0) eq[CosmeticKind.valueOf(e.substring(0, j))] = e.substring(j + 1) }
+            for (e in list("eq")) { val j = e.indexOf(':'); if (j > 0) CosmeticKind.values().firstOrNull { it.name == e.substring(0, j) }?.let { k -> eq[k] = e.substring(j + 1) } }
             val trials = list("trials").mapNotNull { val j = it.lastIndexOf(':'); if (j > 0) SkinTrial(it.substring(0, j), it.substring(j + 1).toInt()) else null }
             val daily = kv["daily"]?.split(':')?.takeIf { it.size == 4 }?.let { DailyState(it[0], it[1].toInt(), it[2] == "1", it[3].toInt()) }
             val missions = kv["m"]?.split('|')?.takeIf { it.size == 4 }?.let { s ->
@@ -345,7 +445,7 @@ object ProfileCodec {
             Profile(
                 shards = kv["shards"]?.toLongOrNull()?.coerceAtLeast(0) ?: 0, owned = list("owned").toSet(), equipped = eq, trials = trials,
                 daily = daily, missions = missions?.takeIf { it.claimed.size == 3 && it.boosted.size == 3 }, ledger = list("ledger").toSet(),
-                bestFreeIdx = kv["bestfree"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0, bestDailyIdx = bd, founders = kv["founders"] == "1",
+                bestFreeIdx = kv["bestfree"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0, bestDailyIdx = bd, founders = kv["founders"] == "1", pro = kv["pro"] == "1",
                 rubies = kv["rubies"]?.toLongOrNull()?.coerceAtLeast(0) ?: 0,
                 exchangeDay = kv["xday"]?.substringBefore(':') ?: "", exchangedToday = kv["xday"]?.substringAfter(':', "")?.toIntOrNull()?.coerceIn(0, Economy.EXCHANGE_DAILY_CAP) ?: 0,
             )

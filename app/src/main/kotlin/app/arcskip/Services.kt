@@ -549,7 +549,7 @@ class Services(private val app: Application) {
     private val scoreOutbox: ScoreOutbox by lazy {
         ScoreOutbox(
             ScoreDb(app),
-            { s, late -> PublicBoardClient.scoreBody(store.playerId, store.playerName, s.score, s.streak, s.ticks, s.sim.ifEmpty { "s11" }, s.seed, BuildConfig.VERSION_CODE, s.replay, s.revives, late) },
+            { s, late -> PublicBoardClient.scoreBody(store.playerId, store.playerName, s.score, s.streak, s.ticks, s.sim.ifEmpty { "s12" }, s.seed, BuildConfig.VERSION_CODE, s.replay, s.revives, late) },
             { body -> boardClient?.submit(body) ?: SubmitResult.RETRY },
             { System.currentTimeMillis() },
             { prefs.getInt("board_sent_best", 0) },
@@ -560,7 +560,7 @@ class Services(private val app: Application) {
     private fun queueBoardScore(run: FinishedRun) {
         if (run.score <= 0) return
         val replay = if (run.replayJson.length <= 40_000) run.replayJson else ""
-        val saved = SavedScore("r" + java.util.UUID.randomUUID().toString().replace("-", ""), run.mode, run.score, run.streak, run.ticks, run.sim.ifEmpty { "s11" }, run.seedId, run.revives, System.currentTimeMillis(), replay)
+        val saved = SavedScore("r" + java.util.UUID.randomUUID().toString().replace("-", ""), run.mode, run.score, run.streak, run.ticks, run.sim.ifEmpty { "s12" }, run.seedId, run.revives, System.currentTimeMillis(), replay)
         io.execute {
             try {
                 if (scoreOutbox.record(saved)) flushBoard()
@@ -681,6 +681,8 @@ class Services(private val app: Application) {
     private fun syncFounders() {
         val on = entitlements().foundersPack
         if (profile.founders != on) update { Economy.withFounders(it, on) }
+        val pro = entitlements().removeAds
+        if (profile.pro != pro) update { Economy.withPro(it, pro) }
         // the Founder's certificate: the day this device first saw the pack, kept for good
         if (on && prefs.getString("founder_since", null) == null) prefs.edit().putString("founder_since", dayId()).apply()
     }
@@ -755,9 +757,13 @@ class Services(private val app: Application) {
     /** Equipped skins as ARGB tints for the renderer; 0 means "the normal look". */
     fun tints(): IntArray {
         val p = profile
-        fun tint(k: CosmeticKind): Int = Economy.active(p, k).let { if (it.price == 0 && !it.founder && !it.premium) 0 else it.argb }
-        return intArrayOf(tint(CosmeticKind.ORB), tint(CosmeticKind.TRAIL), tint(CosmeticKind.PALETTE))
+        fun tint(k: CosmeticKind): Int = Economy.active(p, k).let { if (it.price == 0 && !it.founder && !it.premium && !it.pro) 0 else it.argb }
+        return intArrayOf(tint(CosmeticKind.ORB), Economy.trailTint(p), Economy.skyTint(p), Economy.glowTint(p))
     }
+
+    /** The loadout trail and glow designs of the equipped pieces (0 = the plain trail / halo), for the renderer. */
+    fun trailStyle(): Int = Economy.active(profile, CosmeticKind.TRAIL).style
+    fun glowStyle(): Int = Economy.active(profile, CosmeticKind.GLOW).style
 
     /** The premium design of the equipped orb (0 when it is a plain ball), for the renderer. */
     fun orbStyle(): Int = Economy.active(profile, CosmeticKind.ORB).style
@@ -870,7 +876,7 @@ class Services(private val app: Application) {
             LockerItem(
                 c.id, c.kind.name, c.name, c.price, c.argb, Economy.ownedOrFree(p, c), Economy.active(p, c.kind).id == c.id,
                 trial, c.founder, Economy.canBuy(p, c.id), SkinTrialPolicy.canOffer(p.owned, p.trials, c.id) && !(c.founder && p.founders),
-                c.rubies, Economy.canBuyWithRubies(p, c.id), c.style,
+                c.rubies, Economy.canBuyWithRubies(p, c.id), c.style, c.pro, c.loadout,
             )
         }
         return LockerState(p.shards, items, ads.isRewardedReady(RewardedPlacement.SKIN_TRIAL), p.rubies)
@@ -882,7 +888,10 @@ class Services(private val app: Application) {
         return "Unlocked and equipped."
     }
 
-    fun lockerEquip(id: String) { update { Economy.equip(it, id) } }
+    fun lockerEquip(id: String) { update { Economy.equipWithSet(it, id) } }
+
+    /** EQUIP FULL SET: wears every usable piece of the loadout. */
+    fun lockerEquipSet(loadoutId: String) { update { Economy.equipLoadout(it, loadoutId) } }
 
     fun lockerTrial(id: String, done: (String) -> Unit) {
         ads.requestSkinTrial(profile.owned, profile.trials, id) { r, g ->

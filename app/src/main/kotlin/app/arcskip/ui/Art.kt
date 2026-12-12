@@ -2,25 +2,34 @@ package app.arcskip.ui
 
 import android.animation.ValueAnimator
 import android.content.Context
-import app.arcskip.engine.render.OrbStyles
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
 import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
-import android.graphics.Typeface
+import android.os.SystemClock
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import app.arcskip.design.GlassDrawable
+import app.arcskip.design.RimPlanet
+import app.arcskip.design.Theme
+import app.arcskip.engine.render.CosmeticFx
+import app.arcskip.engine.render.OrbStyles
+import app.arcskip.engine.render.Sprites
 
-/** The ArcSkip name as a heavy italic wordmark: ARC in white, SKIP in yellow, a hard red shadow behind both. */
+/** The ArcSkip name as a tracked wordmark: ARCSKIP in the bone ink, wide-set, a hairline under it. Fits whatever width it is given. */
 class Wordmark(ctx: Context) : View(ctx) {
     private val d = ctx.resources.displayMetrics.density
     private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = Typeface.create("sans-serif-black", Typeface.BOLD_ITALIC)
-        textSkewX = -0.18f
-        letterSpacing = 0.02f
+        typeface = Ui.SEMI
+        letterSpacing = 0.26f
+        color = Ui.TEXT
+        textAlign = Paint.Align.LEFT
     }
 
     init { contentDescription = "ArcSkip" }
@@ -33,35 +42,22 @@ class Wordmark(ctx: Context) : View(ctx) {
         val w = width.toFloat()
         val h = height.toFloat()
         p.textSize = 100f
-        val arc = "ARC"
-        val skip = "SKIP"
-        val full = p.measureText(arc + skip)
-        val size = minOf(100f * (w * 0.92f) / full, h * 0.86f)
+        val full = p.measureText("ARCSKIP")
+        val size = minOf(100f * (w * 0.86f) / full, h * 0.62f, 34f * d)
         p.textSize = size
-        val wa = p.measureText(arc)
-        val total = p.measureText(arc + skip)
-        val x = (w - total) / 2f
-        val y = h / 2f - (p.descent() + p.ascent()) / 2f - 3f * d
-        val off = maxOf(2f * d, size * 0.06f)
-        p.color = Ui.RED
-        c.drawText(arc + skip, x + off, y + off, p)
-        p.color = Ui.TEXT
-        c.drawText(arc, x, y, p)
-        p.color = Ui.GOLD
-        c.drawText(skip, x + wa, y, p)
+        val tw = p.measureText("ARCSKIP") - p.letterSpacing * size // the tracking after the last letter is not ink
+        val x = (w - tw) / 2f
+        val y = h / 2f - (p.descent() + p.ascent()) / 2f
+        c.drawText("ARCSKIP", x, y, p)
     }
 }
 
-/**
- * The picture in the middle of Home: a black planet lit by a yellow rim, a cyan ring, a dashed orbit and the orb on it, trailing a yellow
- * streak. It fills whatever room the screen has left and draws itself inside it, so a short or large-text screen only makes it smaller.
- */
+/** The emblem above the wordmark: a hairline orbit with a bone orb on it, trailing an accent arc. It turns slowly; with animations off it rests. */
 class HomeArt(ctx: Context) : View(ctx) {
     private val d = ctx.resources.displayMetrics.density
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val arc = RectF()
-    private val oval = RectF()
     private var angle = -62f
     private var anim: ValueAnimator? = null
 
@@ -74,7 +70,7 @@ class HomeArt(ctx: Context) : View(ctx) {
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         anim = ValueAnimator.ofFloat(0f, 360f).apply {
-            duration = 16000
+            duration = 22000
             repeatCount = ValueAnimator.INFINITE
             interpolator = android.view.animation.LinearInterpolator()
             addUpdateListener { angle = -62f + it.animatedValue as Float; invalidate() }
@@ -93,188 +89,63 @@ class HomeArt(ctx: Context) : View(ctx) {
         val h = height.toFloat()
         val cx = w / 2f
         val cy = h / 2f
-        val r = minOf(w, h) / 2f / 1.42f
-        // the planet: black, with a faint lit side
-        fill.shader = RadialGradient(cx - r * 0.4f, cy - r * 0.44f, r * 1.6f, intArrayOf(Color.rgb(44, 44, 44), Color.rgb(5, 5, 5), Color.BLACK), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
-        c.drawCircle(cx, cy, r, fill)
-        fill.shader = null
-        // the yellow rim light on its upper left edge, as stacked arcs that fade inwards
-        for (i in 0 until 7) {
-            val sw = (2f + i * 2.6f) * d
-            line.strokeWidth = sw
-            line.color = Color.argb(maxOf(24, 235 - i * 34), 255, 208, 0)
-            val rr = r - sw / 2f
-            arc.set(cx - rr, cy - rr, cx + rr, cy + rr)
-            c.drawArc(arc, 168f, 104f, false, line)
-        }
-        line.strokeWidth = 1.4f * d
-        line.color = Color.argb(200, 255, 255, 255)
-        arc.set(cx - r + d, cy - r + d, cx + r - d, cy + r - d)
-        c.drawArc(arc, 190f, 60f, false, line)
-        // the ring
-        c.save()
-        c.rotate(-18f, cx, cy + r * 0.04f)
-        val rx = minOf(r * 1.78f, w / 2f - 4f * d)
-        val ry = r * 0.38f
-        oval.set(cx - rx, cy + r * 0.04f - ry, cx + rx, cy + r * 0.04f + ry)
-        line.strokeWidth = 1.6f * d
-        line.color = Ui.CYAN
-        c.drawOval(oval, line)
-        c.restore()
-        // the dashed orbit
-        val orR = r * 1.3f
+        val r = minOf(w, h) / 2f - 14f * d
+        if (r <= 8f * d) return
+        // the orbit: a hairline, with a few tick marks like a dial
         line.strokeWidth = 1f * d
-        line.color = Color.argb(110, 255, 255, 255)
-        line.pathEffect = android.graphics.DashPathEffect(floatArrayOf(2f * d, 6f * d), 0f)
-        c.drawCircle(cx, cy, orR, line)
-        line.pathEffect = null
-        // the trail and the orb
-        arc.set(cx - orR, cy - orR, cx + orR, cy + orR)
-        line.strokeWidth = 3.2f * d
-        line.color = Ui.GOLD
-        c.drawArc(arc, angle - 88f, 88f, false, line)
-        val ox = cx + orR * Math.cos(Math.toRadians(angle.toDouble())).toFloat()
-        val oy = cy + orR * Math.sin(Math.toRadians(angle.toDouble())).toFloat()
-        fill.color = Color.argb(60, 255, 208, 0)
-        c.drawCircle(ox, oy, 11f * d, fill)
-        fill.color = Color.argb(110, 255, 208, 0)
-        c.drawCircle(ox, oy, 7.5f * d, fill)
-        fill.color = Color.WHITE
-        c.drawCircle(ox, oy, 4.6f * d, fill)
-    }
-}
-
-/** A leaning tag with text in it: BEST, NEW RECORD, a sector number. [shade] draws a hard offset shadow behind it when it is not 0. */
-class SlantTag(ctx: Context, private val text: String, private val face: Int, private val ink: Int, private val shade: Int = 0, private val sizeSp: Float = 16f) : View(ctx) {
-    private val d = ctx.resources.displayMetrics.density
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD_ITALIC)
-        letterSpacing = 0.14f
-    }
-    private val shape = Path()
-
-    init { contentDescription = text }
-
-    override fun onMeasure(wSpec: Int, hSpec: Int) {
-        p.textSize = sizeSp * d
-        val w = (p.measureText(text) + 40f * d + (if (shade != 0) 4f * d else 0f)).toInt()
-        val h = (sizeSp * 1.9f * d + (if (shade != 0) 4f * d else 0f)).toInt()
-        setMeasuredDimension(w, h)
-    }
-
-    override fun onDraw(c: Canvas) {
-        val w = width.toFloat()
-        val h = height.toFloat()
-        val off = if (shade != 0) 4f * d else 0f
-        val cut = minOf(10f * d, h * 0.3f)
-        if (shade != 0) {
-            Slant.path(shape, off, off, w, h, cut)
-            fill.color = shade
-            c.drawPath(shape, fill)
+        line.color = Theme.alpha(Theme.INK, 0.20f)
+        c.drawCircle(cx, cy, r, line)
+        line.color = Theme.alpha(Theme.INK, 0.30f)
+        for (i in 0 until 12) {
+            val a = Math.toRadians(i * 30.0)
+            val ca = Math.cos(a).toFloat()
+            val sa = Math.sin(a).toFloat()
+            c.drawLine(cx + ca * (r + 3f * d), cy + sa * (r + 3f * d), cx + ca * (r + (if (i % 3 == 0) 9f else 6f) * d), cy + sa * (r + (if (i % 3 == 0) 9f else 6f) * d), line)
         }
-        Slant.path(shape, 0f, 0f, w - off, h - off, cut)
-        fill.color = face
-        c.drawPath(shape, fill)
-        p.textSize = sizeSp * d
-        p.color = ink
-        val tw = p.measureText(text)
-        c.drawText(text, (w - off - tw) / 2f + cut * 0.1f, (h - off) / 2f - (p.descent() + p.ascent()) / 2f, p)
+        // the inner ring and the core
+        line.color = Theme.alpha(Theme.INK, 0.10f)
+        c.drawCircle(cx, cy, r * 0.55f, line)
+        fill.color = Theme.alpha(Ui.ACCENT, 0.10f)
+        c.drawCircle(cx, cy, r * 0.12f, fill)
+        line.color = Theme.alpha(Ui.ACCENT, 0.65f)
+        c.drawCircle(cx, cy, r * 0.12f, line)
+        // the trail and the orb
+        arc.set(cx - r, cy - r, cx + r, cy + r)
+        line.strokeWidth = 2f * d
+        line.color = Theme.alpha(Ui.ACCENT, 0.85f)
+        c.drawArc(arc, angle - 70f, 70f, false, line)
+        val ox = cx + r * Math.cos(Math.toRadians(angle.toDouble())).toFloat()
+        val oy = cy + r * Math.sin(Math.toRadians(angle.toDouble())).toFloat()
+        fill.color = Theme.alpha(Ui.ACCENT, 0.16f)
+        c.drawCircle(ox, oy, 11f * d, fill)
+        fill.color = Theme.alpha(Ui.ACCENT, 0.28f)
+        c.drawCircle(ox, oy, 7f * d, fill)
+        fill.color = Ui.BONE
+        c.drawCircle(ox, oy, 4.2f * d, fill)
     }
 }
 
-/** The rank plate on the result screen: a big yellow leaning plate with the letter, a red shadow behind. */
-class RankPlate(ctx: Context, private val letter: String) : View(ctx) {
-    private val d = ctx.resources.displayMetrics.density
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val big = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD_ITALIC); textAlign = Paint.Align.CENTER }
-    private val small = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); textAlign = Paint.Align.CENTER; letterSpacing = 0.3f }
-    private val shape = Path()
-
-    init { contentDescription = "Rank $letter" }
-
-    override fun onMeasure(wSpec: Int, hSpec: Int) {
-        setMeasuredDimension((112f * d).toInt(), (140f * d).toInt())
-    }
-
-    override fun onDraw(c: Canvas) {
-        val w = width.toFloat()
-        val h = height.toFloat()
-        val off = 6f * d
-        Slant.path(shape, off, off, w, h, 14f * d)
-        fill.color = Ui.RED
-        c.drawPath(shape, fill)
-        Slant.path(shape, 0f, 0f, w - off, h - off, 14f * d)
-        fill.color = Ui.GOLD
-        c.drawPath(shape, fill)
-        small.color = Ui.BLACK
-        small.textSize = 11f * d
-        c.drawText("RANK", (w - off) / 2f, 26f * d, small)
-        big.color = Ui.BLACK
-        big.textSize = 104f * d
-        c.drawText(letter, (w - off) / 2f + 4f * d, h - off - 18f * d, big)
-    }
-}
-
-/** A hexagon with a small caption over a big number: the sector badge on the result card and the world badges. [color] tints the edge and the text. */
-class HexBadge(ctx: Context, private val caption: String, private val value: String, private val color: Int, private val wDp: Float = 54f, private val hDp: Float = 60f) : View(ctx) {
-    private val d = ctx.resources.displayMetrics.density
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.MITER }
-    private val cap = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); textAlign = Paint.Align.CENTER; letterSpacing = 0.12f }
-    private val big = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD_ITALIC); textAlign = Paint.Align.CENTER }
-    private val shape = Path()
-
-    init { contentDescription = "$caption $value" }
-
-    override fun onMeasure(wSpec: Int, hSpec: Int) {
-        setMeasuredDimension((wDp * d).toInt(), (hDp * d).toInt())
-    }
-
-    override fun onDraw(c: Canvas) {
-        val w = width.toFloat()
-        val h = height.toFloat()
-        val m = 1.5f * d
-        shape.reset()
-        shape.moveTo(w / 2f, m); shape.lineTo(w - m, h * 0.25f); shape.lineTo(w - m, h * 0.75f)
-        shape.lineTo(w / 2f, h - m); shape.lineTo(m, h * 0.75f); shape.lineTo(m, h * 0.25f); shape.close()
-        fill.color = Color.rgb(13, 13, 13)
-        c.drawPath(shape, fill)
-        edge.color = color
-        edge.strokeWidth = 2f * d
-        c.drawPath(shape, edge)
-        cap.color = color
-        cap.textSize = 8.5f * d
-        c.drawText(caption.uppercase(), w / 2f, h * 0.36f, cap)
-        big.color = color
-        big.textSize = 20f * d
-        c.drawText(value, w / 2f, h * 0.7f, big)
-    }
-}
-
-/** A medal dot: 0 empty ring, 1 bronze, 2 silver, 3 gold. Used in the sector rows and in the summary line. */
+/** The medals of a sector: held as gold, silver or bronze rings with a centre; none is a faint empty ring. */
 object Medal {
-    fun color(m: Int): Int = when (m) { 3 -> Ui.GOLD; 2 -> Ui.SILVER; 1 -> Ui.BRONZE; else -> Color.rgb(80, 80, 80) }
+    fun color(m: Int): Int = when (m) { 3 -> Ui.GOLD; 2 -> Ui.SILVER; 1 -> Ui.BRONZE; else -> Theme.alpha(Theme.INK, 0.22f) }
     fun name(m: Int): String = when (m) { 3 -> "gold"; 2 -> "silver"; 1 -> "bronze"; else -> "no medal" }
 
     fun draw(c: Canvas, cx: Float, cy: Float, r: Float, m: Int, fill: Paint, line: Paint) {
-        if (m <= 0) {
-            line.shader = null
-            line.color = color(0)
-            line.strokeWidth = r * 0.22f
-            c.drawCircle(cx, cy, r * 0.8f, line)
-            return
+        line.shader = null
+        line.pathEffect = null
+        line.strokeWidth = maxOf(1f, r * 0.2f)
+        line.color = color(m)
+        c.drawCircle(cx, cy, r * 0.82f, line)
+        if (m > 0) {
+            fill.shader = null
+            fill.color = Theme.alpha(color(m), 0.9f)
+            c.drawCircle(cx, cy, r * 0.38f, fill)
         }
-        fill.shader = null
-        fill.color = color(m)
-        c.drawCircle(cx, cy, r, fill)
-        fill.color = Color.argb(90, 255, 255, 255)
-        c.drawCircle(cx - r * 0.25f, cy - r * 0.3f, r * 0.4f, fill)
     }
 }
 
 /**
- * The 10-node track of one world: finished sectors are solid yellow nodes joined by a yellow line, the sector you are in is a ringed node,
+ * The 10-node track of one world: finished sectors are accent nodes joined by an accent hairline, the sector you are in is a ringed node,
  * the ones ahead are hollow with a dotted line. [current] is the node index (0..9) in this world, or -1 when none has been reached
  * and 10 when the whole world is done; [frac] (0..1) is how far you are towards the next node.
  */
@@ -292,38 +163,39 @@ class SectorTrack(ctx: Context, private val current: Int, private val frac: Floa
     override fun onDraw(c: Canvas) {
         val w = width.toFloat()
         val n = 10
-        val x0 = 12f * d
+        val x0 = 10f * d
         val step = (w - 2f * x0) / (n - 1)
         val y = height / 2f
-        val dash = android.graphics.DashPathEffect(floatArrayOf(2f * d, 4f * d), 0f)
-        val grey = Color.rgb(90, 90, 90)
+        val dash = DashPathEffect(floatArrayOf(2f * d, 4f * d), 0f)
+        val quiet = Theme.alpha(Theme.INK, 0.28f)
         for (i in 0 until n - 1) {
             val xa = x0 + i * step
             val xb = xa + step
+            line.strokeWidth = 1.5f * d
             when {
-                i < current -> { line.pathEffect = null; line.color = Ui.GOLD; line.strokeWidth = 2.5f * d; c.drawLine(xa, y, xb, y, line) }
+                i < current -> { line.pathEffect = null; line.color = Ui.ACCENT; c.drawLine(xa, y, xb, y, line) }
                 i == current -> {
                     val xm = xa + step * frac.coerceIn(0f, 1f)
-                    line.pathEffect = null; line.color = Ui.GOLD; line.strokeWidth = 2.5f * d; c.drawLine(xa, y, xm, y, line)
-                    line.pathEffect = dash; line.color = grey; line.strokeWidth = 2f * d; c.drawLine(xm, y, xb, y, line)
+                    line.pathEffect = null; line.color = Ui.ACCENT; c.drawLine(xa, y, xm, y, line)
+                    line.pathEffect = dash; line.color = quiet; c.drawLine(xm, y, xb, y, line)
                 }
-                else -> { line.pathEffect = dash; line.color = Color.rgb(58, 58, 58); line.strokeWidth = 2f * d; c.drawLine(xa, y, xb, y, line) }
+                else -> { line.pathEffect = dash; line.color = Theme.alpha(Theme.INK, 0.14f); c.drawLine(xa, y, xb, y, line) }
             }
         }
         line.pathEffect = null
         for (i in 0 until n) {
             val x = x0 + i * step
             when {
-                i < current -> { fill.color = Ui.GOLD; c.drawCircle(x, y, 5.5f * d, fill) }
+                i < current -> { fill.color = Ui.ACCENT; c.drawCircle(x, y, 3.8f * d, fill) }
                 i == current -> {
-                    fill.color = Color.argb(60, 255, 208, 0); c.drawCircle(x, y, 11f * d, fill)
-                    fill.color = Color.BLACK; c.drawCircle(x, y, 7.5f * d, fill)
-                    line.color = Ui.GOLD; line.strokeWidth = 2.2f * d; c.drawCircle(x, y, 7.5f * d, line)
-                    fill.color = Ui.TEXT; c.drawCircle(x, y, 3f * d, fill)
+                    fill.color = Theme.alpha(Ui.ACCENT, 0.18f); c.drawCircle(x, y, 10f * d, fill)
+                    fill.color = Ui.VOID; c.drawCircle(x, y, 6.5f * d, fill)
+                    line.strokeWidth = 1.5f * d; line.color = Ui.ACCENT; c.drawCircle(x, y, 6.5f * d, line)
+                    fill.color = Ui.BONE; c.drawCircle(x, y, 2.4f * d, fill)
                 }
                 else -> {
-                    fill.color = Color.BLACK; c.drawCircle(x, y, 5f * d, fill)
-                    line.color = grey; line.strokeWidth = 1.8f * d; c.drawCircle(x, y, 5f * d, line)
+                    fill.color = Ui.VOID; c.drawCircle(x, y, 3.8f * d, fill)
+                    line.strokeWidth = 1f * d; line.color = quiet; c.drawCircle(x, y, 3.8f * d, line)
                 }
             }
         }
@@ -331,104 +203,64 @@ class SectorTrack(ctx: Context, private val current: Int, private val frac: Floa
 }
 
 /**
- * One sector in the Sectors list: a diamond with its number, its name and what it adds, the score it starts at, the medal held and a marker.
- * [state]: AHEAD (not reached), REACHED, BEST (the deepest so far) or LOCKED (its world is closed). [medal] is 0..3.
+ * One sector in the Sectors list: its number on a diamond, "SECTOR 01" with what it adds in full underneath (it wraps rather than being cut),
+ * the score it starts at and the medal held. [state]: AHEAD (not reached), REACHED, BEST (the deepest so far, in gold) or LOCKED (its world is
+ * closed). [medal] is 0..3.
  */
-class SectorRow(ctx: Context, private val number: String, private val what: String, private val from: Int, private val state: Int, private val medal: Int = 0) : View(ctx) {
+class SectorRow(ctx: Context, number: String, what: String, from: Int, state: Int, medal: Int = 0) : LinearLayout(ctx) {
     companion object { const val AHEAD = 0; const val REACHED = 1; const val BEST = 2; const val LOCKED = 3 }
 
-    private val d = ctx.resources.displayMetrics.density
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.MITER }
-    private val disp = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD_ITALIC) }
-    private val body = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create("sans-serif", Typeface.NORMAL) }
-    private val tmpPath = Path()
-    private val tmpRect = RectF()
-
     init {
+        val d = ctx.resources.displayMetrics.density
+        orientation = HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding((12f * d).toInt(), (11f * d).toInt(), (14f * d).toInt(), (11f * d).toInt())
+        background = Ui.glass(ctx, if (state == BEST) GlassDrawable.Border.GOLD else GlassDrawable.Border.DEFAULT)
         contentDescription = "Sector $number, from $from points, " + Medal.name(medal) + (if (state == BEST) ", your deepest" else if (state == LOCKED) ", locked" else if (state == AHEAD) ", not reached yet" else "")
-    }
-
-    override fun onMeasure(wSpec: Int, hSpec: Int) {
-        setMeasuredDimension(resolveSize(suggestedMinimumWidth, wSpec), (54f * d).toInt())
-    }
-
-    override fun onDraw(c: Canvas) {
-        val w = width.toFloat()
-        val h = height.toFloat()
         val dim = state == AHEAD || state == LOCKED
-        val col = when (state) { BEST -> Ui.GOLD; REACHED -> Ui.TEXT; else -> Color.rgb(96, 96, 96) }
-        val soft = if (dim) Color.rgb(140, 140, 140) else Color.rgb(208, 208, 208)
-        fill.color = if (state == BEST) Color.rgb(26, 21, 0) else Color.rgb(11, 11, 11)
-        c.drawRect(0f, 0f, w, h, fill)
-        fill.color = col
-        c.drawRect(0f, 0f, 5f * d, h, fill)
-        // the diamond
-        val cx = 38f * d
-        val cy = h / 2f
-        val hs = 15f * d
-        c.save()
-        c.rotate(45f, cx, cy)
-        if (state == BEST) { fill.color = Ui.GOLD; c.drawRect(cx - hs, cy - hs, cx + hs, cy + hs, fill) }
-        line.strokeWidth = 2f * d
-        line.color = col
-        c.drawRect(cx - hs, cy - hs, cx + hs, cy + hs, line)
-        c.restore()
-        disp.textAlign = Paint.Align.CENTER
-        disp.textSize = 19f * d
-        disp.color = if (state == BEST) Ui.BLACK else col
-        c.drawText(number, cx, cy - (disp.descent() + disp.ascent()) / 2f, disp)
-        // name and what it adds
-        disp.textAlign = Paint.Align.LEFT
-        disp.textSize = 21f * d
-        disp.color = if (dim) Color.rgb(140, 140, 140) else col
-        c.drawText("SECTOR $number", 66f * d, cy - 3f * d, disp)
-        body.textSize = 12f * d
-        body.color = soft
-        val maxW = w - 66f * d - 150f * d
-        var t = what
-        while (t.length > 3 && body.measureText(t) > maxW) t = t.dropLast(2)
-        if (t.length < what.length) t = t.trimEnd() + "…"
-        c.drawText(t, 66f * d, cy + 15f * d, body)
-        // the score it starts at
-        disp.textAlign = Paint.Align.RIGHT
-        disp.textSize = 22f * d
-        disp.color = if (dim) Color.rgb(140, 140, 140) else col
-        c.drawText("$from+", w - 84f * d, cy + 7f * d, disp)
-        // the medal, then the marker
-        if (state != LOCKED) Medal.draw(c, w - 66f * d, cy, 8f * d, medal, fill, line)
-        when (state) {
-            BEST -> {
-                fill.color = Ui.RED
-                c.drawRect(w - 48f * d, cy - 11f * d, w - 8f * d, cy + 11f * d, fill)
-                body.textAlign = Paint.Align.CENTER
-                body.textSize = 11f * d
-                body.typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                body.color = Color.WHITE
-                c.drawText("BEST", w - 28f * d, cy - (body.descent() + body.ascent()) / 2f, body)
-                body.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-                body.textAlign = Paint.Align.LEFT
-            }
-            REACHED, LOCKED -> {
-                c.save()
-                c.translate(w - 34f * d, cy - 10f * d)
-                c.scale(20f * d / 24f, 20f * d / 24f)
-                IconView.draw(c, if (state == LOCKED) Icon.LOCK else Icon.CHECK, if (state == LOCKED) Color.rgb(110, 110, 110) else Ui.TEXT, line, tmpPath, tmpRect)
-                c.restore()
-            }
-        }
+        val col = when (state) { BEST -> Ui.GOLD; REACHED -> Ui.TEXT; else -> Theme.alpha(Ui.TEXT, 0.88f) }
+        addView(DiamondBadge(ctx, number, if (state == BEST) Ui.GOLD else if (dim) Theme.alpha(Ui.TEXT, 0.8f) else Ui.ACCENT, state == BEST || state == REACHED), LayoutParams((38f * d).toInt(), (38f * d).toInt()))
+        val words = LinearLayout(ctx).apply { orientation = VERTICAL }
+        words.addView(Ui.label(ctx, "Sector $number", col, 11.5f).also { it.gravity = Gravity.START; it.typeface = Ui.NUMBERS })
+        words.addView(Ui.text(ctx, what, 12f, if (dim) Ui.DIM else Theme.alpha(Ui.TEXT, 0.78f), gravity = Gravity.START).also { it.setLineSpacing(0f, 1.12f); it.setPadding(0, (3f * d).toInt(), 0, 0) })
+        addView(words, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).also { it.leftMargin = (12f * d).toInt(); it.rightMargin = (8f * d).toInt() })
+        if (state == BEST) addView(PillTag(ctx, "Best", Ui.GOLD, sizeSp = 8.5f), LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.rightMargin = (8f * d).toInt() })
+        addView(Ui.num(ctx, "$from+", 13f, if (dim) Ui.DIM else col, Gravity.END))
+        if (state == LOCKED) addView(IconView(ctx, Icon.LOCK, Ui.FAINT), LayoutParams((16f * d).toInt(), (16f * d).toInt()).also { it.leftMargin = (8f * d).toInt() })
+        else addView(MedalDot(ctx, medal, 16f), LayoutParams((16f * d).toInt(), (16f * d).toInt()).also { it.leftMargin = (8f * d).toInt() })
     }
 }
 
-/** The big orb on the Orbs screen: a spotlight from above, a ring, and the orb in the chosen colour. */
-class OrbPreview(ctx: Context, private val color: Int, private val style: Int = 0) : View(ctx) {
+/**
+ * The live preview in the Locker. It runs the same cosmetic code the game draws with: the orb on a hairline orbit, with the chosen trail
+ * (via [CosmeticFx.trail]) and glow (via [CosmeticFx.glow]) and the orb design (via [OrbStyles]) on it, so what you pick is exactly what flies.
+ * [kind] is the Locker tab (ORB, TRAIL, GLOW or PALETTE), [style] the chosen item's design number, [argb] its colour. [centreFrac] is how far
+ * down the view the orbit's centre sits, so the stage can fill the whole screen and show above the drawer. [setStyle] (1..6) is the loadout the item
+ * belongs to: the stage then shows that whole loadout, its orb, trail and glow together over its own sky, exactly as it flies.
+ */
+class LockerStage(ctx: Context, private val kind: String, private val style: Int, private val argb: Int, private val centreFrac: Float = 0.5f, private val setStyle: Int = 0, private val kit: Int = 0) : View(ctx) {
     private val d = ctx.resources.displayMetrics.density
+    private val sprites = Sprites()
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val shape = Path()
-    private val oval = RectF()
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+    private val planet = RimPlanet()
+    private val n = 36
+    private val hx = FloatArray(n)
+    private val hy = FloatArray(n)
+    private val xs = FloatArray(n)
+    private val ys = FloatArray(n)
+    private var head = 0
+    private var count = 0
+    private var last = 0L
+    private var started = 0L
 
-    init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
+    init {
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        sprites.trailStyle = if (setStyle in 1..6) setStyle else if (kind == "TRAIL") style else 0
+        sprites.glowStyle = if (setStyle in 1..6) setStyle else if (kind == "GLOW") style else 0
+        sprites.orbStyle = if (setStyle in 1..6) 7 + setStyle else if (kind == "ORB") style else 0
+        sprites.setTints(if (kind == "ORB" || kind == "PALETTE") argb else Ui.BONE, 0, 0)
+    }
 
     override fun onMeasure(wSpec: Int, hSpec: Int) {
         setMeasuredDimension(resolveSize(suggestedMinimumWidth, wSpec), resolveSize(suggestedMinimumHeight, hSpec))
@@ -437,53 +269,97 @@ class OrbPreview(ctx: Context, private val color: Int, private val style: Int = 
     override fun onDraw(c: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
+        val now = SystemClock.uptimeMillis()
+        if (started == 0L) started = now
+        val t = (now - started) * 0.001f
         val cx = w / 2f
-        val cy = h * 0.5f
-        val r = minOf(w * 0.5f, h) * 0.34f
-        // the spotlight
-        shape.reset()
-        shape.moveTo(cx - w * 0.07f, 0f); shape.lineTo(cx + w * 0.07f, 0f); shape.lineTo(cx + w * 0.34f, h); shape.lineTo(cx - w * 0.34f, h); shape.close()
-        fill.shader = LinearGradient(0f, 0f, 0f, h, Color.argb(46, 255, 255, 255), Color.argb(0, 255, 255, 255), Shader.TileMode.CLAMP)
-        c.drawPath(shape, fill)
-        fill.shader = null
-        // the ring
-        c.save()
-        c.rotate(-14f, cx, cy)
-        oval.set(cx - r * 1.65f, cy - r * 0.36f, cx + r * 1.65f, cy + r * 0.36f)
-        line.strokeWidth = 1.6f * d
-        line.color = Color.argb(130, 255, 255, 255)
-        c.drawOval(oval, line)
-        c.restore()
-        // the glow and the orb
-        for (i in 4 downTo 1) {
-            fill.color = Color.argb(22 + (4 - i) * 6, Color.red(color), Color.green(color), Color.blue(color))
-            c.drawCircle(cx, cy, r + i * 9f * d, fill)
+        val cy = h * centreFrac
+        val r = minOf(w * 0.32f, h * 0.36f)
+        if (r <= 6f * d) return
+        // a palette is a new sky: a soft wash of its colour behind the stage
+        if (kind == "PALETTE") {
+            fill.shader = RadialGradient(cx, cy, maxOf(w, h) * 0.6f, Theme.alpha(Theme.withAlpha(argb, 1f), 0.30f), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+            c.drawRect(0f, 0f, w, h, fill)
+            fill.shader = null
         }
-        if (style != 0) {
-            // the premium design, animated, at the same size and place as the plain ball so every orb is judged the same way
-            val tt = (android.os.SystemClock.uptimeMillis() % 100000L) * 0.001f
-            c.save()
-            c.translate(cx, cy)
-            c.scale(1.2f, 1.2f)
-            OrbStyles.draw(c, style, 0f, 0f, r, color, -0.35f, tt, 1f)
-            c.restore()
-            postInvalidateOnAnimation()
-            return
+        val whole = setStyle in 1..6
+        if (!whole && kit != 0 && kind == "ORB") {                    // an older coloured orb brings its colour to the sky
+            fill.shader = RadialGradient(cx, cy, maxOf(w, h) * 0.6f, Theme.alpha(Theme.withAlpha(kit, 1f), 0.20f), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+            c.drawRect(0f, 0f, w, h, fill)
+            fill.shader = null
         }
-        fill.shader = RadialGradient(cx - r * 0.34f, cy - r * 0.4f, r * 1.5f, intArrayOf(Color.WHITE, color, Color.rgb(Color.red(color) / 4, Color.green(color) / 4, Color.blue(color) / 4)), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
-        c.drawCircle(cx, cy, r, fill)
+        if (whole) {                                                // a loadout brings its own sky
+            fill.shader = RadialGradient(cx, cy, maxOf(w, h) * 0.6f, Theme.alpha(Theme.withAlpha(argb, 1f), 0.22f), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+            c.drawRect(0f, 0f, w, h, fill)
+            fill.shader = null
+        }
+        // the planet the orb circles, rim-lit, and the orbit round it
+        val pr = r * 0.62f
+        fill.shader = RadialGradient(cx, cy, pr * 2.3f, Theme.alpha(Ui.ACCENT, 0.34f), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        c.drawCircle(cx, cy, pr * 2.3f, fill)
+        planet.draw(c, cx, cy, pr, 2.2f * d, 1f)
+        // light from the upper left, so the planet reads as a sphere and not a hole
+        fill.shader = RadialGradient(cx - pr * 0.4f, cy - pr * 0.45f, pr * 1.3f, Theme.alpha(Ui.ACCENT, 0.30f), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        c.drawCircle(cx, cy, pr * 0.97f, fill)
         fill.shader = null
+        line.strokeWidth = 1f * d
+        line.color = Theme.alpha(Theme.INK, Theme.ORBIT_RING_ALPHA)
+        c.drawCircle(cx, cy, r, line)
+        val ang = t * 1.15f
+        val ox = cx + r * Math.cos(ang.toDouble()).toFloat()
+        val oy = cy + r * Math.sin(ang.toDouble()).toFloat()
+        val heading = ang + 1.5707964f
+        // keep the last positions, newest first, for the trail
+        if (now - last >= 16L) {
+            last = now
+            head = (head + 1) % n
+            hx[head] = ox
+            hy[head] = oy
+            count = minOf(count + 1, n)
+        }
+        for (k in 0 until count) {
+            xs[k] = hx[(head - k + n) % n]
+            ys[k] = hy[(head - k + n) % n]
+        }
+        val rad = (if (whole) 22f else if (kind == "ORB") 17f else 12f) * d
+        if (whole) {
+            CosmeticFx.trail(c, sprites, setStyle, xs, ys, minOf(count, Theme.RIBBON_SAMPLES), rad, 1f, false, t)
+        } else if (kind == "TRAIL" && style in 1..6) {
+            CosmeticFx.trail(c, sprites, style, xs, ys, count, rad, 1f, false, t)
+        } else if (count > 1) {
+            // the plain ribbon: an accent hairline fading from the head
+            for (k in count - 1 downTo 1) {
+                val q = 1f - k / count.toFloat()
+                line.strokeWidth = (0.6f + 3.4f * q) * d
+                line.color = Theme.alpha(if (kind == "ORB" && kit != 0) kit else if (kind == "ORB") Ui.TEXT else Ui.ACCENT, 0.7f * q * q)
+                c.drawLine(xs[k], ys[k], xs[k - 1], ys[k - 1], line)
+            }
+        }
+        if (whole) CosmeticFx.glow(c, sprites, setStyle, ox, oy, rad, 1f, false, true, heading, t)
+        else if (kind == "GLOW" && style in 1..6) CosmeticFx.glow(c, sprites, style, ox, oy, rad, 1f, false, true, heading, t)
+        if (whole) {
+            OrbStyles.draw(c, 7 + setStyle, ox, oy, rad, argb, heading, t, 1f)
+        } else if (kind == "ORB") {
+            OrbStyles.draw(c, style, ox, oy, rad * 1.25f, argb, heading, t, 1f)
+        } else {
+            val body = if (kind == "ORB" || kind == "PALETTE") argb else Ui.BONE
+            fill.shader = RadialGradient(ox - rad * 0.34f, oy - rad * 0.4f, rad * 1.5f, intArrayOf(Color.WHITE, body, Theme.mix(body, Ui.VOID, 0.75f)), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
+            c.drawCircle(ox, oy, rad, fill)
+            fill.shader = null
+        }
+        postInvalidateOnAnimation()
     }
 }
 
-/** A small orb on a leaning plate: one choice in the row under the big preview. */
-class OrbThumb(ctx: Context, private val color: Int, private val selected: Boolean, private val locked: Boolean, desc: String, private val style: Int = 0) : View(ctx) {
+/** One swatch of the Locker grid: a rounded square with the orb, trail or glow on it. Selected is a 2 dp cyan ring, Legacy a gold one, locked a faint lock. */
+class OrbThumb(ctx: Context, private val color: Int, private val selected: Boolean, private val locked: Boolean, desc: String, private val style: Int = 0, private val legacy: Boolean = false, private val kind: String = "ORB", private val setStyle: Int = 0) : View(ctx) {
     private val d = ctx.resources.displayMetrics.density
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val shape = Path()
-    private val tmpPath = Path()
-    private val tmpRect = RectF()
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val box = RectF()
+    private val sprites by lazy { Sprites() }
+    private val sx = FloatArray(16)
+    private val sy = FloatArray(16)
 
     init {
         contentDescription = desc
@@ -492,97 +368,70 @@ class OrbThumb(ctx: Context, private val color: Int, private val selected: Boole
     }
 
     override fun onMeasure(wSpec: Int, hSpec: Int) {
-        setMeasuredDimension((60f * d).toInt(), (64f * d).toInt())
+        val w = resolveSize(suggestedMinimumWidth, wSpec)
+        setMeasuredDimension(w, w) // a square
     }
 
     override fun onDraw(c: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
-        val m = 2f * d
-        Slant.path(shape, m, m, w - m, h - m, 10f * d)
-        fill.color = if (selected) Ui.GOLD else Color.rgb(30, 30, 30)
-        c.drawPath(shape, fill)
-        Slant.path(shape, m + 3f * d, m + 3f * d, w - m - 3f * d, h - m - 3f * d, 9f * d)
-        fill.color = Color.BLACK
-        c.drawPath(shape, fill)
+        if (w < 1f || h < 1f) return
+        val rad = 14f * d
+        fill.color = Theme.alpha(Theme.SLATE, 0.92f)
+        box.set(0f, 0f, w, h)
+        c.drawRoundRect(box, rad, rad, fill)
+        line.strokeWidth = if (selected) 2f * d else 1f * d
+        line.color = if (selected) Ui.ACCENT else if (legacy) Theme.HAIR_GOLD else Theme.HAIR_DEFAULT
+        box.inset(line.strokeWidth / 2f, line.strokeWidth / 2f)
+        c.drawRoundRect(box, rad, rad, line)
         val cx = w / 2f
         val cy = h / 2f
-        val r = 14f * d
-        if (style != 0) {
-            c.save(); c.translate(cx, cy)
-            OrbStyles.draw(c, style, 0f, 0f, r * 0.8f, color, -0.5f, 0.6f, if (locked) 0.45f else 1f)
-            c.restore()
+        val r = w * 0.2f
+        val a = if (locked) 0.45f else 1f
+        if (setStyle in 1..6) {
+            // a loadout piece shows its whole loadout in miniature: trail, glow and orb, as they fly
+            val rr = w * 0.085f
+            val hx = cx + w * 0.16f
+            val hy = cy - w * 0.12f
+            for (k in 0 until 16) { sx[k] = hx - k * w * 0.024f; sy[k] = hy + k * w * 0.008f + k * k * w * 0.0011f }
+            CosmeticFx.trail(c, sprites, setStyle, sx, sy, 16, rr, a, false, 0.6f)
+            CosmeticFx.glow(c, sprites, setStyle, hx, hy, rr, a, false, true, 0.7f, 0.6f)
+            OrbStyles.draw(c, 7 + setStyle, hx, hy, rr, color, 0.7f, 0.6f, a)
+            if (locked) IconView.drawAt(c, Icon.LOCK, w - 14f * d, 14f * d, 14f * d, d, Ui.FAINT, line)
+            if (legacy) IconView.drawAt(c, Icon.CROWN, 14f * d, 14f * d, 14f * d, d, Ui.GOLD, line)
             return
         }
-        val col = if (locked) Color.argb(110, Color.red(color), Color.green(color), Color.blue(color)) else color
-        fill.shader = RadialGradient(cx - r * 0.35f, cy - r * 0.4f, r * 1.5f, intArrayOf(Color.WHITE, col, Color.rgb(Color.red(col) / 4, Color.green(col) / 4, Color.blue(col) / 4)), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
-        c.drawCircle(cx, cy, r, fill)
-        fill.shader = null
-    }
-}
-
-/** The Founder's Pack poster in the Shop: a yellow slab with a red stripe, three orbs on it, and the name in big letters. */
-class Poster(ctx: Context, private val title1: String, private val title2: String, private val caption: String, private val tag: String) : View(ctx) {
-    private val d = ctx.resources.displayMetrics.density
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val disp = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD_ITALIC) }
-    private val body = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) }
-    private val shape = Path()
-
-    init { contentDescription = "$title1 $title2" }
-
-    override fun onMeasure(wSpec: Int, hSpec: Int) {
-        setMeasuredDimension(resolveSize(suggestedMinimumWidth, wSpec), (200f * d).toInt())
-    }
-
-    private fun orb(c: Canvas, x: Float, y: Float, r: Float, col: Int) {
-        fill.color = Color.argb(70, Color.red(col), Color.green(col), Color.blue(col))
-        c.drawCircle(x, y, r * 1.35f, fill)
-        fill.shader = RadialGradient(x - r * 0.35f, y - r * 0.4f, r * 1.5f, intArrayOf(Color.WHITE, col, Color.rgb(Color.red(col) / 4, Color.green(col) / 4, Color.blue(col) / 4)), floatArrayOf(0f, 0.4f, 1f), Shader.TileMode.CLAMP)
-        c.drawCircle(x, y, r, fill)
-        fill.shader = null
-    }
-
-    override fun onDraw(c: Canvas) {
-        val w = width.toFloat()
-        val h = height.toFloat()
-        fill.color = Ui.INK
-        c.drawRect(0f, 0f, w, h, fill)
-        c.save()
-        c.clipRect(0f, 0f, w, h)
-        val lean = 0.25f * h
-        shape.reset()
-        shape.moveTo(-10f * d + lean, 0f); shape.lineTo(w * 0.62f + lean, 0f); shape.lineTo(w * 0.62f, h); shape.lineTo(-10f * d, h); shape.close()
-        fill.color = Ui.GOLD
-        c.drawPath(shape, fill)
-        shape.reset()
-        shape.moveTo(w * 0.62f + lean, 0f); shape.lineTo(w * 0.62f + lean + 26f * d, 0f); shape.lineTo(w * 0.62f + 26f * d, h); shape.lineTo(w * 0.62f, h); shape.close()
-        fill.color = Ui.RED
-        c.drawPath(shape, fill)
-        orb(c, w * 0.17f, h * 0.25f, 28f * d, Color.rgb(255, 210, 77))
-        orb(c, w * 0.40f, h * 0.30f, 20f * d, Color.rgb(255, 138, 61))
-        orb(c, w * 0.29f, h * 0.14f, 11f * d, Color.rgb(108, 123, 255))
-        c.restore()
-        // the tag
-        disp.textSize = 14f * d
-        disp.letterSpacing = 0.18f
-        val tw = disp.measureText(tag)
-        fill.color = Color.BLACK
-        c.drawRect(w - tw - 28f * d, 12f * d, w - 12f * d, 12f * d + 24f * d, fill)
-        disp.color = Ui.GOLD
-        c.drawText(tag, w - tw - 20f * d, 12f * d + 18f * d, disp)
-        // the title
-        disp.letterSpacing = 0.01f
-        disp.textSize = 44f * d
-        disp.color = Color.WHITE
-        c.drawText(title1, 16f * d, h - 66f * d, disp)
-        c.drawText(title2, 16f * d, h - 24f * d, disp)
-        body.textSize = 12f * d
-        val cw = body.measureText(caption)
-        fill.color = Color.BLACK
-        c.drawRect(w - cw - 24f * d, h - 32f * d, w - 8f * d, h - 10f * d, fill)
-        body.color = Color.WHITE
-        c.drawText(caption, w - cw - 16f * d, h - 16f * d, body)
+        if (kind == "TRAIL" || kind == "GLOW") {
+            // a small swatch of the effect: a tapered stroke for a trail, a soft halo for a glow
+            val col = if (color != 0) color else Ui.ACCENT
+            if (kind == "TRAIL") {
+                for (i in 0 until 8) {
+                    val q = 1f - i / 8f
+                    line.strokeWidth = (1f + 4f * q) * d
+                    line.color = Theme.alpha(col, 0.8f * q * a)
+                    c.drawLine(cx - 17f * d + i * 3.3f * d, cy + 5f * d - i * 1.2f * d, cx - 17f * d + (i + 1) * 3.3f * d, cy + 5f * d - (i + 1) * 1.2f * d, line)
+                }
+                fill.color = Theme.alpha(Ui.BONE, a)
+                c.drawCircle(cx + 12f * d, cy - 3f * d, 4.5f * d, fill)
+            } else {
+                for (i in 3 downTo 1) { fill.color = Theme.alpha(col, a * 0.10f * (4 - i)); c.drawCircle(cx, cy, r + i * 4f * d, fill) }
+                fill.color = Theme.alpha(Ui.BONE, a)
+                c.drawCircle(cx, cy, 5f * d, fill)
+            }
+            if (locked) IconView.drawAt(c, Icon.LOCK, w - 14f * d, 14f * d, 14f * d, d, Ui.FAINT, line)
+            return
+        }
+        if (style != 0 || kind == "ORB") {
+            c.save(); c.translate(cx, cy)
+            OrbStyles.draw(c, style, 0f, 0f, r * 0.95f, color, -0.5f, 0.6f, a)
+            c.restore()
+        } else {
+            val col = if (locked) Theme.alpha(color, 0.45f) else color
+            fill.shader = RadialGradient(cx - r * 0.35f, cy - r * 0.4f, r * 1.5f, intArrayOf(Color.WHITE, col, Theme.mix(col, Ui.VOID, 0.75f)), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
+            c.drawCircle(cx, cy, r, fill)
+            fill.shader = null
+        }
+        if (locked) IconView.drawAt(c, Icon.LOCK, w - 14f * d, 14f * d, 14f * d, d, Ui.FAINT, line)
+        if (legacy) IconView.drawAt(c, Icon.CROWN, 14f * d, 14f * d, 14f * d, d, Ui.GOLD, line)
     }
 }

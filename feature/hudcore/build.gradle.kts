@@ -19,4 +19,11 @@ val selfTest by tasks.registering(JavaExec::class) {
     mainClass.set("app.arcskip.hud.HudTestsKt")
 }
 
-tasks.check { dependsOn(selfTest) }
+val tutorialTest by tasks.registering(JavaExec::class) {
+    group = "verification"
+    description = "FlightPreview and TutorialCoach against a real Sim"
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("app.arcskip.hud.TutorialTestsKt")
+}
+
+tasks.check { dependsOn(selfTest, tutorialTest) }

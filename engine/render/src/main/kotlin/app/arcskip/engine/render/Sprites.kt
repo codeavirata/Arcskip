@@ -40,8 +40,14 @@ class Sprites {
     /** The premium orb design drawn instead of the chrome ball ([OrbStyles]); 0 is the normal ball. */
     @Volatile var orbStyle = 0
     @Volatile var orbTint = 0
+    /** Loadout trail and glow designs ([CosmeticFx]); 0 keeps the plain trail and halo. */
+    @Volatile var trailStyle = 0
+    @Volatile var glowStyle = 0
 
     fun setTints(orb: Int, trail: Int, palette: Int) { wantOrb = orb; wantTrail = trail; wantPal = palette }
+
+    /** The colour of the plain trail ribbon: the equipped trail tint, or the accent blue. */
+    val trailColor: Int get() = if (wantTrail == 0) app.arcskip.design.Theme.ACCENT else wantTrail
 
     /** Game thread, once per frame: rebuild the few paints whose tint changed. */
     fun sync() {

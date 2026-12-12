@@ -33,6 +33,7 @@ object OrbStyles {
      */
     fun draw(c: Canvas, style: Int, x: Float, y: Float, r: Float, tint: Int, heading: Float, t: Float, a: Float) {
         when (style) {
+            PLAIN -> glossy(c, x, y, r, tint, a)
             FIRE -> fire(c, x, y, r, heading, t, a)
             DIAMOND -> diamond(c, x, y, r, t, a)
             NEUTRON -> neutron(c, x, y, r, t, a)
@@ -40,181 +41,240 @@ object OrbStyles {
             RUBY -> ruby(c, x, y, r, tint, t, a)
             PRISM -> prism(c, x, y, r, t, a)
             CROWN -> crown(c, x, y, r, t, a)
+            in CosmeticFx.ORB_NEUTRON_STAR..CosmeticFx.ORB_PRISM -> CosmeticFx.orb(c, style, x, y, r, heading, t, a)
         }
     }
 
     private fun al(alpha: Int, a: Float) = (alpha * a).toInt().coerceIn(0, 255)
 
-    private fun fire(c: Canvas, x: Float, y: Float, r: Float, heading: Float, t: Float, a: Float) {
-        val back = heading + Math.PI.toFloat() // flames stream away from the way it is flying
-        // three licking tongues, each a teardrop that flickers in length
-        for (k in 0 until 3) {
-            val off = (k - 1) * 0.42f
-            val flick = 0.78f + 0.22f * Math.sin((t * 17f + k * 2.1f).toDouble()).toFloat()
-            val len = r * (2.5f + 0.5f * k.coerceAtMost(1)) * flick
-            val ang = back + off
-            val ca = Math.cos(ang.toDouble()).toFloat(); val sa = Math.sin(ang.toDouble()).toFloat()
-            val px = -sa; val py = ca
-            path.reset()
-            path.moveTo(x + px * r * 0.7f, y + py * r * 0.7f)
-            path.quadTo(x + ca * len * 0.55f + px * r * 0.55f, y + sa * len * 0.55f + py * r * 0.55f, x + ca * len, y + sa * len)
-            path.quadTo(x + ca * len * 0.55f - px * r * 0.55f, y + sa * len * 0.55f - py * r * 0.55f, x - px * r * 0.7f, y - py * r * 0.7f)
-            path.close()
-            fill.shader = LinearGradient(x, y, x + ca * len, y + sa * len, Color.argb(al(235, a), 255, 190, 40), Color.argb(0, 255, 60, 0), Shader.TileMode.CLAMP)
-            c.drawPath(path, fill)
-        }
-        fill.shader = RadialGradient(x - r * 0.25f, y - r * 0.3f, r * 1.3f, intArrayOf(Color.argb(al(255, a), 255, 250, 200), Color.argb(al(255, a), 255, 150, 20), Color.argb(al(255, a), 190, 30, 0)), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
-        c.drawCircle(x, y, r, fill)
-        fill.shader = null
-        line.strokeWidth = r * 0.12f
-        line.color = Color.argb(al(220, a), 255, 220, 120)
-        c.drawCircle(x, y, r, line)
-    }
+    private val oval = android.graphics.RectF()
+    private val DEG = 57.29578f
+    private const val TAU = 6.2831855f
 
-    private fun diamond(c: Canvas, x: Float, y: Float, r: Float, t: Float, a: Float) {
-        val s = r * 1.15f
-        // a brilliant cut seen from above: octagon girdle, a table, and the facets between them
-        val gx = FloatArray(8); val gy = FloatArray(8); val tx = FloatArray(8); val ty = FloatArray(8)
-        for (i in 0 until 8) {
-            val an = (i * 45f - 22.5f) * 0.017453292f
-            gx[i] = x + s * Math.cos(an.toDouble()).toFloat(); gy[i] = y + s * Math.sin(an.toDouble()).toFloat()
-            tx[i] = x + s * 0.52f * Math.cos(an.toDouble()).toFloat(); ty[i] = y + s * 0.52f * Math.sin(an.toDouble()).toFloat()
-        }
-        val shades = intArrayOf(0xFFEFFBFF.toInt(), 0xFFA9E4FF.toInt(), 0xFFFFFFFF.toInt(), 0xFF7CCBF2.toInt(), 0xFFD6F3FF.toInt(), 0xFF8FD6F7.toInt(), 0xFFFFFFFF.toInt(), 0xFFB9E9FF.toInt())
-        for (i in 0 until 8) {
-            val j = (i + 1) % 8
-            path.reset(); path.moveTo(gx[i], gy[i]); path.lineTo(gx[j], gy[j]); path.lineTo(tx[j], ty[j]); path.lineTo(tx[i], ty[i]); path.close()
-            fill.color = withAlpha(shades[i], al(255, a)); c.drawPath(path, fill)
-        }
-        path.reset(); for (i in 0 until 8) { if (i == 0) path.moveTo(tx[i], ty[i]) else path.lineTo(tx[i], ty[i]) }; path.close()
-        fill.color = Color.argb(al(255, a), 232, 249, 255); c.drawPath(path, fill)
-        line.strokeWidth = r * 0.09f; line.color = Color.argb(al(230, a), 255, 255, 255)
-        path.reset(); for (i in 0 until 8) { if (i == 0) path.moveTo(gx[i], gy[i]) else path.lineTo(gx[i], gy[i]) }; path.close()
-        c.drawPath(path, line)
-        // a glint sweeping across now and then
-        val g = ((t * 0.9f) % 1.6f)
-        if (g < 1f) {
-            val gxp = x - s + 2f * s * g
-            line.strokeWidth = r * 0.16f; line.color = Color.argb(al(200, a), 255, 255, 255)
-            c.drawLine(gxp - r * 0.25f, y + s * 0.5f, gxp + r * 0.25f, y - s * 0.5f, line)
-        }
-    }
+    private fun cs(rgb: Int, alpha: Float) = Color.argb((alpha * 255f).toInt().coerceIn(0, 255), Color.red(rgb), Color.green(rgb), Color.blue(rgb))
+    private fun disc(c: Canvas, x: Float, y: Float, r: Float, rgb: Int, alpha: Float) { fill.shader = null; fill.color = cs(rgb, alpha); c.drawCircle(x, y, r, fill) }
 
-    private fun neutron(c: Canvas, x: Float, y: Float, r: Float, t: Float, a: Float) {
-        val rot = t * 5.5f
-        // two pulsar beams turning through the core
-        for (k in 0 until 2) {
-            val an = rot + k * Math.PI.toFloat()
-            val ca = Math.cos(an.toDouble()).toFloat(); val sa = Math.sin(an.toDouble()).toFloat()
-            val len = r * 3.4f
-            path.reset()
-            path.moveTo(x - sa * r * 0.22f, y + ca * r * 0.22f); path.lineTo(x + ca * len, y + sa * len); path.lineTo(x + sa * r * 0.22f, y - ca * r * 0.22f); path.close()
-            fill.shader = LinearGradient(x, y, x + ca * len, y + sa * len, Color.argb(al(230, a), 200, 235, 255), Color.argb(0, 120, 190, 255), Shader.TileMode.CLAMP)
-            c.drawPath(path, fill)
-        }
-        fill.shader = RadialGradient(x, y, r * 1.5f, intArrayOf(Color.argb(al(255, a), 255, 255, 255), Color.argb(al(255, a), 150, 205, 255), Color.argb(0, 60, 110, 255)), floatArrayOf(0f, 0.35f, 1f), Shader.TileMode.CLAMP)
-        c.drawCircle(x, y, r * 1.5f, fill)
-        fill.shader = null
-        fill.color = Color.argb(al(255, a), 255, 255, 255)
-        c.drawCircle(x, y, r * 0.5f, fill)
-        line.strokeWidth = r * 0.07f
-        for (k in 1..2) {
-            val ph = ((t * 0.9f + k * 0.5f) % 1f)
-            line.color = Color.argb(al((160 * (1f - ph)).toInt(), a), 150, 205, 255)
-            c.drawCircle(x, y, r * (0.8f + 1.1f * ph), line)
-        }
-    }
-
-    private fun starship(c: Canvas, x: Float, y: Float, r: Float, heading: Float, t: Float, a: Float) {
-        c.save()
-        c.translate(x, y)
-        c.rotate(heading * 57.29578f)
-        val s = r * 1.35f
-        // engine flame at the back (the ship points along +x)
-        val fl = 0.7f + 0.3f * Math.sin((t * 30f).toDouble()).toFloat()
-        path.reset(); path.moveTo(-s * 0.55f, -s * 0.22f); path.lineTo(-s * (1.2f + 0.9f * fl), 0f); path.lineTo(-s * 0.55f, s * 0.22f); path.close()
-        fill.shader = LinearGradient(-s * 0.55f, 0f, -s * 2.1f, 0f, Color.argb(al(240, a), 120, 220, 255), Color.argb(0, 40, 120, 255), Shader.TileMode.CLAMP)
-        c.drawPath(path, fill)
-        fill.shader = null
-        // swept wings
-        path.reset(); path.moveTo(s * 0.1f, 0f); path.lineTo(-s * 0.7f, -s * 0.95f); path.lineTo(-s * 0.45f, -s * 0.1f); path.lineTo(-s * 0.45f, s * 0.1f); path.lineTo(-s * 0.7f, s * 0.95f); path.close()
-        fill.color = Color.argb(al(255, a), 120, 135, 160); c.drawPath(path, fill)
-        // hull
-        path.reset(); path.moveTo(s * 1.15f, 0f); path.quadTo(s * 0.5f, -s * 0.42f, -s * 0.6f, -s * 0.3f); path.lineTo(-s * 0.6f, s * 0.3f); path.quadTo(s * 0.5f, s * 0.42f, s * 1.15f, 0f); path.close()
-        fill.shader = LinearGradient(0f, -s * 0.4f, 0f, s * 0.4f, Color.argb(al(255, a), 245, 248, 255), Color.argb(al(255, a), 150, 165, 190), Shader.TileMode.CLAMP)
-        c.drawPath(path, fill)
-        fill.shader = null
-        line.strokeWidth = s * 0.07f; line.color = Color.argb(al(230, a), 255, 90, 60)
-        c.drawLine(-s * 0.1f, -s * 0.78f, -s * 0.5f, -s * 0.55f, line); c.drawLine(-s * 0.1f, s * 0.78f, -s * 0.5f, s * 0.55f, line)
-        fill.color = Color.argb(al(255, a), 80, 200, 255)
-        c.drawCircle(s * 0.35f, 0f, s * 0.17f, fill)
-        c.restore()
-    }
-
-    private fun ruby(c: Canvas, x: Float, y: Float, r: Float, tint: Int, t: Float, a: Float) {
-        val s = r * 1.2f
-        val dark = mix(tint, Color.BLACK, 0.55f); val light = mix(tint, Color.WHITE, 0.55f)
-        path.reset(); path.moveTo(x, y - s); path.lineTo(x + s * 0.95f, y - s * 0.3f); path.lineTo(x + s * 0.6f, y + s * 0.85f); path.lineTo(x, y + s); path.lineTo(x - s * 0.6f, y + s * 0.85f); path.lineTo(x - s * 0.95f, y - s * 0.3f); path.close()
-        fill.shader = LinearGradient(x - s, y - s, x + s, y + s, intArrayOf(withAlpha(light, al(255, a)), withAlpha(tint, al(255, a)), withAlpha(dark, al(255, a))), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
-        c.drawPath(path, fill); fill.shader = null
-        line.strokeWidth = r * 0.08f; line.color = Color.argb(al(170, a), 255, 255, 255)
-        c.drawPath(path, line)
-        path.reset(); path.moveTo(x - s * 0.95f, y - s * 0.3f); path.lineTo(x + s * 0.95f, y - s * 0.3f); path.moveTo(x, y - s); path.lineTo(x - s * 0.35f, y - s * 0.3f); path.lineTo(x, y + s); path.moveTo(x, y - s); path.lineTo(x + s * 0.35f, y - s * 0.3f); path.lineTo(x, y + s)
-        line.color = Color.argb(al(110, a), 255, 255, 255); line.strokeWidth = r * 0.05f
-        c.drawPath(path, line)
-        val g = 0.5f + 0.5f * Math.sin((t * 3f).toDouble()).toFloat()
-        fill.color = Color.argb(al((220 * g).toInt(), a), 255, 255, 255); c.drawCircle(x - s * 0.3f, y - s * 0.45f, r * 0.14f, fill)
-    }
-
-    private fun prism(c: Canvas, x: Float, y: Float, r: Float, t: Float, a: Float) {
-        val hsv = floatArrayOf((t * 90f) % 360f, 0.55f, 1f)
-        val col = Color.HSVToColor(al(255, a), hsv)
-        hsv[0] = (hsv[0] + 140f) % 360f
-        val col2 = Color.HSVToColor(al(255, a), hsv)
-        fill.shader = RadialGradient(x - r * 0.3f, y - r * 0.35f, r * 1.4f, intArrayOf(Color.argb(al(255, a), 255, 255, 255), col, col2), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
-        c.drawCircle(x, y, r, fill); fill.shader = null
-        line.strokeWidth = r * 0.1f; line.color = Color.argb(al(210, a), 255, 255, 255)
-        c.drawCircle(x, y, r, line)
-    }
-
-    /** The Founder Crown: a gold sphere inside a slowly turning halo of rays, with a small crown on top. Not for sale with Rubies. */
-    private fun crown(c: Canvas, x: Float, y: Float, r: Float, t: Float, a: Float) {
-        // halo: eight soft rays that turn once every 12 seconds
-        val spin = t * 0.52f
-        fill.color = Color.argb(al(70, a), 255, 214, 80)
-        for (k in 0 until 8) {
-            val an = spin + k * 0.7853982f
-            val ca = Math.cos(an.toDouble()).toFloat(); val sa = Math.sin(an.toDouble()).toFloat()
-            val pa = -sa; val pb = ca
-            path.reset()
-            path.moveTo(x + ca * r * 1.05f + pa * r * 0.1f, y + sa * r * 1.05f + pb * r * 0.1f)
-            path.lineTo(x + ca * r * 1.85f, y + sa * r * 1.85f)
-            path.lineTo(x + ca * r * 1.05f - pa * r * 0.1f, y + sa * r * 1.05f - pb * r * 0.1f)
-            path.close()
-            c.drawPath(path, fill)
-        }
-        // body
-        fill.shader = RadialGradient(x - r * 0.3f, y - r * 0.35f, r * 1.4f, intArrayOf(Color.argb(al(255, a), 255, 250, 205), Color.argb(al(255, a), 255, 205, 40), Color.argb(al(255, a), 160, 95, 0)), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
-        c.drawCircle(x, y, r, fill); fill.shader = null
-        line.strokeWidth = r * 0.1f; line.color = Color.argb(al(230, a), 255, 236, 150)
-        c.drawCircle(x, y, r, line)
-        // crown: a band with three points, set on top and a little forward
-        val cw = r * 0.9f; val ch = r * 0.62f; val base = y - r * 0.55f
+    /** A four-point sparkle: two thin diamonds crossing, [s] long. */
+    private fun sparkle(c: Canvas, x: Float, y: Float, s: Float, rgb: Int, alpha: Float) {
         path.reset()
-        path.moveTo(x - cw * 0.5f, base)
-        path.lineTo(x - cw * 0.5f, base - ch * 0.6f)
-        path.lineTo(x - cw * 0.25f, base - ch * 0.3f)
-        path.lineTo(x, base - ch)
-        path.lineTo(x + cw * 0.25f, base - ch * 0.3f)
-        path.lineTo(x + cw * 0.5f, base - ch * 0.6f)
-        path.lineTo(x + cw * 0.5f, base)
-        path.close()
-        fill.color = Color.argb(al(255, a), 255, 244, 190); c.drawPath(path, fill)
-        line.strokeWidth = r * 0.07f; line.color = Color.argb(al(255, a), 150, 90, 0)
+        path.moveTo(x, y - s); path.quadTo(x, y, x + s, y); path.quadTo(x, y, x, y + s); path.quadTo(x, y, x - s, y); path.quadTo(x, y, x, y - s); path.close()
+        fill.shader = null; fill.color = cs(rgb, alpha)
+        c.drawPath(path, fill)
+    }
+
+    /** The plain lit ball, light from the top left: stacked discs for the body, a rim light low on the right and a hard specular dot. */
+    private fun glossy(c: Canvas, x: Float, y: Float, r: Float, tint: Int, a: Float) {
+        val base = if (tint == 0) 0xFFDDE6FF.toInt() else tint
+        disc(c, x, y, r, mix(base, Color.BLACK, 0.7f), a)
+        disc(c, x - r * 0.06f, y - r * 0.08f, r * 0.9f, mix(base, Color.BLACK, 0.35f), a)
+        disc(c, x - r * 0.12f, y - r * 0.16f, r * 0.7f, base, a)
+        disc(c, x - r * 0.2f, y - r * 0.26f, r * 0.42f, mix(base, Color.WHITE, 0.45f), a)
+        line.strokeWidth = r * 0.07f; line.color = cs(mix(base, Color.WHITE, 0.5f), 0.35f * a)
+        oval.set(x - r * 0.88f, y - r * 0.88f, x + r * 0.88f, y + r * 0.88f)
+        c.drawArc(oval, 15f, 85f, false, line)
+        disc(c, x - r * 0.36f, y - r * 0.42f, r * 0.16f, Color.WHITE, 0.95f * a)
+        disc(c, x + r * 0.3f, y + r * 0.34f, r * 0.05f, Color.WHITE, 0.45f * a)
+    }
+
+    /** A flame ball: a smooth molten sphere with pale swirls turning on it and three flame tongues streaming back from the flight direction. */
+    private fun fire(c: Canvas, x: Float, y: Float, r: Float, heading: Float, t: Float, a: Float) {
+        c.save(); c.translate(x, y); c.rotate(heading * DEG)
+        for (j in 0 until 3) {                                          // tongues behind the ball, each guttering on its own beat
+            val fl = 0.5f + 0.5f * Math.sin((t * 13f + j * 2.3f).toDouble()).toFloat()
+            val len = r * (1.5f + 0.5f * fl - 0.25f * j)
+            val sp = (j - 1) * r * 0.42f
+            path.reset()
+            path.moveTo(-r * 0.4f, sp - r * 0.38f); path.quadTo(-len * 0.7f, sp - r * 0.12f * (1 + fl), -len, sp); path.quadTo(-len * 0.7f, sp + r * 0.12f * (1 + fl), -r * 0.4f, sp + r * 0.38f); path.close()
+            fill.shader = null; fill.color = cs(if (j == 1) 0xFFD27A else 0xFF7A1A, (0.75f - 0.15f * j) * a)
+            c.drawPath(path, fill)
+        }
+        c.restore()
+        disc(c, x, y, r * 1.04f, 0xB91C1C, a)
+        disc(c, x - r * 0.04f, y - r * 0.05f, r * 0.94f, 0xEA580C, a)
+        disc(c, x - r * 0.1f, y - r * 0.12f, r * 0.74f, 0xF97316, a)
+        line.strokeWidth = r * 0.15f
+        line.color = cs(0xFFD166, 0.9f * a)
+        oval.set(x - r * 0.58f, y - r * 0.58f, x + r * 0.58f, y + r * 0.58f)
+        c.drawArc(oval, t * 150f, 120f, false, line)
+        c.drawArc(oval, t * 150f + 180f, 60f, false, line)
+        line.strokeWidth = r * 0.11f
+        line.color = cs(0xFFE9A0, 0.95f * a)
+        oval.set(x - r * 0.36f, y - r * 0.36f, x + r * 0.36f, y + r * 0.36f)
+        c.drawArc(oval, -t * 210f, 140f, false, line)
+        disc(c, x - r * 0.12f, y - r * 0.14f, r * 0.3f, 0xFFF4C2, a)
+        disc(c, x - r * 0.14f, y - r * 0.16f, r * 0.14f, Color.WHITE, 0.95f * a)
+        disc(c, x - r * 0.46f, y - r * 0.5f, r * 0.1f, Color.WHITE, 0.55f * a)
+    }
+
+    /** A brilliant-cut diamond seen from the side: table, crown, girdle and pavilion, each facet its own shade of ice. */
+    private fun diamond(c: Canvas, x: Float, y: Float, r: Float, t: Float, a: Float) {
+        val u = r * 1.12f
+        // vertices: table L/R, girdle L/R (outer), girdle mid-L/mid-R, pavilion apex
+        val tlx = x - u * 0.42f; val trx = x + u * 0.42f; val ty = y - u * 0.7f
+        val glx = x - u * 1.0f; val grx = x + u * 1.0f; val gy = y - u * 0.2f
+        val gly = y - u * 0.06f
+        val ax = x; val ay = y + u * 0.98f
+        fun tri(x0: Float, y0: Float, x1: Float, y1: Float, x2: Float, y2: Float, rgb: Int, al: Float) {
+            path.reset(); path.moveTo(x0, y0); path.lineTo(x1, y1); path.lineTo(x2, y2); path.close()
+            fill.shader = null; fill.color = cs(rgb, al * a); c.drawPath(path, fill)
+        }
+        val sh = 0.5f + 0.5f * Math.sin((t * 2.2f).toDouble()).toFloat()
+        // crown: left, centre table, right
+        tri(tlx, ty, glx, gy, x - u * 0.3f, gy, 0xBFE7FF, 1f)
+        tri(trx, ty, grx, gy, x + u * 0.3f, gy, 0x8CCBF5, 1f)
+        path.reset(); path.moveTo(tlx, ty); path.lineTo(trx, ty); path.lineTo(x + u * 0.3f, gy); path.lineTo(x - u * 0.3f, gy); path.close()
+        fill.shader = null; fill.color = cs(mix(0xEAF8FF, 0xFFFFFF, sh), a); c.drawPath(path, fill)
+        tri(tlx, ty, x - u * 0.3f, gy, x, gy, 0xD6F0FF, 0.9f)
+        // girdle band
+        path.reset(); path.moveTo(glx, gy); path.lineTo(grx, gy); path.lineTo(grx, gly + u * 0.14f); path.lineTo(glx, gly + u * 0.14f); path.close()
+        fill.color = cs(0x9ED8F7, a); c.drawPath(path, fill)
+        val g2 = gy + u * 0.14f
+        // pavilion: four facets meeting at the apex
+        tri(glx, g2, x - u * 0.34f, g2, ax, ay, 0x6FB9EA, 1f)
+        tri(x - u * 0.34f, g2, x + u * 0.34f, g2, ax, ay, mix(0xCFEFFF, 0xFFFFFF, sh), 1f)
+        tri(x + u * 0.34f, g2, grx, g2, ax, ay, 0x4A9FD8, 1f)
+        line.strokeWidth = r * 0.05f; line.color = cs(0xFFFFFF, 0.8f * a)
+        path.reset(); path.moveTo(tlx, ty); path.lineTo(trx, ty); path.lineTo(grx, gy); path.lineTo(grx, g2); path.lineTo(ax, ay); path.lineTo(glx, g2); path.lineTo(glx, gy); path.close()
         c.drawPath(path, line)
-        // a jewel that pulses
-        val g = 0.6f + 0.4f * Math.sin((t * 3.2f).toDouble()).toFloat()
-        fill.color = Color.argb(al((255 * g).toInt(), a), 255, 60, 80); c.drawCircle(x, base - ch * 0.25f, r * 0.11f, fill)
+        line.strokeWidth = r * 0.035f; line.color = cs(0xFFFFFF, 0.6f * a)
+        c.drawLine(glx, gy, grx, gy, line)
+        c.drawLine(x - u * 0.3f, gy, tlx, ty, line); c.drawLine(x + u * 0.3f, gy, trx, ty, line)
+        c.drawLine(x - u * 0.34f, g2, ax, ay, line); c.drawLine(x + u * 0.34f, g2, ax, ay, line)
+        val tw = 0.5f + 0.5f * Math.sin((t * 4.4f).toDouble()).toFloat()
+        sparkle(c, x - u * 0.55f, y - u * 0.5f, r * (0.3f + 0.3f * tw), Color.WHITE, (0.6f + 0.4f * tw) * a)
+    }
+
+    /** A planet with two tilted orbit rings and an electron running round the first. */
+    private fun neutron(c: Canvas, x: Float, y: Float, r: Float, t: Float, a: Float) {
+        for (side in 0..1) {
+            if (side == 1) glossy(c, x, y, r * 0.64f, 0x2DD4BF, a)
+            for (k in 0..1) {
+                c.save(); c.translate(x, y); c.rotate(if (k == 0) -32f else 38f)
+                line.strokeWidth = r * 0.07f
+                line.color = cs(if (k == 0) 0x5EEAD4 else 0x7DD3FC, (if (side == 0) 0.5f else 0.95f) * a)
+                oval.set(-r * 1.22f, -r * 0.42f, r * 1.22f, r * 0.42f)
+                c.drawArc(oval, if (side == 0) 180f else 0f, 180f, false, line)
+                if (k == 0) {                                                // the electron, on the near side half the time
+                    val ang = t * 3.2f
+                    val ex = r * 1.22f * Math.cos(ang.toDouble()).toFloat(); val ey = r * 0.42f * Math.sin(ang.toDouble()).toFloat()
+                    val near = ey >= 0f
+                    if ((side == 1) == near) { disc(c, ex, ey, r * 0.3f, 0x7DD3FC, 0.35f * a); disc(c, ex, ey, r * 0.15f, Color.WHITE, a) }
+                }
+                c.restore()
+            }
+        }
+    }
+
+    /** A glass bead holding a four-point star, with a few sparkles twinkling round it. */
+    private fun starship(c: Canvas, x: Float, y: Float, r: Float, heading: Float, t: Float, a: Float) {
+        disc(c, x, y, r * 1.02f, 0x08202E, a)
+        disc(c, x - r * 0.05f, y - r * 0.07f, r * 0.9f, 0x0F3A52, a)
+        disc(c, x - r * 0.1f, y - r * 0.14f, r * 0.64f, 0x16587A, a)
+        line.strokeWidth = r * 0.09f; line.color = cs(0xBFE9FF, 0.85f * a)
+        c.drawCircle(x, y, r * 0.98f, line)
+        line.strokeWidth = r * 0.04f; line.color = cs(Color.WHITE, 0.4f * a)
+        oval.set(x - r * 0.8f, y - r * 0.8f, x + r * 0.8f, y + r * 0.8f)
+        c.drawArc(oval, 200f, 70f, false, line)
+        val pulse = 0.9f + 0.1f * Math.sin((t * 3f).toDouble()).toFloat()
+        sparkle(c, x, y, r * 0.78f * pulse, 0xE2E8F0, a)
+        sparkle(c, x, y, r * 0.42f * pulse, Color.WHITE, a)
+        for (j in 0 until 3) {
+            val tw = 0.5f + 0.5f * Math.sin((t * 3.1f + j * 2.1f).toDouble()).toFloat()
+            val ang = j * 2.2f + 0.6f
+            sparkle(c, x + r * 0.62f * Math.cos(ang.toDouble()).toFloat(), y + r * 0.62f * Math.sin(ang.toDouble()).toFloat(), r * (0.1f + 0.13f * tw), Color.WHITE, (0.5f + 0.5f * tw) * a)
+        }
+    }
+
+    /** A hexagonal-cut ruby: pale table, ring of red facets whose light runs round it, a bloom of red behind. */
+    private fun ruby(c: Canvas, x: Float, y: Float, r: Float, tint: Int, t: Float, a: Float) {
+        val big = r * 1.14f
+        disc(c, x, y, r * 1.35f, 0xFF3B5C, 0.14f * a)
+        for (i in 0 until 6) {
+            val a0 = -1.5707964f + i * (TAU / 6f); val a1 = a0 + TAU / 6f
+            val lit = 0.5f + 0.5f * Math.sin((t * 2.2f - i * 1.05f).toDouble()).toFloat()
+            val ox0 = x + Math.cos(a0.toDouble()).toFloat() * big; val oy0 = y + Math.sin(a0.toDouble()).toFloat() * big
+            val ox1 = x + Math.cos(a1.toDouble()).toFloat() * big; val oy1 = y + Math.sin(a1.toDouble()).toFloat() * big
+            val ix0 = x + Math.cos(a0.toDouble()).toFloat() * big * 0.52f; val iy0 = y + Math.sin(a0.toDouble()).toFloat() * big * 0.52f
+            val ix1 = x + Math.cos(a1.toDouble()).toFloat() * big * 0.52f; val iy1 = y + Math.sin(a1.toDouble()).toFloat() * big * 0.52f
+            path.reset(); path.moveTo(ox0, oy0); path.lineTo(ox1, oy1); path.lineTo(ix1, iy1); path.lineTo(ix0, iy0); path.close()
+            val topLit = 0.5f - 0.5f * Math.cos((a0 + 0.52f).toDouble()).toFloat()                 // facets facing up and left are the light ones
+            fill.shader = null; fill.color = cs(mix(mix(0x9F1239, 0xFF3B5C, topLit), 0xFF9AAE, lit * 0.35f), a)
+            c.drawPath(path, fill)
+        }
+        path.reset()
+        for (i in 0 until 6) { val an = -1.5707964f + i * (TAU / 6f); val px = x + Math.cos(an.toDouble()).toFloat() * big * 0.52f; val py = y + Math.sin(an.toDouble()).toFloat() * big * 0.52f; if (i == 0) path.moveTo(px, py) else path.lineTo(px, py) }
+        path.close()
+        fill.color = cs(0xFF8FA3, a); c.drawPath(path, fill)
+        line.strokeWidth = r * 0.045f; line.color = cs(0xFFD6DE, 0.8f * a)
+        c.drawPath(path, line)
+        path.reset()
+        for (i in 0 until 6) { val an = -1.5707964f + i * (TAU / 6f); val px = x + Math.cos(an.toDouble()).toFloat() * big; val py = y + Math.sin(an.toDouble()).toFloat() * big; if (i == 0) path.moveTo(px, py) else path.lineTo(px, py) }
+        path.close()
+        c.drawPath(path, line)
+        disc(c, x - r * 0.22f, y - r * 0.3f, r * 0.13f, Color.WHITE, 0.95f * a)
+        val tw = 0.5f + 0.5f * Math.sin((t * 4f).toDouble()).toFloat()
+        sparkle(c, x + r * 0.5f, y - r * 0.55f, r * (0.18f + 0.2f * tw), Color.WHITE, (0.5f + 0.5f * tw) * a)
+    }
+
+    /** An icosahedron seen face-on: a hexagon of pastel facets whose colours drift round the spectrum, with an inner triangle and white edges. */
+    private fun prism(c: Canvas, x: Float, y: Float, r: Float, t: Float, a: Float) {
+        val big = r * 1.15f
+        disc(c, x, y, r * 1.4f, 0xA8F0FF, 0.13f * a)
+        val hue = intArrayOf(0x7DE3FF, 0xC4B5FD, 0xF9A8D4, 0xFDE68A, 0x86EFAC, 0x93C5FD)
+        for (i in 0 until 6) {
+            val a0 = -1.5707964f + i * (TAU / 6f); val a1 = a0 + TAU / 6f
+            path.reset()
+            path.moveTo(x, y)
+            path.lineTo(x + Math.cos(a0.toDouble()).toFloat() * big, y + Math.sin(a0.toDouble()).toFloat() * big)
+            path.lineTo(x + Math.cos(a1.toDouble()).toFloat() * big, y + Math.sin(a1.toDouble()).toFloat() * big)
+            path.close()
+            val k = ((i + (t * 0.7f).toInt()) % 6)
+            val lit = 0.5f + 0.5f * Math.sin((t * 1.6f + i * 1.1f).toDouble()).toFloat()
+            fill.shader = null; fill.color = cs(mix(mix(hue[k], 0x3B3F8F, 0.14f * (1f - lit)), Color.WHITE, 0.12f + 0.25f * lit), 0.96f * a)
+            c.drawPath(path, fill)
+        }
+        // the inner triangle that gives the hexagon its depth
+        val ri = big * 0.5f
+        path.reset()
+        for (i in 0 until 3) { val an = 1.5707964f + i * (TAU / 3f); val px = x + Math.cos(an.toDouble()).toFloat() * ri; val py = y + Math.sin(an.toDouble()).toFloat() * ri; if (i == 0) path.moveTo(px, py) else path.lineTo(px, py) }
+        path.close()
+        fill.color = cs(Color.WHITE, 0.22f * a); c.drawPath(path, fill)
+        line.strokeWidth = r * 0.04f; line.color = cs(Color.WHITE, 0.75f * a)
+        c.drawPath(path, line)
+        path.reset()
+        for (i in 0 until 6) { val an = -1.5707964f + i * (TAU / 6f); val px = x + Math.cos(an.toDouble()).toFloat() * big; val py = y + Math.sin(an.toDouble()).toFloat() * big; if (i == 0) path.moveTo(px, py) else path.lineTo(px, py) }
+        path.close()
+        line.strokeWidth = r * 0.06f; line.color = cs(Color.WHITE, 0.85f * a)
+        c.drawPath(path, line)
+        for (i in 0 until 3) { val an = 1.5707964f + i * (TAU / 3f); c.drawLine(x + Math.cos(an.toDouble()).toFloat() * ri, y + Math.sin(an.toDouble()).toFloat() * ri, x + Math.cos((an + 1.0471976f).toDouble()).toFloat() * big, y + Math.sin((an + 1.0471976f).toDouble()).toFloat() * big, line) }
+        val tw = 0.5f + 0.5f * Math.sin((t * 3.6f).toDouble()).toFloat()
+        sparkle(c, x - r * 0.35f, y - r * 0.5f, r * (0.2f + 0.2f * tw), Color.WHITE, (0.6f + 0.4f * tw) * a)
+    }
+
+    /** A gold coin of an orb with a crown embossed on it and a violet jewel set in the band. */
+    private fun crown(c: Canvas, x: Float, y: Float, r: Float, t: Float, a: Float) {
+        disc(c, x, y, r * 1.3f, 0xFFC93C, 0.16f * a)
+        disc(c, x, y, r * 1.04f, 0x7A4B00, a)
+        disc(c, x - r * 0.05f, y - r * 0.07f, r * 0.94f, 0xC98A00, a)
+        disc(c, x - r * 0.1f, y - r * 0.14f, r * 0.76f, 0xFFC93C, a)
+        disc(c, x - r * 0.18f, y - r * 0.24f, r * 0.42f, 0xFFE9A0, 0.7f * a)
+        line.strokeWidth = r * 0.08f; line.color = cs(0xFFEFB0, 0.9f * a)
+        c.drawCircle(x, y, r * 0.98f, line)
+        line.strokeWidth = r * 0.035f; line.color = cs(0x8A5A00, 0.6f * a)
+        c.drawCircle(x, y, r * 0.78f, line)
+        // the crown: a band with three points, balls on the tips
+        val cw = r * 0.62f; val ch = r * 0.55f; val by = y + r * 0.3f
+        path.reset()
+        path.moveTo(x - cw, by); path.lineTo(x - cw, by - ch * 0.55f); path.lineTo(x - cw * 0.5f, by - ch * 0.2f); path.lineTo(x, by - ch)
+        path.lineTo(x + cw * 0.5f, by - ch * 0.2f); path.lineTo(x + cw, by - ch * 0.55f); path.lineTo(x + cw, by); path.close()
+        fill.shader = null; fill.color = cs(0xFFF3C4, a); c.drawPath(path, fill)
+        line.strokeWidth = r * 0.06f; line.color = cs(0x8A5A00, 0.95f * a)
+        c.drawPath(path, line)
+        disc(c, x - cw, by - ch * 0.6f, r * 0.07f, 0xFFF3C4, a); disc(c, x, by - ch * 1.08f, r * 0.08f, 0xFFF3C4, a); disc(c, x + cw, by - ch * 0.6f, r * 0.07f, 0xFFF3C4, a)
+        val g = 0.7f + 0.3f * Math.sin((t * 3.2f).toDouble()).toFloat()
+        disc(c, x, by - ch * 0.28f, r * 0.13f, 0x8B5CF6, g * a)
+        disc(c, x - r * 0.03f, by - ch * 0.31f, r * 0.05f, Color.WHITE, 0.9f * a)
+        disc(c, x - r * 0.4f, y - r * 0.5f, r * 0.12f, Color.WHITE, 0.7f * a)
     }
 
     private fun withAlpha(c: Int, a: Int) = Color.argb(a, Color.red(c), Color.green(c), Color.blue(c))
