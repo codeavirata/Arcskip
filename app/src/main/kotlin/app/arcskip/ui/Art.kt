@@ -238,7 +238,7 @@ class SectorRow(ctx: Context, number: String, what: String, from: Int, state: In
  * down the view the orbit's centre sits, so the stage can fill the whole screen and show above the drawer. [setStyle] (1..6) is the loadout the item
  * belongs to: the stage then shows that whole loadout, its orb, trail and glow together over its own sky, exactly as it flies.
  */
-class LockerStage(ctx: Context, private val kind: String, private val style: Int, private val argb: Int, private val centreFrac: Float = 0.5f, private val setStyle: Int = 0) : View(ctx) {
+class LockerStage(ctx: Context, private val kind: String, private val style: Int, private val argb: Int, private val centreFrac: Float = 0.5f, private val setStyle: Int = 0, private val kit: Int = 0) : View(ctx) {
     private val d = ctx.resources.displayMetrics.density
     private val sprites = Sprites()
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -283,6 +283,11 @@ class LockerStage(ctx: Context, private val kind: String, private val style: Int
             fill.shader = null
         }
         val whole = setStyle in 1..6
+        if (!whole && kit != 0 && kind == "ORB") {                    // an older coloured orb brings its colour to the sky
+            fill.shader = RadialGradient(cx, cy, maxOf(w, h) * 0.6f, Theme.alpha(Theme.withAlpha(kit, 1f), 0.20f), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+            c.drawRect(0f, 0f, w, h, fill)
+            fill.shader = null
+        }
         if (whole) {                                                // a loadout brings its own sky
             fill.shader = RadialGradient(cx, cy, maxOf(w, h) * 0.6f, Theme.alpha(Theme.withAlpha(argb, 1f), 0.22f), Color.TRANSPARENT, Shader.TileMode.CLAMP)
             c.drawRect(0f, 0f, w, h, fill)
@@ -316,7 +321,7 @@ class LockerStage(ctx: Context, private val kind: String, private val style: Int
             xs[k] = hx[(head - k + n) % n]
             ys[k] = hy[(head - k + n) % n]
         }
-        val rad = (if (whole) 22f else 12f) * d
+        val rad = (if (whole) 22f else if (kind == "ORB") 17f else 12f) * d
         if (whole) {
             CosmeticFx.trail(c, sprites, setStyle, xs, ys, minOf(count, Theme.RIBBON_SAMPLES), rad, 1f, false, t)
         } else if (kind == "TRAIL" && style in 1..6) {
@@ -326,7 +331,7 @@ class LockerStage(ctx: Context, private val kind: String, private val style: Int
             for (k in count - 1 downTo 1) {
                 val q = 1f - k / count.toFloat()
                 line.strokeWidth = (0.6f + 3.4f * q) * d
-                line.color = Theme.alpha(if (kind == "ORB") Ui.TEXT else Ui.ACCENT, 0.7f * q * q)
+                line.color = Theme.alpha(if (kind == "ORB" && kit != 0) kit else if (kind == "ORB") Ui.TEXT else Ui.ACCENT, 0.7f * q * q)
                 c.drawLine(xs[k], ys[k], xs[k - 1], ys[k - 1], line)
             }
         }
@@ -334,7 +339,7 @@ class LockerStage(ctx: Context, private val kind: String, private val style: Int
         else if (kind == "GLOW" && style in 1..6) CosmeticFx.glow(c, sprites, style, ox, oy, rad, 1f, false, true, heading, t)
         if (whole) {
             OrbStyles.draw(c, 7 + setStyle, ox, oy, rad, argb, heading, t, 1f)
-        } else if (kind == "ORB" && style != 0) {
+        } else if (kind == "ORB") {
             OrbStyles.draw(c, style, ox, oy, rad * 1.25f, argb, heading, t, 1f)
         } else {
             val body = if (kind == "ORB" || kind == "PALETTE") argb else Ui.BONE
@@ -416,9 +421,9 @@ class OrbThumb(ctx: Context, private val color: Int, private val selected: Boole
             if (locked) IconView.drawAt(c, Icon.LOCK, w - 14f * d, 14f * d, 14f * d, d, Ui.FAINT, line)
             return
         }
-        if (style != 0) {
+        if (style != 0 || kind == "ORB") {
             c.save(); c.translate(cx, cy)
-            OrbStyles.draw(c, style, 0f, 0f, r * 0.85f, color, -0.5f, 0.6f, a)
+            OrbStyles.draw(c, style, 0f, 0f, r * 0.95f, color, -0.5f, 0.6f, a)
             c.restore()
         } else {
             val col = if (locked) Theme.alpha(color, 0.45f) else color

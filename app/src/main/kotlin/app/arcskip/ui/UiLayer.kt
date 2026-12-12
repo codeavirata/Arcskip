@@ -1445,7 +1445,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         val stageH = (layerH() * (if (compact) 0.28f else 0.36f)).toInt()
         val stage = FrameLayout(context)
         val setStyle = if (item.loadout.isEmpty()) 0 else if (lockerKind == "ORB") item.style - 7 else if (lockerKind == "TRAIL" || lockerKind == "GLOW") item.style else 0
-        stage.addView(LockerStage(context, lockerKind, item.style, item.argb, 0.5f, setStyle), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, stageH))
+        stage.addView(LockerStage(context, lockerKind, item.style, item.argb, 0.5f, setStyle, if (lockerKind == "ORB" && item.loadout.isEmpty() && item.id != "orb.default") item.argb else 0), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, stageH))
         stage.addView(arrowKey(false, "Previous") { flick(idx - 1) }, FrameLayout.LayoutParams(Ui.dp(context, 40f), Ui.dp(context, 48f), Gravity.START or Gravity.CENTER_VERTICAL).also { it.leftMargin = Ui.dp(context, 16f) })
         stage.addView(arrowKey(true, "Next") { flick(idx + 1) }, FrameLayout.LayoutParams(Ui.dp(context, 40f), Ui.dp(context, 48f), Gravity.END or Gravity.CENTER_VERTICAL).also { it.rightMargin = Ui.dp(context, 16f) })
         c.addView(full(stage))

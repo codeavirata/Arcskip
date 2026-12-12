@@ -93,7 +93,16 @@ class FakeHost(val variant: String) : UiLayer.Host {
     override fun claimMission(index: Int, boost: Boolean, done: (String) -> Unit) {}
     override fun runShards(score: Int) = score / 10
     override fun locker() = LockerState(0, listOf(
-        item("silver", "ORB", "Silver", 0, 0xFFE2E8F0.toInt(), owned = true, equipped = true),
+        item("silver", "ORB", "Silver", 0, 0xFFDDE6FF.toInt(), owned = true, equipped = true),
+        item("orb.ember", "ORB", "Ember", 150, 0xFFFF9A5A.toInt()),
+        item("orb.nova", "ORB", "Nova", 200, 0xFFFF6ED2.toInt()),
+        item("orb.founder", "ORB", "Founder Crown", 0, 0xFFFFD23C.toInt(), founder = true, style = 7),
+        item("orb.ruby", "ORB", "Ruby Core", 0, 0xFFFF3B5C.toInt(), rubies = 80, style = 5),
+        item("orb.fireball", "ORB", "Fireball", 0, 0xFFFF8A1E.toInt(), rubies = 110, style = 1),
+        item("orb.diamond", "ORB", "Diamond", 0, 0xFFBFEFFF.toInt(), rubies = 140, style = 2),
+        item("orb.prism", "ORB", "Prism", 0, 0xFFA8F0FF.toInt(), rubies = 160, style = 6),
+        item("orb.neutron", "ORB", "Neutron Star", 0, 0xFF9CCBFF.toInt(), rubies = 190, style = 3),
+        item("orb.starship", "ORB", "Starship", 0, 0xFF7CC8FF.toInt(), rubies = 240, style = 4),
         item("neutron_star", "ORB", "Neutron Star", 0, 0xFF38BDF8.toInt(), pro = true, style = 8, loadout = "neutron_star"),
         item("glowing_firewall", "ORB", "Glowing Firewall", 0, 0xFFF97316.toInt(), rubies = 25, style = 9, loadout = "glowing_firewall"),
         item("valkyrie_ship", "ORB", "Valkyrie Interceptor", 0, 0xFF38BDF8.toInt(), pro = true, style = 10, loadout = "valkyrie_ship"),

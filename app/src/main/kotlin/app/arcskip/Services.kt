@@ -758,7 +758,7 @@ class Services(private val app: Application) {
     fun tints(): IntArray {
         val p = profile
         fun tint(k: CosmeticKind): Int = Economy.active(p, k).let { if (it.price == 0 && !it.founder && !it.premium && !it.pro) 0 else it.argb }
-        return intArrayOf(tint(CosmeticKind.ORB), tint(CosmeticKind.TRAIL), Economy.skyTint(p), tint(CosmeticKind.GLOW))
+        return intArrayOf(tint(CosmeticKind.ORB), Economy.trailTint(p), Economy.skyTint(p), Economy.glowTint(p))
     }
 
     /** The loadout trail and glow designs of the equipped pieces (0 = the plain trail / halo), for the renderer. */

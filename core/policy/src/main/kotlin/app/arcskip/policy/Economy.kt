@@ -272,26 +272,58 @@ object Economy {
         return q
     }
 
-    /**
-     * Picking an orb of a loadout wears the rest of that loadout with it (its trail and glow, each only if usable now), so the orb always flies in its own look;
-     * a plain orb, or a trail, glow or palette, is equipped on its own. The player can still change a trail or glow afterwards.
-     */
-    fun equipWithSet(p: Profile, id: String): Profile {
-        val c = Catalog.get(id) ?: return p
-        val q = equip(p, id)
-        return if (c.kind == CosmeticKind.ORB && c.loadout.isNotEmpty() && q !== p) equipLoadout(q, c.loadout) else q
+    /** The trail, glow and sky each older orb is shown with; a piece the player cannot use yet falls back to the default, tinted in the orb's own colour. */
+    private val ORB_KIT: Map<String, Triple<String, String, String>> = mapOf(
+        "orb.default" to Triple("trail.default", "glow.default", "pal.default"),
+        "orb.ember" to Triple("trail.comet", "glow.default", "pal.default"),
+        "orb.nova" to Triple("trail.violet", "glow.default", "pal.nebula"),
+        "orb.founder" to Triple("trail.founder", "glow.default", "pal.founder"),
+        "orb.ruby" to Triple("trail.default", "glow.default", "pal.crimson"),
+        "orb.fireball" to Triple("trail.sun", "glow.default", "pal.gold"),
+        "orb.prism" to Triple("trail.void", "glow.default", "pal.default"),
+    )
+
+    private fun wear(p: Profile, id: String, kind: CosmeticKind): Profile {
+        val use = if (usable(p, id)) id else Catalog.defaultOf(kind).id
+        return equip(p, use)
     }
 
     /**
-     * The sky tint for the renderer (0 = the normal look): the equipped palette if the player chose one, otherwise the colour of the equipped
-     * loadout orb, so a loadout orb brings its own sky; plain orbs keep the normal one.
+     * Picking ANY orb wears everything that goes with it: a loadout orb brings its trail and glow, an older orb its matching trail and sky (each only if usable now,
+     * otherwise the default one, which then takes the orb's colour in [trailTint], [glowTint] and [skyTint]). A locked orb changes nothing. The player can still change
+     * the trail, glow or palette afterwards.
      */
+    fun equipWithSet(p: Profile, id: String): Profile {
+        val c = Catalog.get(id) ?: return p
+        var q = equip(p, id)
+        if (q === p || c.kind != CosmeticKind.ORB) return q
+        if (c.loadout.isNotEmpty()) {
+            q = wear(q, Catalog.defaultOf(CosmeticKind.TRAIL).id, CosmeticKind.TRAIL)
+            q = wear(q, Catalog.defaultOf(CosmeticKind.GLOW).id, CosmeticKind.GLOW)
+            q = wear(q, Catalog.defaultOf(CosmeticKind.PALETTE).id, CosmeticKind.PALETTE)
+            return equipLoadout(q, c.loadout)
+        }
+        val kit = ORB_KIT[id] ?: Triple("trail.default", "glow.default", "pal.default")
+        q = wear(q, kit.first, CosmeticKind.TRAIL)
+        q = wear(q, kit.second, CosmeticKind.GLOW)
+        return wear(q, kit.third, CosmeticKind.PALETTE)
+    }
+
+    private fun isPlain(c: Cosmetic) = c.price == 0 && !c.founder && !c.premium && !c.pro && c.rubies == 0
+
+    private fun orbColour(p: Profile): Int = active(p, CosmeticKind.ORB).let { if (isPlain(it)) 0 else it.argb }
+
+    /** The sky tint for the renderer (0 = the normal look): the equipped palette if it is not the default, else the colour of the equipped orb. */
     fun skyTint(p: Profile): Int {
         val pal = active(p, CosmeticKind.PALETTE)
-        if (pal.price != 0 || pal.founder || pal.premium || pal.pro) return pal.argb
-        val orb = active(p, CosmeticKind.ORB)
-        return if (orb.loadout.isNotEmpty()) orb.argb else 0
+        return if (!isPlain(pal)) pal.argb else orbColour(p)
     }
+
+    /** The ribbon tint: the equipped trail if it is not the default, else the colour of the equipped orb. */
+    fun trailTint(p: Profile): Int = active(p, CosmeticKind.TRAIL).let { if (!isPlain(it)) it.argb else orbColour(p) }
+
+    /** The halo tint: the equipped glow if it is not the default, else the colour of the equipped orb. */
+    fun glowTint(p: Profile): Int = active(p, CosmeticKind.GLOW).let { if (!isPlain(it)) it.argb else orbColour(p) }
 
     /** What the renderer should use now for [kind]: the equipped item if it is still usable, else the default. */
     fun active(p: Profile, kind: CosmeticKind): Cosmetic {
