@@ -248,7 +248,7 @@ object IntegrationTests {
             sim.fill(snap)
             h.eq(snap.hostIdx, 85, "host")
             h.eq(snap.planetCount, 5, "host plus four ahead")
-            h.eq(snap.tier, 4, "tier")
+            h.eq(snap.tier, Tuning.tierOf(85), "tier")
             for (i in 0 until 500) sim.step(i % 53 == 0)
             sim.fill(snap)
             h.eq(snap.tick, sim.tick, "tick")

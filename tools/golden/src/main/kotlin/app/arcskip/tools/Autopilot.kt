@@ -199,7 +199,9 @@ class Autopilot(
                 return iabs(d - rb) <= fx(Tuning.FLARE_BAND_U) + ob
             }
             Sim.H_TETHER -> {
-                val (along, perp) = frame(qx, qy, qa, x, y)
+                frame(qx, qy, qa, x, y)
+                val along = fAlong
+                val perp = fPerp
                 val half = s.hAmp[i]
                 val rb = ob + fx(Tuning.TETHER_W_U)
                 val ac = if (along < -half) -half else if (along > half) half else along
@@ -210,13 +212,17 @@ class Autopilot(
             Sim.H_BEACON -> {
                 val rn = ob + s.hR[i]
                 if (lenSq(x - qx, y - qy) <= rn.toLong() * rn) return true
-                val (along, perp) = frame(qx, qy, qa, x, y)
+                frame(qx, qy, qa, x, y)
+                val along = fAlong
+                val perp = fPerp
                 if (along < 0 || along > s.hSpeed[i]) return false
                 return iabs(perp) <= fxMul(along, Tuning.BEACON_TAN_Q16) + ob
             }
             Sim.H_PHASE, Sim.H_RICO -> {
                 if (kind == Sim.H_PHASE && qc >= Tuning.PHASE_SOLID) return false
-                val (along, perp) = frame(qx, qy, s.hAng[i], x, y)
+                frame(qx, qy, s.hAng[i], x, y)
+                val along = fAlong
+                val perp = fPerp
                 val half = s.hR[i]
                 val ac = if (along < -half) -half else if (along > half) half else along
                 val rb = ob + fx(if (kind == Sim.H_PHASE) Tuning.PHASE_W_U else Tuning.RICO_T_U + 6)
@@ -226,13 +232,18 @@ class Autopilot(
         return false
     }
 
-    /** The point (x, y) in the frame of a hazard at (cx, cy) heading [ang]: along its heading and across it. */
-    private fun frame(cx: Int, cy: Int, ang: Int, x: Int, y: Int): Pair<Int, Int> {
+    // result of [frame]; fields rather than a Pair, so the bot allocates nothing
+    private var fAlong = 0
+    private var fPerp = 0
+
+    /** Puts the point (x, y) in the frame of a hazard at (cx, cy) heading [ang]: [fAlong] its heading and [fPerp] across it. */
+    private fun frame(cx: Int, cy: Int, ang: Int, x: Int, y: Int) {
         val c = Trig.cosQ30(ang)
         val sn = Trig.sinQ30(ang)
         val rx = x - cx
         val ry = y - cy
-        return Pair(mulQ30(rx, c) + mulQ30(ry, sn), mulQ30(ry, c) - mulQ30(rx, sn))
+        fAlong = mulQ30(rx, c) + mulQ30(ry, sn)
+        fPerp = mulQ30(ry, c) - mulQ30(rx, sn)
     }
 
     private fun pullX(s: Sim, x: Int, y: Int, cx: Int, cy: Int, horizontal: Boolean): Int {
