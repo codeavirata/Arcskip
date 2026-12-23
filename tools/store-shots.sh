@@ -78,41 +78,41 @@ note "== home"; descs
 
 if [ "${PLAY_ONLY:-0}" != 1 ]; then
 # test shards (test builds only) so there is something to unlock in the Locker; the button is far down the settings list
-tapre '^Gear$'; sleep 1.5; shot s02-settings
+tapre '^Settings$'; sleep 1.5; shot s02-settings
 found=0
 for k in 1 2 3 4 5 6; do
   swipe_up
-  if xy=$(find_re 'TEST SHARDS'); then found=1; shot "s02b-settings-test-$k"; note "test-shards button at $xy after $k swipes"; break; fi
+  if xy=$(find_re 'test shards'); then found=1; shot "s02b-settings-test-$k"; note "test-shards button at $xy after $k swipes"; break; fi
 done
 descs
 if [ "$found" = 1 ]; then for i in 1 2 3 4 5 6; do adb shell input tap $xy; sleep 0.7; done; fi
 back
 
-# sectors: the five worlds and 50 sectors (opened from the deepest-reach panel)
-tapre 'DEEPEST|SECTOR|NO RUNS'; sleep 2.5; shot s03-sectors; note "== sectors"; descs
+# sectors: the five worlds and 50 sectors (opened from the card above Play)
+tapre '^Sectors'; sleep 2.5; shot s03-sectors; note "== sectors"; descs
 swipe_up; shot s03b-sectors-more
 swipe_up; shot s03c-sectors-more
 back
 
-tapre '^(ORBS|LOCKER)$'; sleep 2.5; shot s04-orbs; note "== orbs"; descs
-tapre '^UNLOCK'; sleep 1.5; shot s04b-orbs-unlocked
+tapre '^Locker'; sleep 2.5; shot s04-orbs; note "== orbs"; descs
+tapre '^Unlock'; sleep 1.5; shot s04b-orbs-unlocked
 swipe_up; shot s04c-orbs-more
 swipe_up; shot s04d-orbs-more
 back
 
-tapre '^MISSIONS$'; sleep 2.5; shot s05-missions; note "== missions"; descs
+tapre '^Missions'; sleep 2.5; shot s05-missions; note "== missions"; descs
 swipe_up; shot s05b-missions-more
 back
 
-tapre '^RANKS$'; sleep 5; shot s06-ranks; note "== ranks"; descs
+tapre '^Ranks'; sleep 5; shot s06-ranks; note "== ranks"; descs
 swipe_up; shot s06b-ranks-more
 back
 
-tapre '^SHOP$'; sleep 2.5; shot s07-shop; note "== shop"; descs
+tapre '^Shop'; sleep 2.5; shot s07-shop; note "== shop"; descs
 for i in 1 2 3 4; do swipe_up; shot "s07-shop-$i"; done
 back
 
-tapre '^DAILY$'; sleep 2.5; shot s08-daily; note "== daily"; descs
+tapre '^Daily seed'; sleep 2.5; shot s08-daily; note "== daily"; descs
 back
 
 fi
@@ -122,30 +122,30 @@ adb shell am start -n "$pkg/.MainActivity" > /dev/null 2>&1; sleep 4
 shot s09-home-again; note "== home again"; descs
 
 # play: the camera follows the orb from planet to planet; many frames at many moments
-tapre '^PLAY$'; sleep 2.5; shot s10-first-screen; note "== after first PLAY"; descs
-# the first run is a guided tutorial (NEXT / START / SKIP): get through it, then play a normal run
+tapre '^Play$'; sleep 2.5; shot s10-first-screen; note "== after first Play"; descs
+# the first run is a guided tutorial (Next / Start / Skip): get through it, then play a normal run
 for k in 1 2 3 4 5 6 7 8; do
-  if tapre '^SKIP$' || tapre '^START$' || tapre '^NEXT$' || tapre '^GOT IT$'; then sleep 1.5; shot "s10-tutorial-$k"; else break; fi
+  if tapre '^Skip$' || tapre '^Start$' || tapre '^Next$' || tapre '^Got it$'; then sleep 1.5; shot "s10-tutorial-$k"; else break; fi
 done
 sleep 1; descs
-# still on the home screen (the tutorial only closed)? press PLAY again for a normal run
-if find_re '^PLAY$' > /dev/null; then tapre '^PLAY$'; sleep 2.2; fi
+# still on the home screen (the tutorial only closed)? press Play again for a normal run
+if find_re '^Play$' > /dev/null; then tapre '^Play$'; sleep 2.2; fi
 for k in 1 2 3 4; do
-  if tapre '^SKIP$' || tapre '^START$' || tapre '^NEXT$'; then sleep 1.5; else break; fi
+  if tapre '^Skip$' || tapre '^Start$' || tapre '^Next$'; then sleep 1.5; else break; fi
 done
 shot s10-countdown
 sleep 2.5; shot s10b-play-start
 # several runs, each ended by itself. Tap somewhere harmless on the Run Report (upper right, not the Pro card / buttons)
 # and look for the Run Report every few taps; the best score is picked afterwards.
 for r in $(seq 1 14); do
-  if find_re 'PLAY AGAIN' > /dev/null; then tapre '^PLAY AGAIN$'; sleep 1.2; fi
+  if find_re '^Play again$' > /dev/null; then tapre '^Play again$'; sleep 1.2; fi
   got=0
   per=$(awk -v r="$r" 'BEGIN{printf "%.2f", 0.20 + 0.06 * r}')
   for t in $(seq 1 45); do
     tapf 72 25
     sleep "$per"
     if [ $((t % 5)) = 0 ]; then
-      if find_re 'PLAY AGAIN' > /dev/null; then
+      if find_re '^Play again$' > /dev/null; then
         shot "r$r-report-a"; sleep 1.5; shot "r$r-report-b"; got=1; break
       fi
       shot "r$r-play-$t"

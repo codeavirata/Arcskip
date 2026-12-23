@@ -7,7 +7,6 @@ import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
-import android.graphics.Typeface
 import app.arcskip.adaptive.HudKind
 import app.arcskip.adaptive.Logical
 import app.arcskip.adaptive.LayoutPlan
@@ -28,7 +27,7 @@ import app.arcskip.sim.SimSnapshot
  *  - a soft radial contact halo under the fingertip;
  *  - two capacitive ripple rings, 900 ms each and 250 ms apart, born when the window opens (accent blue; gold on a skip);
  *  - the s9 curved dotted line: where a release this instant would go, under gravity and spin;
- *  - while the orb is held at a release window: a dim scrim with a clear spot on the orb, hairline rings round the orb, a "TAP TO RELEASE" chip
+ *  - while the orb is held at a release window: a dim scrim with a clear spot on the orb, hairline rings round the orb, a "Tap to release" chip
  *    at the top, and the finger's ripples running on the wall clock (the run is frozen, so the sim's own timing no longer moves);
  *  - the throw card with its four progress ticks, and the "Calibration Complete" card.
  *
@@ -40,8 +39,8 @@ class TutorialRenderer {
     private val icons = AeroIcons()
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
-    private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); letterSpacing = 0.12f }
-    private val body = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create("sans-serif", Typeface.NORMAL) }
+    private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Theme.strong }
+    private val body = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Theme.text }
     private val num = Theme.tabular(Paint(Paint.ANTI_ALIAS_FLAG))
     private val buf = TextBuf(48)
     private val box = RectF()
@@ -190,10 +189,10 @@ class TutorialRenderer {
         val cl = w.centerX - chipW / 2f
         val ct = w.top + 22f * d
         glass.pill(c, cl, ct, cl + chipW, ct + 30f * d, d, if (gold) Theme.HAIR_GOLD else Theme.HAIR_ACTIVE)
-        label.textSize = 10.5f * d
+        label.textSize = 13f * d
         label.textAlign = Paint.Align.CENTER
         label.color = Theme.INK
-        c.drawText("TAP TO RELEASE", w.centerX.toFloat(), ct + 19.5f * d, label)
+        c.drawText("Tap to release", w.centerX.toFloat(), ct + 19.5f * d, label)
     }
 
     // ---- finger, halo, ripples -----------------------------------------------------------------------------------------
@@ -340,11 +339,11 @@ class TutorialRenderer {
         val l = w.centerX - cw / 2f
         glass.card(c, l, top, l + cw, bottom, d, if (st >= 2) Theme.HAIR_GOLD else Theme.HAIR_ACTIVE, fillAlpha = 0.97f) // near-opaque: the finger tucks behind it
 
-        // row 1: "THROW 2 / 4" and four ticks
-        label.textSize = 10.5f * d
+        // row 1: "Throw 2 / 4" and four ticks
+        label.textSize = 13f * d
         label.textAlign = Paint.Align.LEFT
         label.color = if (st >= 2) Theme.GOLD else Theme.ACCENT
-        c.drawText(buf.clear().add("THROW ").add(st + 1).add(" / ").add(TutorialCoach.STAGES).chars, 0, buf.len, l + 16f * d, top + 22f * d, label)
+        c.drawText(buf.clear().add("Throw ").add(st + 1).add(" / ").add(TutorialCoach.STAGES).chars, 0, buf.len, l + 16f * d, top + 22f * d, label)
         val tx = l + cw - 16f * d
         for (i in 0 until TutorialCoach.STAGES) {
             val x = tx - (TutorialCoach.STAGES - 1 - i) * 14f * d
@@ -389,7 +388,7 @@ class TutorialRenderer {
         label.textAlign = Paint.Align.CENTER
         label.color = Theme.INK
         glass.pill(c, cxm - 60f * d, cym - 18f * d, cxm + 60f * d, cym + 18f * d, d, Theme.HAIR_DEFAULT)
-        c.drawText("TRY AGAIN", cxm, cym + 4.5f * d, label)
+        c.drawText("Try again", cxm, cym + 4.5f * d, label)
     }
 
     // ---- the last card ---------------------------------------------------------------------------------------------------

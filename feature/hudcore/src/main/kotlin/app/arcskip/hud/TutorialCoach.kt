@@ -291,7 +291,7 @@ class TutorialCoach {
         /** A window must be open at least this many ticks (about 80 ms) before the coach picks it, if the orbit offers one. */
         const val MIN_WINDOW_TICKS = 10
 
-        val TITLES = arrayOf("TAP TO THROW", "FOLLOW THE CURVE", "SKIP A PLANET", "BUILD A STREAK")
+        val TITLES = arrayOf("Tap to throw", "Follow the curve", "Skip a planet", "Build a streak")
         /** One short line each, so the renderer never builds strings per frame. */
         val BODIES = arrayOf(
             "Tap anywhere to let go of the ring.",
@@ -299,7 +299,7 @@ class TutorialCoach {
             "Aim past the nearest planet for +3.",
             "Skip again to start a streak.",
         )
-        const val COMPLETE_TITLE = "CALIBRATION COMPLETE"
+        const val COMPLETE_TITLE = "Calibration complete"
         const val COMPLETE_BODY = "You are ready.\nEvery planet is a new chance."
     }
 }

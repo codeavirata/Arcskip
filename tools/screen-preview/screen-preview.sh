@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Dev-only: lays out and draws whole menu screens of app/.../ui (Home, How to play, Settings, Ranks, Shop, Daily, Missions, Locker, Sectors) with the
+# Dev-only: lays out and draws whole menu screens of app/.../ui (Home, How to play, Settings, Ranks, Shop, Daily, Missions, Locker, Sectors, Pause and the result of a run) with the
 # working view toolkit in tools/screen-preview/toolkit, the Java2D shim and sample data -> /tmp/screens/<screen>.png (one screenful) and <screen>_full.png (whole scroll).
-# Usage: screen-preview.sh [HOME,SHOP,...|all] [variant: default|owned|banner|empty]. Run engine/render/preview/build-classes.sh first (it produces /tmp/aout). Lives under tools/ and not engine/ because its fake Host names money-side types, which the sim side must never import (tools/check-walls.sh).
+# Usage: screen-preview.sh [HOME,SHOP,...|all] [variant: default|owned|banner|empty] [size in dp, like 360x640]. Run engine/render/preview/build-classes.sh first (it produces /tmp/aout). Lives under tools/ and not engine/ because its fake Host names money-side types, which the sim side must never import (tools/check-walls.sh).
 cd /home/claude/arcskip-repo
 L=/opt/gradle/lib; STD="$(ls $L/kotlin-stdlib-2*.jar | grep -v -E 'jdk|common' | head -1)"
 CP="$(ls $L/kotlin-compiler-embeddable-*.jar "$STD" $L/kotlin-script-runtime-*.jar $L/kotlin-reflect-*.jar $L/kotlin-daemon-embeddable-*.jar $L/trove4j-*.jar $L/annotations-*.jar $L/kotlinx-coroutines-core-jvm-*.jar 2>/dev/null | tr '\n' ':')"
@@ -14,6 +14,14 @@ cp tools/android-stubs/*.kt $W/kt/
 rm -f $W/kt/GraphicsStubs.kt $W/kt/DrawableStubs2.kt
 sed -i 's|fun setSpan(what: Any?, start: Int, end: Int, flags: Int) {}|fun setSpan(what: Any?, start: Int, end: Int, flags: Int) {}; override fun toString() = s.toString()|' $W/kt/TextStubs.kt
 sed -i 's|fun getSharedPreferences(name: String, mode: Int): SharedPreferences = throw NotImplementedError()|fun getSharedPreferences(name: String, mode: Int): SharedPreferences = MemPrefs|' $W/kt/ContentStubs.kt
+# a counting number (the score of a finished run) is shown where it ends
+python3 - <<'PY'
+p='/tmp/scrshim/java/android/animation/ValueAnimator.java'
+s=open(p).read()
+s=s.replace("ofInt(int... values) { return new ValueAnimator(); }","ofInt(int... values) { ValueAnimator a = new ValueAnimator(); a.end = values[values.length - 1]; return a; }\n    private Integer end; private final java.util.List<AnimatorUpdateListener> ls = new java.util.ArrayList<>();\n    @Override public void start() { if (end != null) for (AnimatorUpdateListener l : ls) l.onAnimationUpdate(this); }")
+s=s.replace("addUpdateListener(AnimatorUpdateListener l) {}","addUpdateListener(AnimatorUpdateListener l) { ls.add(l); }").replace("getAnimatedValue() { return 0f; }","getAnimatedValue() { return end != null ? (Object) end : (Object) 0f; }")
+open(p,'w').write(s)
+PY
 # the Home emblem's still: the real one is a webp, the preview paints a PNG made from it
 convert app/src/main/res/drawable-nodpi/home_art_poster.webp $W/poster.png
 sed -i "s|fun getDrawable(id: Int): android.graphics.drawable.Drawable? = null|fun getDrawable(id: Int): android.graphics.drawable.Drawable? = android.graphics.drawable.PosterDrawable(\"$W/poster.png\")|" $W/kt/ContentStubs.kt

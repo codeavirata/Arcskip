@@ -101,7 +101,7 @@ Provisional numbers: every value in `LayoutTuning` is a first guess to be tuned 
 
 ## Screens, ads, shop and the public leaderboard
 
-Every screen outside the game is `app/.../ui` (plain Android views over the game surface; no Compose): Home, Ranks, Shop, Settings, How to
+Every screen outside the game is `app/.../ui` (plain Android views over the game surface; no Compose; five tabs at the bottom: Missions, Locker, Home, Ranks, Shop; colours, fonts and shapes in `Theme.kt` and `Ui.kt`): Home, Ranks, Shop, Settings, How to
 play, Pause, Game Over, and the progression screens (Daily Seed, Missions, Locker, and the weekly league card on Ranks). They only talk to the app through `UiLayer.Host`, which `MainActivity` implements by calling `GameSurfaceView`
 and `Services`.
 

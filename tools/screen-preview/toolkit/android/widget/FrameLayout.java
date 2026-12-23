@@ -27,7 +27,7 @@ public class FrameLayout extends ViewGroup {
             mw = Math.max(mw, c.getMeasuredWidth() + ml(c) + mr(c));
             mh = Math.max(mh, c.getMeasuredHeight() + mt(c) + mb(c));
         }
-        int W = resolve(mw + pw, ws), H = resolve(mh + ph, hs);
+        int W = resolve(Math.max(mw + pw, getMinimumWidth()), ws), H = resolve(Math.max(mh + ph, getMinimumHeight()), hs);
         setMeasuredDimension(W, H);
         if ((fillW || fillH)) {
             for (int i = 0; i < n; i++) {

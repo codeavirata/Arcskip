@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Dev-only: draws the custom views of app/.../ui (buttons, tiles, art, badges) with the Java2D shim and writes /tmp/uipreview/sheet.png.
+# Dev-only: draws the custom views of app/.../ui (buttons, tabs, gauges, art, badges) with the Java2D shim and writes /tmp/uipreview/sheet.png.
 # The View stub is patched into a tiny working View (size, measure, draw) so each view's own onDraw runs for real; text views and layouts are not drawn.
 # Run engine/render/preview/build-classes.sh first (it produces /tmp/aout). Output is a look at the code's drawing, not a screenshot from a device.
 cd /home/claude/arcskip-repo

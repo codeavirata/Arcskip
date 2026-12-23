@@ -60,6 +60,9 @@ public class View {
     public void setEnabled(boolean b) {}
     public boolean isPressed() { return false; }
     public void setPressed(boolean b) {}
+    public boolean isSelected() { return false; }
+    public void setSelected(boolean b) {}
+    public int getScrollY() { return 0; }
     public boolean isAttachedToWindow() { return false; }
     public CharSequence getContentDescription() { return null; }
     public void setContentDescription(CharSequence s) {}

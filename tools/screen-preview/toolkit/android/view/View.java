@@ -80,6 +80,10 @@ public class View {
     public void setEnabled(boolean b) { enabled = b; }
     public boolean isPressed() { return pressed; }
     public void setPressed(boolean b) { pressed = b; }
+    private boolean selected;
+    public boolean isSelected() { return selected; }
+    public void setSelected(boolean b) { selected = b; }
+    public int getScrollY() { return 0; }
     public boolean isAttachedToWindow() { return attached; }
     public CharSequence getContentDescription() { return desc; }
     public void setContentDescription(CharSequence s) { desc = s; }

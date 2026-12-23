@@ -42,7 +42,7 @@ enum class AdPreview { BANNER, INTERSTITIAL, REWARDED }
 
 /** Which leaderboard period. */
 enum class BoardScope(val wire: String, val title: String) {
-    DAY("day", "TODAY"), WEEK("week", "WEEK"), ALL("all", "ALL TIME")
+    DAY("day", "Today"), WEEK("week", "Week"), ALL("all", "All time")
 }
 
 // ---- Daily Seed, missions, locker, league ---------------------------------------------------------------------------

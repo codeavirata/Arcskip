@@ -10,12 +10,10 @@ import android.view.View
 import app.arcskip.design.Theme
 
 /**
- * The one button used for actions, in the aerospace style, never a default Material button. PRIMARY is a solid cyan button with void-coloured
- * text (the one call to action of a page); HERO is the bone pill with a soft white glow, for the Home PLAY button and the Pause and Game
- * Over cards; ACCENT is a cyan hairline button (rewards: watch an ad, go and get it); SECONDARY is a hairline button with a 4 % white fill;
- * PRESTIGE is the gold hairline button for Legacy and Founder; GHOST is plain text. All but HERO have 14 dp corners.
- * An optional [icon] sits left of the label and an optional [sub] line (monospace) under it. The label is tracked capitals and shrinks to fit
- * rather than being cut off. Drawn by hand, so it scales with the screen and never shows platform chrome.
+ * The one button used for actions: a raised key with an edge under its face that sinks when it is pressed, never a default Material button.
+ * PRIMARY and HERO are ignition orange with void ink, the one main action of a page (HERO is the tall one: Play, Resume, Play again); ACCENT is
+ * a cyan-washed key for rewards; SECONDARY a lifted indigo key; PRESTIGE a gold-washed key for Legacy and Founder; GHOST is plain text.
+ * An optional [icon] sits left of the label and an optional [sub] line under it. The label shrinks to fit rather than being cut off.
  */
 class GlowButton(ctx: Context, label: String, private val kind: Kind = Kind.SECONDARY, private val icon: Icon? = null, sub: String? = null) : View(ctx) {
     enum class Kind { PRIMARY, HERO, ACCENT, SECONDARY, PRESTIGE, GHOST }
@@ -31,7 +29,7 @@ class GlowButton(ctx: Context, label: String, private val kind: Kind = Kind.SECO
         set(v) { field = v; invalidate() }
 
     /** The height in dp; each kind has its own default. A short screen can ask for a smaller one. */
-    var heightDp: Float = when (kind) { Kind.PRIMARY -> 48f; Kind.HERO -> 60f; Kind.ACCENT -> 50f; Kind.SECONDARY -> 48f; Kind.PRESTIGE -> 50f; Kind.GHOST -> 44f }
+    var heightDp: Float = when (kind) { Kind.PRIMARY -> 58f; Kind.HERO -> 72f; Kind.ACCENT, Kind.SECONDARY, Kind.PRESTIGE -> 54f; Kind.GHOST -> 48f }
         set(v) { field = v; requestLayout() }
 
     private val d = ctx.resources.displayMetrics.density
@@ -44,7 +42,6 @@ class GlowButton(ctx: Context, label: String, private val kind: Kind = Kind.SECO
     private val subTxt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.LEFT
         typeface = Ui.NUMBERS
-        letterSpacing = 0.12f
     }
     private val box = RectF()
 
@@ -110,82 +107,43 @@ class GlowButton(ctx: Context, label: String, private val kind: Kind = Kind.SECO
         val sweep = if (!guardArmed) -1f else if (!guardStarted) 0f else if (now < guardUntil && guardMs > 0L) (now - guardFrom).toFloat() / guardMs else -1f
         val a = if (dimmed) 0.45f else if (sweep >= 0f) 0.62f else 1f
         val hero = kind == Kind.HERO
-        val light = hero || kind == Kind.PRIMARY // the two kinds with a light fill and void ink
-        val glow = if (hero) 6f * d else 0f
-        val inset = glow + 1f * d
-        val l = inset
-        val t = (if (hero) 3f else 1f) * d + (if (isPressed) 0.7f * d else 0f)
-        val r = w - inset
-        val b = h - (if (hero) 3f else 1f) * d - (if (isPressed) 0.7f * d else 0f)
-        val rad = if (hero) (b - t) / 2f else minOf((b - t) / 2f, 14f * d)
-        var ink = Ui.TEXT
-        var size = 13f
+        val light = hero || kind == Kind.PRIMARY // the two kinds with a bright face and void ink
+        val lip = if (kind == Kind.GHOST) 0f else (if (hero) 6f else 4f) * d
+        val sink = if (isPressed) lip * 0.75f else 0f // the face moves down onto its edge; the button's own bounds never change
+        val l = 0f
+        val r = w
+        val t = sink
+        val b = h - lip + sink
+        val rad = minOf((b - t) / 2f, (if (hero) 24f else 18f) * d)
+        val face: Int
+        val edge: Int
+        val ink: Int
         when (kind) {
-            Kind.PRIMARY -> {
-                box.set(l, t, r, b)
-                fill.color = Theme.alpha(Theme.mix(Ui.ACCENT, Ui.VOID, if (isPressed) 0.22f else 0f), a)
-                c.drawRoundRect(box, rad, rad, fill)
-                ink = Ui.VOID
-                size = 13f
-            }
-            Kind.HERO -> {
-                // a soft white glow: three faint pills growing outwards
-                for (i in 3 downTo 1) {
-                    box.set(l - i * 2f * d, t - i * 1.5f * d, r + i * 2f * d, b + i * 1.5f * d)
-                    fill.color = Theme.alpha(Theme.INK, a * (0.035f + (3 - i) * 0.02f))
-                    c.drawRoundRect(box, rad + i * 2f * d, rad + i * 2f * d, fill)
-                }
-                box.set(l, t, r, b)
-                fill.color = Theme.alpha(if (isPressed) Ui.SILVER else Ui.BONE, a)
-                c.drawRoundRect(box, rad, rad, fill)
-                ink = Ui.VOID
-                size = 14f
-            }
-            Kind.ACCENT -> {
-                box.set(l, t, r, b)
-                fill.color = Theme.alpha(Ui.ACCENT, a * (if (isPressed) 0.20f else 0.10f))
-                c.drawRoundRect(box, rad, rad, fill)
-                line.strokeWidth = 1f * d
-                line.color = Theme.alpha(Theme.HAIR_ACTIVE, a)
-                box.set(l + 0.5f * d, t + 0.5f * d, r - 0.5f * d, b - 0.5f * d)
-                c.drawRoundRect(box, rad, rad, line)
-                ink = Ui.ACCENT
-            }
-            Kind.SECONDARY -> {
-                box.set(l, t, r, b)
-                fill.color = Theme.alpha(0x0AFFFFFF, a * (if (isPressed) 2.5f else 1f))
-                c.drawRoundRect(box, rad, rad, fill)
-                line.strokeWidth = 1f * d
-                line.color = Theme.alpha(0x2EFFFFFF, a)
-                box.set(l + 0.5f * d, t + 0.5f * d, r - 0.5f * d, b - 0.5f * d)
-                c.drawRoundRect(box, rad, rad, line)
-            }
-            Kind.PRESTIGE -> {
-                box.set(l, t, r, b)
-                fill.color = Theme.alpha(Ui.GOLD, a * (if (isPressed) 0.20f else 0.08f))
-                c.drawRoundRect(box, rad, rad, fill)
-                line.strokeWidth = 1f * d
-                line.color = Theme.alpha(Theme.HAIR_GOLD, a)
-                box.set(l + 0.5f * d, t + 0.5f * d, r - 0.5f * d, b - 0.5f * d)
-                c.drawRoundRect(box, rad, rad, line)
-                ink = Ui.GOLD
-            }
-            Kind.GHOST -> {
-                ink = if (isPressed) Ui.TEXT else Ui.DIM
-                size = 12f
-            }
+            Kind.PRIMARY, Kind.HERO -> { face = Ui.IGNITION; edge = Theme.IGNITION_LIP; ink = Ui.VOID }
+            Kind.ACCENT -> { face = Theme.mix(Theme.SLATE, Ui.ACCENT, 0.30f); edge = Theme.mix(Theme.VOID_EDGE, Ui.ACCENT, 0.24f); ink = Theme.mix(Ui.ACCENT, Ui.TEXT, 0.55f) }
+            Kind.PRESTIGE -> { face = Theme.mix(Theme.SLATE, Ui.GOLD, 0.26f); edge = Theme.mix(Theme.VOID_EDGE, Ui.GOLD, 0.26f); ink = Theme.mix(Ui.GOLD, Ui.TEXT, 0.35f) }
+            Kind.SECONDARY -> { face = Theme.SLATE_LIFT; edge = Theme.mix(Theme.SLATE_LIFT, Theme.VOID_EDGE, 0.55f); ink = Ui.TEXT }
+            Kind.GHOST -> { face = 0; edge = 0; ink = if (isPressed) Ui.TEXT else Theme.mix(Ui.DIM, Ui.TEXT, 0.3f) }
+        }
+        if (kind != Kind.GHOST) {
+            box.set(l, h - lip - (b - t) + lip, r, h)
+            fill.color = Theme.alpha(edge, a)
+            c.drawRoundRect(box, rad, rad, fill)
+            box.set(l, t, r, b)
+            fill.color = Theme.alpha(face, a)
+            c.drawRoundRect(box, rad, rad, fill)
         }
         txt.color = Theme.alpha(ink, a)
-        txt.textSize = size * d
-        txt.typeface = if (kind == Kind.PRIMARY) Ui.SEMI else Ui.MEDIUM
-        txt.letterSpacing = if (kind == Kind.GHOST) 0.1f else if (hero) 0.18f else 0.12f
-        val shown = label.uppercase()
-        val iconSize = if (icon != null) 18f * d else 0f
+        txt.textSize = (when (kind) { Kind.HERO -> 21f; Kind.PRIMARY -> 15.5f; else -> 15f }) * d
+        txt.typeface = if (light) Ui.SEMI else Ui.MEDIUM
+        txt.letterSpacing = 0f
+        val shown = label
+        val iconSize = if (icon != null) (if (hero) 24f else 20f) * d else 0f
         val iconGap = if (icon != null) 8f * d else 0f
-        val room = (r - l) - 2f * rad * 0.6f - 8f * d
+        val room = (r - l) - 24f * d
         var tw = txt.measureText(shown)
         if (tw + iconSize + iconGap > room && room > 0f) {
-            txt.textSize = txt.textSize * room / (tw + iconSize + iconGap)
+            txt.textSize = txt.textSize * (room - iconSize - iconGap) / tw
             tw = txt.measureText(shown)
         }
         val total = iconSize + iconGap + tw
@@ -193,18 +151,17 @@ class GlowButton(ctx: Context, label: String, private val kind: Kind = Kind.SECO
         val s = sub
         val cy = (t + b) / 2f
         if (s != null) {
-            subTxt.textSize = 9.5f * d
-            subTxt.color = Theme.alpha(if (light) Theme.alpha(Ui.VOID, 0.7f) else Ui.DIM, a)
-            val su = s.uppercase()
-            var sw = subTxt.measureText(su)
-            if (sw > room && room > 0f) { subTxt.textSize = subTxt.textSize * room / sw; sw = subTxt.measureText(su) }
-            c.drawText(shown, left + iconSize + iconGap, cy - 3f * d, txt)
-            c.drawText(su, (l + r) / 2f - sw / 2f, cy + 13f * d, subTxt)
+            subTxt.textSize = 12f * d
+            subTxt.color = Theme.alpha(if (light) Theme.alpha(Ui.VOID, 0.82f) else Theme.mix(Ui.DIM, Ui.TEXT, 0.25f), a)
+            var sw = subTxt.measureText(s)
+            if (sw > room && room > 0f) { subTxt.textSize = subTxt.textSize * room / sw; sw = subTxt.measureText(s) }
+            c.drawText(shown, left + iconSize + iconGap, cy - 2f * d, txt)
+            c.drawText(s, (l + r) / 2f - sw / 2f, cy + 14f * d, subTxt)
         } else {
             c.drawText(shown, left + iconSize + iconGap, cy - (txt.descent() + txt.ascent()) / 2f, txt)
         }
         if (icon != null) {
-            IconView.drawAt(c, icon, left + iconSize / 2f, cy - (if (s != null) 8f * d else 0f), iconSize, d, Theme.alpha(ink, a), line)
+            IconView.drawAt(c, icon, left + iconSize / 2f, cy - (if (s != null) 7f * d else 0f), iconSize, d, Theme.alpha(ink, a), line)
         }
         if (sweep >= 0f) {
             // the guard: a pale wash grows left to right inside the pill, with a bright edge at its front
@@ -217,7 +174,7 @@ class GlowButton(ctx: Context, label: String, private val kind: Kind = Kind.SECO
             c.restore()
             line.strokeWidth = 1f * d
             line.color = Theme.alpha(if (light) Ui.VOID else Ui.TEXT, 0.55f)
-            c.drawLine(x, t + rad * 0.35f, x, b - rad * 0.35f, line)
+            if (x > l + rad && x < r - rad) c.drawLine(x, t + rad * 0.35f, x, b - rad * 0.35f, line)
             postInvalidateOnAnimation()
         }
     }

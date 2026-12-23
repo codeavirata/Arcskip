@@ -71,8 +71,13 @@ class SweepGradient(cx: Float, cy: Float, colors: IntArray, stops: FloatArray?) 
 object PorterDuff { enum class Mode { ADD, SRC_OVER, SRC_IN, SCREEN, CLEAR, DST_IN } }
 open class Xfermode
 class PorterDuffXfermode(val mode: PorterDuff.Mode) : Xfermode()
-class Typeface(val family: String = "SansSerif", val bold: Boolean = false) {
+class Typeface(val family: String = "SansSerif", val bold: Boolean = false, val face: Font? = null) {
     companion object {
+        /** Dev-only: a face from one of the app's own font files. */
+        fun ofFile(path: String): Typeface = Typeface(face = Font.createFont(Font.TRUETYPE_FONT, java.io.File(path)))
+        /** Dev-only: what ArcSkipApp does at start-up, from the files in app/src/main/res/font. */
+        fun installAppFonts(dir: String = "app/src/main/res/font") = app.arcskip.design.Theme.installFonts(ofFile("$dir/unbounded_semibold.ttf"), ofFile("$dir/figtree_medium.ttf"), ofFile("$dir/figtree_bold.ttf"))
+
         @JvmField val DEFAULT = Typeface()
         @JvmField val DEFAULT_BOLD = Typeface("SansSerif", true)
         const val NORMAL = 0
@@ -139,7 +144,7 @@ class Paint {
     var isAntiAlias: Boolean = false
     fun setShadowLayer(radius: Float, dx: Float, dy: Float, color: Int) {}
     fun clearShadowLayer() {}
-    fun font(): Font = Font(familyOf(typeface?.family ?: "SansSerif"), if (isFakeBoldText || typeface?.bold == true) Font.BOLD else Font.PLAIN, 1).deriveFont(textSize)
+    fun font(): Font = typeface?.face?.deriveFont(textSize) ?: Font(familyOf(typeface?.family ?: "SansSerif"), if (isFakeBoldText || typeface?.bold == true) Font.BOLD else Font.PLAIN, 1).deriveFont(textSize)
     fun measureText(text: String): Float {
         return measureG.getFontMetrics(font()).stringWidth(text).toFloat() + letterSpacing * textSize * text.length
     }

@@ -21,6 +21,7 @@ public class GradientDrawable extends Drawable {
         android.graphics.Rect b = getBounds();
         Paint p = new Paint(1);
         float l = b.left, t = b.top, r = b.right, bt = b.bottom;
+        float radius = Math.min(this.radius, Math.min(r - l, bt - t) / 2f);
         p.setStyle(Paint.Style.FILL);
         if (colors != null && colors.length > 1) {
             boolean vert = ori == Orientation.TOP_BOTTOM || ori == Orientation.BOTTOM_TOP;

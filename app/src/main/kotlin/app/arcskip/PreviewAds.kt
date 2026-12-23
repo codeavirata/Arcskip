@@ -97,7 +97,7 @@ class PreviewAdProvider(private val rootView: () -> FrameLayout?) : AdProvider {
         private val ctx = root.context
         private val status: TextView = Ui.text(ctx, "", 14f, Ui.TEXT, bold = true)
         private val bar = View(ctx)
-        private val close: GlowButton = GlowButton(ctx, if (rewarded) "CLOSE (NO REWARD)" else "CLOSE", GlowButton.Kind.SECONDARY)
+        private val close: GlowButton = GlowButton(ctx, if (rewarded) "Close (no reward)" else "Close", GlowButton.Kind.SECONDARY)
         private var left = seconds * 10
         private var done = false
 
@@ -134,7 +134,7 @@ class PreviewAdProvider(private val rootView: () -> FrameLayout?) : AdProvider {
                 render()
                 if (left <= 0) {
                     if (rewarded) onEarned()
-                    close.label = "CONTINUE"
+                    close.label = "Continue"
                     status.text = if (rewarded) "Reward earned" else "Ad finished"
                     showClose()
                 } else {

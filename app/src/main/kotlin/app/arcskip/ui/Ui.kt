@@ -4,12 +4,9 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.os.Build
-import android.text.SpannableString
-import android.text.Spanned
-import android.text.style.TypefaceSpan
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
@@ -18,14 +15,14 @@ import app.arcskip.design.GlassDrawable
 import app.arcskip.design.Theme
 
 /**
- * The screens' design system, on the aerospace tokens in [Theme]: a deep-space void, slate glass cards with a 1 dp hairline, one cyan
- * accent, and gold kept for prestige only (Legacy, Best, Skip). Spacing is a 4 dp grid. Type has five sizes (DISPLAY 56, TITLE 24, BODY 15,
- * LABEL 12, MICRO 10): sentences in the plain sans, micro-labels in tracked monospace capitals, and every number in a monospace face with
- * tabular figures so scores and timers never jitter.
+ * The screens' design system, on the "Orbit" tokens in [Theme]: a deep-space void, solid indigo panels, ignition orange for the one main
+ * action of a page, cyan for progress and selection, and gold kept for prestige only (Legacy, Best, Skip). Spacing is a 4 dp grid. Titles and
+ * scores are in Unbounded, everything that is read is in Figtree, in sentence case and never smaller than [MICRO]. Digits are tabular in both.
  */
 object Ui {
     val VOID = Theme.VOID_EDGE
-    val NAVY = Theme.VOID_EDGE // ink on the bone buttons (the name is kept from the older palette)
+    val NAVY = Theme.VOID_EDGE // ink on light fills (the name is kept from the older palette)
+    val IGNITION = Theme.IGNITION
     val BLACK = Theme.VOID_EDGE
     val ACCENT = Theme.ACCENT
     val CYAN = Theme.ACCENT
@@ -40,39 +37,38 @@ object Ui {
     val GREEN = Theme.ACCENT
     val TEXT = Theme.INK
     val DIM = Theme.SECONDARY
-    val FAINT = Color.rgb(100, 116, 139)
+    val FAINT = Color.rgb(131, 144, 172)
     val INK = Theme.SLATE // panels
     val PLATE = Theme.SLATE_LIFT // buttons and tabs
     val EDGE = Theme.HAIR_DEFAULT // hairlines
-    val BONE = Color.rgb(248, 250, 252) // the one call to action
+    val BONE = Color.rgb(248, 250, 252) // the orb, and a filled progress tip
 
     const val DISPLAY = 56f
     const val TITLE = 24f
     const val BODY = 15f
     const val LABEL = 12f
-    const val MICRO = 10f
+    const val MICRO = 12f
 
     /** Set from the settings screen; buttons read it when they are tapped. */
     @Volatile var haptics = true
 
     fun dp(ctx: Context, v: Float): Int = (v * ctx.resources.displayMetrics.density + 0.5f).toInt()
 
-    private fun weight(w: Int, base: String = "sans-serif"): Typeface =
-        if (Build.VERSION.SDK_INT >= 28) Typeface.create(Typeface.create(base, Typeface.NORMAL), w, false) else Typeface.create(base, if (w >= 600) Typeface.BOLD else Typeface.NORMAL)
+    val REGULAR: Typeface get() = Theme.text
+    val MEDIUM: Typeface get() = Theme.strong
+    val SEMI: Typeface get() = Theme.display
+    val NUMBERS: Typeface get() = Theme.strong
 
-    val REGULAR: Typeface by lazy { weight(400) }
-    val MEDIUM: Typeface by lazy { weight(500) }
-    val SEMI: Typeface by lazy { weight(600) }
-    val NUMBERS: Typeface by lazy { weight(500, "monospace") }
-
-    private val digitRun = Regex("[0-9]+(?:[.,:/][0-9]+)*")
-
-    /** [s] with every run of digits set in the monospace face, so a number inside a sentence still uses tabular figures. */
-    fun numerals(s: String): CharSequence {
-        if (s.none { it in '0'..'9' }) return s
-        val out = SpannableString(s)
-        for (m in digitRun.findAll(s)) out.setSpan(TypefaceSpan("monospace"), m.range.first, m.range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        return out
+    /** Dims a tappable view while a finger is on it, for rows and cards that do not draw their own pressed state. */
+    fun <T : View> pressable(v: T): T {
+        v.setOnTouchListener { t, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> t.alpha = 0.65f
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> t.animate().alpha(1f).setDuration(140).start()
+            }
+            false
+        }
+        return v
     }
 
     fun text(
@@ -84,36 +80,33 @@ object Ui {
         spacing: Float = 0f,
         gravity: Int = Gravity.CENTER,
     ): TextView = TextView(ctx).apply {
-        text = numerals(s)
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)
+        text = s
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, maxOf(sizeSp, MICRO))
         setTextColor(color)
         typeface = if (bold) MEDIUM else REGULAR
-        fontFeatureSettings = "tnum"
         letterSpacing = spacing
         this.gravity = gravity
         includeFontPadding = false
     }
 
-    /** A micro-label: tracked monospace capitals in the secondary ink. */
+    /** A small caption in the secondary ink. */
     fun label(ctx: Context, s: String, color: Int = DIM, sizeSp: Float = 11f): TextView = TextView(ctx).apply {
-        text = numerals(s.uppercase())
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)
+        text = s
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, maxOf(sizeSp + 1f, MICRO))
         setTextColor(color)
         typeface = NUMBERS
-        fontFeatureSettings = "tnum"
-        letterSpacing = 0.14f
+        letterSpacing = 0f
         gravity = Gravity.CENTER
         includeFontPadding = false
     }
 
-    /** A number on its own: monospace, tabular, whatever its size. For scores, counts and timers. */
+    /** A number on its own: the display face from 18 sp up, the text face below. For scores, counts and timers. */
     fun num(ctx: Context, s: String, sizeSp: Float, color: Int = TEXT, gravity: Int = Gravity.CENTER): TextView = TextView(ctx).apply {
         text = s
         setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)
         setTextColor(color)
-        typeface = NUMBERS
-        fontFeatureSettings = "tnum"
-        letterSpacing = -0.01f
+        typeface = if (sizeSp >= 18f) SEMI else NUMBERS
+        letterSpacing = if (sizeSp >= 18f) -0.02f else 0f
         this.gravity = gravity
         includeFontPadding = false
     }
@@ -128,7 +121,7 @@ object Ui {
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, maxOf(1, dp(ctx, 1f)))
     }
 
-    /** A glass card: slate, 16 dp radius, a 1 dp hairline and a 1 dp highlight along the top. [border] picks the hairline (default, active cyan, gold). */
+    /** A panel: a solid indigo surface, 20 dp radius. [border] picks its wash (default, active cyan, gold). */
     fun glass(ctx: Context, border: GlassDrawable.Border = GlassDrawable.Border.DEFAULT, fillAlpha: Float = Theme.GLASS_ALPHA_MAX): GlassDrawable =
         GlassDrawable(ctx.resources.displayMetrics.density, border, fillAlpha)
 
@@ -138,14 +131,13 @@ object Ui {
         setColor(color)
     }
 
-    /** The display face: upright semibold. For titles and the names of things; numbers inside it are set in monospace. */
-    fun display(ctx: Context, s: String, sizeSp: Float, color: Int = TEXT, spacing: Float = 0.02f, gravity: Int = Gravity.CENTER): TextView = TextView(ctx).apply {
-        text = numerals(s)
+    /** The display face: Unbounded. For titles and the names of things. */
+    fun display(ctx: Context, s: String, sizeSp: Float, color: Int = TEXT, spacing: Float = -0.01f, gravity: Int = Gravity.CENTER): TextView = TextView(ctx).apply {
+        text = s
         setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)
         setTextColor(color)
         typeface = SEMI
-        fontFeatureSettings = "tnum"
-        letterSpacing = spacing
+        letterSpacing = minOf(spacing, 0f)
         this.gravity = gravity
         includeFontPadding = false
     }

@@ -78,8 +78,8 @@ public class LinearLayout extends ViewGroup {
             }
         }
         // a MATCH_PARENT child of an AT_MOST/UNSPECIFIED parent is re-measured against the final cross size
-        int crossSize = resolve(cross + (vert ? pw : ph), vert ? ws : hs);
-        int mainSize = resolve(main + (vert ? ph : pw), vert ? hs : ws);
+        int crossSize = resolve(Math.max(cross + (vert ? pw : ph), vert ? getMinimumWidth() : getMinimumHeight()), vert ? ws : hs);
+        int mainSize = resolve(Math.max(main + (vert ? ph : pw), vert ? getMinimumHeight() : getMinimumWidth()), vert ? hs : ws);
         if (vert) setMeasuredDimension(crossSize, mainSize); else setMeasuredDimension(mainSize, crossSize);
         for (int i = 0; i < n; i++) {
             View c = getChildAt(i);

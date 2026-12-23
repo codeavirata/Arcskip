@@ -40,6 +40,7 @@ val SCENES = listOf(
 
 fun main(args: Array<String>) {
     System.setProperty("java.awt.headless", "true")
+    android.graphics.Typeface.installAppFonts()
     File("/tmp/hudpreview").mkdirs()
     val only = args.firstOrNull()
     for (sc in SCENES) if (only == null || only == sc.name) run(sc)
