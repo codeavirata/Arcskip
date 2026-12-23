@@ -18,10 +18,9 @@ import app.arcskip.ui.GlowButton
 import app.arcskip.ui.Ui
 
 /**
- * Stand-in ads for a debug build that has no ad network keys. They run through exactly the same coordinator, policies and events as the
- * real AppLovin ads, so the whole flow can be seen and tested: a banner on the menu screens, a full-screen ad when you leave Game Over
- * (after a few runs), and a rewarded video that brings the orb back. Every one is labelled TEST AD. Release builds never use this: with no
- * keys they have no ads at all.
+ * Stand-in ads for debug builds. They run through exactly the same coordinator, policies and events as the
+ * real AdMob ads, so the whole flow can be seen and tested: a banner on the menu screens, a full-screen ad when you leave Game Over
+ * (after a few runs), and a rewarded video that brings the orb back. Every one is labelled TEST AD. Release builds never use this.
  */
 class PreviewAdProvider(private val rootView: () -> FrameLayout?) : AdProvider {
     private val main = Handler(Looper.getMainLooper())

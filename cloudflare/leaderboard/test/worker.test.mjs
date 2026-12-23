@@ -174,3 +174,38 @@ test('a late run (played offline) counts for all time only, never for today or t
   assert.equal((await (await get(e, 'scope=day')).json()).entries.length, 0);
   assert.equal((await (await get(e, 'scope=week')).json()).entries.length, 0);
 });
+
+test('a high score needs a replay that tells the same story', () => {
+  const e = env();
+  const run = (o = {}, r = {}) => {
+    const b = body({ score: 150, streak: 6, ticks: 9000, sim: 's11', seed: 'Gabc123', ...o });
+    const taps = Array.from({ length: 60 }, () => 150);
+    return { ...b, replay: JSON.stringify({ end: { catches: 59, hash: '0', score: 150, streak: 6, tick: 9000, why: 'AST' }, hz: 120, mode: 'FREE', rev: [], seed_id: 'Gabc123', sim: 's11', taps, v: 1, ...r }) };
+  };
+  assert.equal(checkSubmission(run(), e), null);
+  assert.equal(checkSubmission(run({}, { taps: 'A'.repeat(120) }), e), null, 'long runs pack their taps as text');
+  assert.equal(checkSubmission({ ...run(), replay: undefined }, e), 'replay needed');
+  assert.equal(checkSubmission({ ...run(), replay: '{"v":1}' }, e), 'replay mismatch');
+  assert.equal(checkSubmission(run({ score: 160 }), e), 'replay mismatch', 'another score');
+  assert.equal(checkSubmission(run({ rev: 1 }), e), 'replay mismatch', 'a continue the replay does not have');
+  assert.equal(checkSubmission(run({}, { taps: [1, 2, 3] }), e), 'replay mismatch', 'too few taps for the points');
+  assert.equal(checkSubmission(run({ ticks: 2000 }), e), 'implausible');
+});
+
+test('a run sent late still counts for the day and week it was played in, if they are not over', async () => {
+  const e = env();
+  const noon = Date.UTC(2026, 11, 3, 12, 0, 0); // a Thursday
+  const scopes = () => e.DB.raw.prepare('SELECT scope FROM best ORDER BY scope').all().map((r) => r.scope);
+  assert.equal((await post(e, body({ late: 1, at: noon - 3_600_000 }), noon)).status, 200);
+  assert.deepEqual(scopes(), ['all', 'day', 'week']);
+  e.DB.raw.exec('DELETE FROM best');
+  await post(e, body({ late: 1, at: noon - 86_400_000 }), noon);
+  assert.deepEqual(scopes(), ['all', 'week'], 'yesterday: this week only');
+  e.DB.raw.exec('DELETE FROM best');
+  await post(e, body({ late: 1, at: noon - 7 * 86_400_000 }), noon);
+  assert.deepEqual(scopes(), ['all'], 'last week');
+  e.DB.raw.exec('DELETE FROM best');
+  await post(e, body({ late: 1, at: noon + 86_400_000 }), noon);
+  assert.deepEqual(scopes(), ['all'], 'a time in the future is not believed');
+  assert.equal(checkSubmission(body({ at: 'x' }), e), 'bad at');
+});

@@ -92,6 +92,13 @@ class UiStore(ctx: Context) {
     var walletPending: String
         get() = p.getString("wallet_pending", "") ?: ""
         set(v) { p.edit().putString("wallet_pending", v).apply() }
+    /** The key this device offers at registration, kept until the server has taken it, and whether the server took over this phone's Rubies. */
+    var walletOfferedKey: String?
+        get() = p.getString("wallet_offered_key", null)
+        set(v) { p.edit().putString("wallet_offered_key", v).apply() }
+    var walletOpened: Boolean
+        get() = p.getBoolean("wallet_opened", false)
+        set(v) { p.edit().putBoolean("wallet_opened", v).apply() }
 
     /** The name shown beside the score on the leaderboard. Starts as "Pilot-1A2B" and can be changed on the Ranks screen. */
     var playerName: String

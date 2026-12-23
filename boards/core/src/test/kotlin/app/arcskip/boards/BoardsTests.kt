@@ -464,7 +464,7 @@ object BoardsTests {
         }
 
         h.test("wallet: register once, sign every sync, queue until the server confirms, never charge twice") {
-            class Store : WalletStorage { override var key: String? = null; override var pendingJson: String = "" }
+            class Store : WalletStorage { override var key: String? = null; override var pendingJson: String = ""; override var offeredKey: String? = null; override var opened: Boolean = false }
             class Fake : WalletTransport {
                 val calls = ArrayList<Triple<String, Map<String, String>, String>>()
                 var online = true
@@ -518,7 +518,7 @@ object BoardsTests {
         }
 
         h.test("wallet: the Founder claim carries the purchase token, and the server's founder answer is read") {
-            class Store : WalletStorage { override var key: String? = "ab".repeat(32); override var pendingJson: String = "" }
+            class Store : WalletStorage { override var key: String? = "ab".repeat(32); override var pendingJson: String = ""; override var offeredKey: String? = null; override var opened: Boolean = false }
             var sent = ""
             val t = object : WalletTransport {
                 override fun post(path: String, headers: Map<String, String>, body: String): WalletHttp {
@@ -570,8 +570,9 @@ object BoardsTests {
             var answer = SubmitResult.REJECTED
             val outbox = ScoreOutbox(store, { s, _ -> s.runId }, { answer }, { T0 }, { 30 })
             fun run(id: String, score: Int, at: Long = T0) = SavedScore(id, "FREE", score, 1, score * 10, "s11", "Gabc", 0, at)
-            h.check(!outbox.record(run("run-00000001", 30)), "nothing at or below the old sent best is queued")
-            h.check(outbox.record(run("run-00000002", 31)), "above it is")
+            h.check(outbox.record(run("run-00000001", 30)), "the day's best is queued even when the all-time best is higher")
+            h.check(outbox.record(run("run-00000002", 31)), "a better one takes its place")
+            h.eq(store.pendingCount(), 1, "one waits")
             h.eq(outbox.flush(), FlushResult.NOTHING, "the server refused it for good")
             h.eq(store.pendingCount(), 0, "it is not retried")
             h.eq(store.top(5).first { it.runId == "run-00000002" }.state, ScoreState.REFUSED, "and is marked refused")
@@ -582,7 +583,83 @@ object BoardsTests {
             // many local runs: the history is capped, the waiting one is never dropped
             for (i in 0 until 150) outbox.record(run("hist-%04d".format(i), 1 + i % 5, T0 + i))
             h.check(store.top(1000).size <= ScoreOutbox.KEEP_HISTORY + 3, "the history is capped near " + ScoreOutbox.KEEP_HISTORY)
-            h.eq(store.pendingBest()?.runId, "run-00000003", "the waiting score survives the clean-up")
+            h.eq(store.pending().firstOrNull()?.runId, "run-00000003", "the waiting score survives the clean-up")
+        }
+
+        h.test("score store: each day's best is sent, a continue never blocks a clean run, and old runs go out only if they still count") {
+            var clock = T0 // midday or not does not matter: only UTC days do
+            val day = 86_400_000L
+            clock = BoardPeriods.weekStart(T0) + day + 3_600_000 // a Tuesday, 01:00
+            var online = true
+            val sent = ArrayList<String>()
+            val outbox = ScoreOutbox(InMemoryScoreStore(), { s, late -> s.runId + (if (late) ":late" else "") }, { b -> if (!online) SubmitResult.RETRY else { sent.add(b); SubmitResult.ACCEPTED } }, { clock })
+            fun play(id: String, score: Int, revives: Int = 0): FlushResult { outbox.record(SavedScore(id, "FREE", score, 1, score * 60, "s12", "Gabc", revives, clock)); return outbox.flush() }
+            play("tue-100", 100); clock += day
+            play("wed-90", 90)
+            h.eq(sent, listOf("tue-100", "wed-90"), "today's best counts for today although yesterday's was higher")
+            play("wed-80", 80)
+            h.eq(sent.size, 2, "a lower run of the same day is not sent")
+            play("wed-200x", 200, 1); play("wed-95", 95)
+            h.eq(sent.takeLast(2), listOf("wed-200x", "wed-95"), "a run with a continue has its own board and does not hide a clean one")
+            online = false
+            play("wed-120", 120); clock += day
+            play("thu-110", 110); play("thu-105", 105)
+            h.eq(outbox.waiting(), 2, "offline: the best of each day waits")
+            clock += 7 * day
+            online = true
+            h.eq(outbox.flush(), FlushResult.SENT, "a week later")
+            h.eq(sent.last(), "wed-120:late", "only the all-time best still matters")
+            h.eq(outbox.waiting(), 0, "the other one is let go")
+            h.eq(BoardPeriods.weekStart(0L), -3 * day, "1970 began on a Thursday")
+        }
+
+        h.test("held run: what waits on the Game Over card can be read back") {
+            val s = SavedScore("r1", "FREE", 77, 5, 9000, "s12", "F3UYE4U4QTQPG", 1, T0, "{\"v\":1}\nx")
+            val back = HeldRunCodec.decode(HeldRunCodec.encode(HeldRun(s, 41)))!!
+            h.eq(back.run, s, "every field")
+            h.eq(back.endIdx, 41, "and where it ended")
+            h.check(HeldRunCodec.decode(null) == null && HeldRunCodec.decode("junk") == null && HeldRunCodec.decode("1|a|b\n") == null, "a broken text gives nothing")
+        }
+
+        h.test("wallet: the phone's Rubies are handed over once before the server's balance counts, and a purchase after that") {
+            class Store : WalletStorage { override var key: String? = null; override var pendingJson: String = ""; override var offeredKey: String? = null; override var opened: Boolean = false }
+            class Server : WalletTransport { // a tiny model of wallet.js
+                var play = false; var balance = 0L; var failOpen = false; val seen = HashSet<String>(); val kinds = ArrayList<String>(); val keys = ArrayList<String>(); var loseRegister = false
+                override fun post(path: String, headers: Map<String, String>, body: String): WalletHttp {
+                    val root = Json.parseObject(body).root
+                    if (path.endsWith("register")) { keys.add(root["key"] as String); return if (loseRegister) WalletHttp(0, "") else WalletHttp(200, "{\"ok\":true,\"key\":\"" + root["key"] + "\"}") }
+                    val applied = ArrayList<String>(); val off = ArrayList<String>()
+                    for (o in root["ops"] as List<*>) {
+                        val m = o as Map<*, *>; val id = m["id"] as String; val k = m["k"] as String
+                        kinds.add(k)
+                        if (!play && (k == "claim" || k == "open")) { off.add(id); continue }
+                        if (k == "open" && failOpen) return WalletHttp(0, "")
+                        if (seen.add(id)) when (k) { "open" -> balance = maxOf(balance, m["amt"] as Long); "claim" -> balance += 50; "spend" -> balance -= m["amt"] as Long; "earn" -> balance += 5 }
+                        applied.add(id)
+                    }
+                    return WalletHttp(200, "{\"ok\":true,\"balance\":$balance,\"applied\":[" + applied.joinToString(",") { "\"$it\"" } + "],\"rejected\":[" + off.joinToString(",") { "{\"id\":\"$it\",\"why\":\"wallet off\"}" } + "],\"play\":$play}")
+                }
+            }
+            val st = Store(); val sv = Server(); var local = 650L; var n = 0
+            val w = WalletSync(sv, st, "player-0000000000000001", { 1_800_000_000_000L }, { "%032x".format(++n) })
+            sv.loseRegister = true
+            h.check(w.flush { local } is WalletOutcome.Offline, "the answer to the registration is lost")
+            sv.loseRegister = false
+            w.enqueue(WalletOp.earn("coach"))
+            val off = w.flush { local } as WalletOutcome.Synced
+            h.eq(sv.keys.toSet().size, 1, "the second try offers the same key, so the server can say yes")
+            h.check(!off.adopt && "open" !in sv.kinds, "a server that cannot check purchases never replaces the phone's Rubies")
+            sv.play = true; sv.failOpen = true
+            val claim = listOf(WalletOp.claim("play:1", "rubies_50", "tok-0123456789"))
+            h.check(w.flush(claim) { local } is WalletOutcome.Offline && "claim" !in sv.kinds, "the hand-over failed: no purchase is claimed before it")
+            sv.failOpen = false
+            val on = w.flush(claim) { local } as WalletOutcome.Synced
+            h.check(on.adopt && "play:1" in on.applied, "handed over, then claimed")
+            h.eq(on.balance, 700L, "650 on the phone and 50 bought: nothing lost")
+            local = on.balance
+            w.enqueue(WalletOp.spend("sp:1", 100, "item"))
+            h.eq((w.flush { local } as WalletOutcome.Synced).balance, 600L, "from then on the server counts")
+            h.eq(sv.kinds.count { it == "open" }, 2, "and is never asked to take over again")
         }
 
         h.test("pinning: only a chain with a pinned public key passes; no pins means the system check alone") {

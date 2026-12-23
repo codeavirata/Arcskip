@@ -16,8 +16,8 @@ async function register(e, player = P, ip = '1.1.1.1') {
   return { status: r.status, body: await r.json() };
 }
 
-async function sync(e, key, ops, { now = T, ts = String(now), nonce = nonceOf(counter++), player = P, tamper = null, badSig = false } = {}) {
-  const body = JSON.stringify({ player, ops });
+async function sync(e, key, ops, { now = T, ts = String(now), nonce = nonceOf(counter++), player = P, tamper = null, badSig = false, v = 2 } = {}) {
+  const body = JSON.stringify({ player, v, ops });
   let sig = await sign(key, 'POST', '/api/wallet/sync', ts, nonce, body);
   if (badSig) sig = sig.replace(/^./, sig[0] === '0' ? '1' : '0');
   const sent = tamper ? tamper(body) : body;
@@ -202,4 +202,50 @@ test('founder: the daily check removes a refunded order and keeps the rest, and 
   const left = await e.DB.prepare('SELECT player FROM founders').all();
   assert.deepEqual((left.results || []).map((r) => r.player), [B], 'only the refunded one lost it');
   assert.equal(await recheckFounders(e, later), 0, 'checked just now, so not asked again yet... or still unreachable, so nothing changes');
+});
+
+test('register: the same key again is confirmed, and an unused wallet can take a new one', async () => {
+  const e = mkEnv();
+  const reg = async (key) => { const r = await handle(new Request('https://x/api/wallet/register', { method: 'POST', body: JSON.stringify({ player: P, key }) }), e, T); return { status: r.status, body: await r.json() }; };
+  const a = 'a'.repeat(64);
+  const b = 'b'.repeat(64);
+  assert.equal((await reg('nope')).status, 400);
+  assert.equal((await reg(a)).body.key, a, 'the phone chooses its key');
+  assert.equal((await reg(a)).status, 200, 'the answer was lost: asking again works');
+  assert.equal((await reg(b)).body.key, b, 'nothing ever happened in it, so a phone that lost its key can start over');
+  await sync(e, b, [{ id: 'coach', k: 'earn', key: 'coach' }]);
+  assert.equal((await reg(a)).status, 409, 'a used wallet cannot be taken');
+  assert.equal((await sync(e, b, [])).body.balance, 5);
+});
+
+test('hand-over: the phone\'s Rubies are credited once, never downwards, capped, and only while the door is open', async () => {
+  const on = { __verify: async () => ({ ok: true, orderId: 'GPA.7' }), WALLET_OPEN_UNTIL: '2027-02-01' };
+  const e = mkEnv(on);
+  const { body: { key } } = await register(e);
+  assert.equal((await sync(e, key, [], { v: null })).body.play, false, 'an app that cannot hand over keeps its own Rubies');
+  assert.equal((await sync(e, key, [{ id: 'play:1', k: 'claim', product: 'rubies_50', token: 'tok-aaaaaaaaaaaa' }], { v: 1 })).body.rejected[0].why, 'wallet off');
+  await sync(e, key, [{ id: 'coach', k: 'earn', key: 'coach' }]);
+  assert.equal((await sync(e, key, [{ id: 'open', k: 'open', amt: 650 }])).body.balance, 650, 'brought up to what the phone holds');
+  assert.equal((await sync(e, key, [{ id: 'open', k: 'open', amt: 2000 }])).body.balance, 650, 'once');
+  assert.equal((await sync(e, key, [{ id: 'open2', k: 'open', amt: 2000 }])).body.rejected[0].why, 'bad op');
+  const f = mkEnv(on);
+  const k2 = (await register(f)).body.key;
+  assert.equal((await sync(f, k2, [{ id: 'open', k: 'open', amt: 1_000_000 }])).body.balance, 3000, 'capped');
+  const g = mkEnv({ ...on, WALLET_OPEN_UNTIL: '2026-01-01' });
+  const k3 = (await register(g)).body.key;
+  assert.equal((await sync(g, k3, [{ id: 'open', k: 'open', amt: 650 }])).body.rejected[0].why, 'open closed');
+  const h = mkEnv();
+  const k4 = (await register(h)).body.key;
+  assert.equal((await sync(h, k4, [{ id: 'open', k: 'open', amt: 650 }])).body.rejected[0].why, 'wallet off');
+});
+
+test('streaks: a second streak pays again, but never more than one a week', async () => {
+  const e = mkEnv();
+  const { body: { key } } = await register(e);
+  const at = (d) => T + d * 86_400_000;
+  const earn = (id, d) => sync(e, key, [{ id, k: 'earn', key: id }], { now: at(d) });
+  assert.equal((await earn('streak:d7:20800', 6)).body.balance, 3);
+  assert.equal((await earn('streak:d7:20801', 7)).body.rejected[0].why, 'too soon', 'another day in the name does not pay twice');
+  assert.equal((await earn('streak:d7:20815', 20)).body.balance, 6, 'a new streak after a lost one');
+  assert.equal((await sync(e, key, [{ id: 'other', k: 'earn', key: 'coach' }])).body.rejected[0].why, 'bad op', 'a reward has one id');
 });

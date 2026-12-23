@@ -20,7 +20,7 @@ server connected" (and, in the test build, clearly marked sample rows so you can
 | Call | Purpose |
 | --- | --- |
 | `GET /api/leaderboard?scope=day\|week\|all&limit=50&player=ID` | top rows `{rank,name,score,founder?}`, `me` (the player's own row and rank, or null) and `total`. `founder: true` is set only for a pilot whose Founder's Pack the Worker verified with Google Play (see below) |
-| `POST /api/score` | `{player,name,score,streak,ticks,sim,seed,build,replay,late?}`; keeps the best score per player per board. `late: 1` marks a run that waited on the phone for a connection: it counts for the all-time board only, never for the day or week it arrives in |
+| `POST /api/score` | `{player,name,score,streak,ticks,sim,seed,build,replay,late?,at?}`; keeps the best score per player per board. `late: 1` marks a run that waited on the phone for a connection and `at` when it was played: it counts for the day and the week only if they are not over. From 100 points on a replay that agrees with the score is required |
 | `GET /api/leaderboard?...&board=assisted` | the Assisted board: runs that used a continue (`rev` > 0). The main board holds only runs without one |
 | `POST /api/wallet/register`, `POST /api/wallet/sync` | the Ruby wallet (below) |
 | `GET /api/health` | `{"ok":true}` |
@@ -30,7 +30,8 @@ Day and week boards use UTC (a week starts on Monday). Ties go to whoever got th
 ## What it does and does not protect against
 
 It checks every field's shape, accepts only simulation versions listed in `SIM_VERSIONS` (keep it in step with `Tuning.SIM_VERSION`
-when you ship a new sim), refuses scores that are impossible for the number of ticks the run lasted, limits requests per player and per
+when you ship a new sim), refuses scores that are impossible for the number of ticks the run lasted, checks from 100 points on that the replay tells the same story
+(score, length, streak, seed, continues, enough taps), limits requests per player and per
 address, and filters pilot names (`BLOCKED_WORDS`).
 
 It does **not** re-play the run, because the game's simulation is Kotlin and cannot run inside a Worker. So a determined cheater who
@@ -49,7 +50,8 @@ server's number after each sync. What that gives you:
 
 * **No Rubies out of thin air.** The server only adds Rubies for (a) a Google Play purchase it verified itself with the Android Publisher
   API, using the pack table in `PACKS`, (b) a free reward from a fixed list whose size the *server* knows (the app sends the reward's name,
-  never an amount), (c) at most two shard exchanges a day. A Play order can pay once, whatever player or token it arrives with.
+  never an amount), (c) at most two shard exchanges a day, (d) once per player, the Rubies the phone already held when the check was turned on
+  (at most 3000, and only until `WALLET_OPEN_UNTIL`). A Play order can pay once, whatever player or token it arrives with.
 * **Signed, fresh, single-use requests.** Each `sync` carries `x-ts`, `x-nonce` and `x-sig` = HMAC-SHA256 over method, path, time, nonce and the
   body's SHA-256, keyed with a 256-bit key issued once at registration. A proxy (Burp, a man in the middle) that edits the body breaks the
   signature; one that replays a request finds the nonce already used; a request kept for later is older than 5 minutes.
@@ -75,6 +77,9 @@ Founder still sees their own line gold on their own device.
    invite the service account's e-mail with permission to **view financial data** and **manage orders**.
 2. Set the Worker's secrets (never commit them): `wrangler secret put PLAY_SA_EMAIL`, `wrangler secret put PLAY_SA_KEY` (the `private_key`
    field of the JSON key, with its `\n` line breaks), and set `PLAY_PACKAGE` to `app.arcskip` (a plain variable in `wrangler.toml` is fine).
+   **First deploy this version of the Worker and release an app that has the hand-over.** Until
+   then packs were credited on the phone only; the hand-over passes them to the server once. Set `WALLET_OPEN_UNTIL` to about two months ahead.
+   Older apps are told the wallet is off, so they keep their own Rubies.
 3. Re-run `schema.sql` (it adds `wallet`, `ledger`, `nonces` and `founders`).
 4. Pin the certificate. Run `tools/print-pins.sh <your-worker-host>` on a normal network; it prints the pin of every certificate in the chain.
    Put the leaf's pin **and** the issuing CA's pin (comma separated) in the GitHub variable `ARCSKIP_LEADERBOARD_PINS`, then rebuild. Keep the CA

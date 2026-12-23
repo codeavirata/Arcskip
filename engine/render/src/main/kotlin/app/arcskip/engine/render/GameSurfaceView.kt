@@ -85,6 +85,9 @@ class GameSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.Ca
     /** Told on the game thread when a solo run ends. Duels are never reported. */
     @Volatile var runListener: RunListener? = null
 
+    /** Told on the game thread when a solo run is held open for a continue offer, with the run as it would be recorded if it ended here. */
+    @Volatile var heldListener: RunListener? = null
+
     /** Told on the UI thread when the game moves between menu, play, pause and game over. */
     @Volatile var uiListener: UiStateListener? = null
 
@@ -210,7 +213,10 @@ class GameSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.Ca
             field = v
             host.reviveOffer = if (v == null) null else { solo ->
                 lastStats = RunStats.of(solo.sim)
-                coach == null && v(solo.sim.score, Sim.whyName(solo.sim.endWhy), solo.sim.reviveCount) // a tutorial run is never held open for an ad
+                // a tutorial run is never held open for an ad
+                val hold = coach == null && v(solo.sim.score, Sim.whyName(solo.sim.endWhy), solo.sim.reviveCount)
+                if (hold) heldListener?.onRunFinished(finished(solo))
+                hold
             }
         }
 
@@ -362,13 +368,16 @@ class GameSurfaceView(context: Context) : SurfaceView(context), SurfaceHolder.Ca
      * return quickly (the app queues the work on its own IO thread). Nothing here touches the disk or the network.
      */
     private fun writeReplay(solo: SoloSession) {
-        val r = ReplayData.fromSim(solo.sim, solo.seedId)
-        val json = ReplayCodec.encode(r)
-        Log.i(TAG, "run ended: score=${solo.sim.score} ticks=${solo.sim.tick} why=${Sim.whyName(solo.sim.endWhy)} bytes=${json.length}")
-        val stats = RunStats.of(solo.sim)
-        lastStats = stats
+        val run = finished(solo)
+        Log.i(TAG, "run ended: score=${run.score} ticks=${run.ticks} why=${Sim.whyName(solo.sim.endWhy)} bytes=${run.replayJson.length}")
+        lastStats = run.stats
         if (coach != null) return // a tutorial run is practice: nothing is recorded or uploaded
-        runListener?.onRunFinished(FinishedRun(r.mode, r.seedId, r.endScore, r.endStreak, r.endTick, json, r.sim, solo.sim.hostIdx, r.rev.size, stats))
+        runListener?.onRunFinished(run)
+    }
+
+    private fun finished(solo: SoloSession): FinishedRun {
+        val r = ReplayData.fromSim(solo.sim, solo.seedId)
+        return FinishedRun(r.mode, r.seedId, r.endScore, r.endStreak, r.endTick, ReplayCodec.encode(r), r.sim, solo.sim.hostIdx, r.rev.size, RunStats.of(solo.sim))
     }
 
     private companion object {

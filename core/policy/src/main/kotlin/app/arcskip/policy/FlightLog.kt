@@ -2,7 +2,9 @@ package app.arcskip.policy
 
 /** What ended a run, for the Run Report and the Flight Log. */
 enum class DeathCause(val label: String) {
-    RING("Ring collapsed"), DRIFT("Drifted away"), ROCK("Asteroid or rotor"), BELT("Asteroid belt"), HOLE("Black hole"), PIRATE("Pirates"), CAP("Time cap")
+    RING("Ring collapsed"), DRIFT("Drifted away"), ROCK("Asteroid or rotor"), BELT("Asteroid belt"), HOLE("Black hole"), PIRATE("Pirates"), CAP("Time cap"),
+    // added later, so they come last: a saved log names the cause, and a tie in [FlightLog.topCause] goes to the older one
+    COMET("Comet"), DEBRIS("Debris ring"), FLARE("Solar flare"), MINE("Drift mine"), BARRIER("Beam, gate or barrier"), CASCADE("Singularity")
 }
 
 /**
@@ -55,7 +57,9 @@ object FlightLogCodec {
             val lost = HashMap<DeathCause, Int>()
             for (e in p[7].split(',').filter { it.isNotEmpty() }) {
                 val i = e.indexOf(':')
-                if (i > 0) lost[DeathCause.valueOf(e.substring(0, i))] = e.substring(i + 1).toInt().coerceAtLeast(0)
+                // a cause this version does not know (a log from a newer one) is skipped, not a reason to lose the log
+                val cause = if (i > 0) DeathCause.values().firstOrNull { it.name == e.substring(0, i) } else null
+                if (cause != null) lost[cause] = e.substring(i + 1).toInt().coerceAtLeast(0)
             }
             FlightLog(p[1].toInt().coerceAtLeast(0), p[2].toLong().coerceAtLeast(0), p[3].toLong().coerceAtLeast(0), p[4].toLong().coerceAtLeast(0), p[5].toInt().coerceAtLeast(0), p[6].toInt().coerceIn(0, 50), lost)
         } catch (e: Exception) {

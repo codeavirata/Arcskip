@@ -459,6 +459,34 @@ object PolicyTests {
             h.eq(ProfileCodec.decode(null).owned.size, 0, "null is a fresh profile")
         }
 
+        h.test("profile: one damaged field costs only that field, and a reward that pays once stays paid after hundreds of runs") {
+            val good = Economy.grantRubies(Economy.grant(Profile(), "x", 5000), "y", 650)
+            val bad = ProfileCodec.decode(ProfileCodec.encode(good.copy(trials = listOf(SkinTrial("orb.nova", 2)))).replace("orb.nova:2", "orb.nova:x").replace("daily=", "daily=D1:zz:1:0"))
+            h.eq(bad.rubies, 650L, "the Rubies survive")
+            h.eq(bad.shards, 5000L, "and the shards")
+            h.check(bad.trials.isEmpty(), "only the damaged entry is gone")
+            var p = Economy.grantRubies(Profile(), "coach", 5)
+            for (i in 1..700) p = Economy.onRunCompleted(p, "20261223", RunKind.FREE, 20, 0, "F$i:100:1").profile
+            p = ProfileCodec.decode(ProfileCodec.encode(p))
+            h.eq(Economy.grantRubies(p, "coach", 5).rubies, p.rubies, "the tutorial does not pay twice")
+            h.check("run:F700:100:1" in p.ledger && "run:F1:100:1" !in p.ledger, "the newest runs are kept, the oldest dropped")
+            h.check(p.ledger.size <= 310, "the list stays small")
+            h.check(!ProfileCodec.readable(null) && !ProfileCodec.readable("shards=1") && ProfileCodec.readable(ProfileCodec.encode(p)), "readable tells a saved profile from a broken one")
+        }
+
+        h.test("flight log: a cause from a newer version is skipped, the rest is kept") {
+            val log = FlightLogCodec.encode(FlightLog().add(1, 5, 2, 6, 3, DeathCause.ROCK).add(1, 5, 2, 6, 3, DeathCause.MINE))
+            h.eq(FlightLogCodec.decode(log).lostTo(DeathCause.MINE), 1, "the new causes are saved")
+            val d = FlightLogCodec.decode(log.replace("MINE", "KRAKEN"))
+            h.eq(d.runs, 2, "the runs survive")
+            h.eq(d.lostTo(DeathCause.ROCK), 1, "and the known causes")
+        }
+
+        h.test("catalog: every item has its own name, and shards have goals beyond the first days") {
+            h.eq(Catalog.all.map { it.kind to it.name }.toSet().size, Catalog.all.size, "no two items of a kind share a name")
+            h.check(Catalog.all.count { it.price >= 300 } >= 7, "long shard goals")
+        }
+
         h.test("rubies: free grants for medals, finished worlds and Daily streak weeks") {
             val b = SectorBook(IntArray(50) { 10 * it * it + 5 * it })
             val none = IntArray(50)
@@ -469,9 +497,10 @@ object PolicyTests {
             h.eq(RubyRewards.forMedals(b, none, w1), listOf("world:w1" to 10L), "silver on every sector of a world pays 10")
             val w1g = IntArray(50).also { for (k in 10..19) it[k] = SectorBook.GOLD }
             h.eq(RubyRewards.forMedals(b, none, w1g).map { it.first }, listOf("gold:w1", "world:w1"), "a golden world pays both once")
-            h.check(RubyRewards.forDailyStreak(6) == null && RubyRewards.forDailyStreak(8) == null, "only whole weeks pay")
-            h.eq(RubyRewards.forDailyStreak(7), "streak:d7" to 3L, "7 days pay 3")
-            h.eq(RubyRewards.forDailyStreak(14)!!.first, "streak:d14", "and every further week is its own event")
+            h.check(RubyRewards.forDailyStreak(6, 20_810) == null && RubyRewards.forDailyStreak(8, 20_810) == null, "only whole weeks pay")
+            h.eq(RubyRewards.forDailyStreak(7, 20_810), "streak:d7:20810" to 3L, "7 days pay 3")
+            h.eq(RubyRewards.forDailyStreak(14, 20_817)!!.first, "streak:d14:20817", "and every further week is its own event")
+            h.check(RubyRewards.forDailyStreak(7, 20_900)!!.first != "streak:d7:20810", "a new streak after a lost one is paid again")
             var p = Profile()
             for ((id, n) in RubyRewards.forMedals(b, none, w1g)) p = Economy.grantRubies(p, id, n)
             for ((id, n) in RubyRewards.forMedals(b, none, w1g)) p = Economy.grantRubies(p, id, n)

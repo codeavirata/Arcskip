@@ -3,7 +3,7 @@ plugins {
 }
 
 // Pure JVM: ad coordinator, reward session, billing reconciliation and purchase coordinator. Sees the policy engines only; never the sim.
-// The Android adapters (AppLovin MAX, Play Billing) are :monetization:android.
+// The Android adapters (Google AdMob, Play Billing) are :monetization:android.
 java { toolchain { languageVersion.set(JavaLanguageVersion.of(17)) } }
 
 dependencies {

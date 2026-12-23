@@ -116,7 +116,10 @@ object RubyRewards {
         return out
     }
 
-    /** 3 Rubies for each full week of the Daily Seed streak (7, 14, 21 days ...). Null when [streakDays] is not a new multiple of 7. */
-    fun forDailyStreak(streakDays: Int): Pair<String, Long>? =
-        if (streakDays >= 7 && streakDays % 7 == 0) ("streak:d$streakDays" to Economy.RUBIES_DAILY_STREAK) else null
+    /**
+     * 3 Rubies for each full week of the Daily Seed streak (7, 14, 21 days ...). Null when [streakDays] is not a multiple of 7. The event carries
+     * [today] (days since 1970), so a player who lost a streak is paid again for the weeks of the next one, and once only for each day.
+     */
+    fun forDailyStreak(streakDays: Int, today: Long): Pair<String, Long>? =
+        if (streakDays >= 7 && streakDays % 7 == 0) ("streak:d$streakDays:$today" to Economy.RUBIES_DAILY_STREAK) else null
 }
