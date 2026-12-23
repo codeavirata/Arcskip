@@ -130,6 +130,7 @@ class Paint {
     var alpha: Int = 255
     var style: Style = Style.FILL
     var strokeWidth: Float = 0f
+    var colorFilter: ColorFilter? = null
     var strokeCap: Cap = Cap.BUTT
     var strokeJoin: Join = Join.MITER
     var textSize: Float = 12f

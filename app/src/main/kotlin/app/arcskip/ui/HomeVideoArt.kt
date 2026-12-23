@@ -3,6 +3,7 @@ package app.arcskip.ui
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.Shader
@@ -20,13 +21,15 @@ import app.arcskip.R
 /**
  * The Home emblem: the planet with its glowing orb and golden orbit, as a muted 8-second seamless loop baked into res/raw. The meteoroids are
  * not in the clip: they are drawn live over it by [Meteors], so they really fly across.
- * The clip is square and its edges already fade into the Home background colour, so it simply sits on the page with no frame.
+ * The clip is a square with a flat dark blue behind the planet. The page behind it is a gradient with stars, so no single blue can match it: the
+ * dark of the picture is made see-through instead ([keyOutDark]), and only the planet, the rings and the sparks are laid over the page.
  *
  * A still of the same artwork (res/drawable-nodpi/home_art_poster.webp) is always drawn underneath. It is what shows while the player starts, when the
  * system has animations turned off, and if the player cannot start at all, so a device without video support still shows the same picture.
  * The player only runs while this view is on screen: it is released the moment the Home page is detached or the surface goes away.
  */
 class HomeVideoArt(ctx: Context) : FrameLayout(ctx) {
+    private val picture = FrameLayout(ctx)
     private val poster = Poster(ctx)
     private val video = Square(ctx)
     private val meteors = Meteors(ctx)
@@ -40,9 +43,11 @@ class HomeVideoArt(ctx: Context) : FrameLayout(ctx) {
 
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-        addView(poster, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER))
+        picture.setLayerType(View.LAYER_TYPE_HARDWARE, Paint().apply { colorFilter = keyOutDark() })
+        addView(picture, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        picture.addView(poster, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER))
         video.alpha = 0f
-        addView(video, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER))
+        picture.addView(video, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER))
         addView(meteors, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         video.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
             override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) { texture = surface; startPlayer() }
@@ -226,6 +231,22 @@ class HomeVideoArt(ctx: Context) : FrameLayout(ctx) {
     }
 
     companion object {
+        /** Red + green + blue of the picture's flat background, with a little room for video noise: this and anything darker is not drawn. */
+        private const val DARK_SUM = 48f
+        /** Red + green + blue from which the picture covers the page completely. In between it fades. */
+        private const val SOLID_SUM = 110f
+
+        /** Turns brightness into opacity and leaves the colours alone. */
+        private fun keyOutDark(): ColorMatrixColorFilter {
+            val gain = 255f / (SOLID_SUM - DARK_SUM)
+            return ColorMatrixColorFilter(floatArrayOf(
+                1f, 0f, 0f, 0f, 0f,
+                0f, 1f, 0f, 0f, 0f,
+                0f, 0f, 1f, 0f, 0f,
+                gain, gain, gain, 0f, -gain * DARK_SUM,
+            ))
+        }
+
         /** The square the clip is shown in, inside a [w] x [h] area. */
         fun side(w: Int, h: Int, d: Float): Int = minOf(h, (w * 0.84f).toInt(), (380f * d).toInt()).coerceAtLeast(1)
 

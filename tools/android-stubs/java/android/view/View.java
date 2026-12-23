@@ -7,7 +7,7 @@ import android.graphics.drawable.Drawable;
 public class View {
     public static final int VISIBLE = 0, INVISIBLE = 4, GONE = 8;
     public static final int OVER_SCROLL_NEVER = 2;
-    public static final int LAYER_TYPE_SOFTWARE = 1;
+    public static final int LAYER_TYPE_SOFTWARE = 1, LAYER_TYPE_HARDWARE = 2;
     public static final int IMPORTANT_FOR_ACCESSIBILITY_AUTO = 0, IMPORTANT_FOR_ACCESSIBILITY_YES = 1, IMPORTANT_FOR_ACCESSIBILITY_NO = 2;
     public static int resolveSize(int size, int measureSpec) { return size; }
     public static int getDefaultSize(int size, int measureSpec) { return size; }

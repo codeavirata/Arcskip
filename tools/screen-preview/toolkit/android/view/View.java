@@ -7,7 +7,7 @@ import android.graphics.drawable.Drawable;
 public class View {
     public static final int VISIBLE = 0, INVISIBLE = 4, GONE = 8;
     public static final int OVER_SCROLL_NEVER = 2;
-    public static final int LAYER_TYPE_SOFTWARE = 1;
+    public static final int LAYER_TYPE_SOFTWARE = 1, LAYER_TYPE_HARDWARE = 2;
     public static final int IMPORTANT_FOR_ACCESSIBILITY_AUTO = 0, IMPORTANT_FOR_ACCESSIBILITY_YES = 1, IMPORTANT_FOR_ACCESSIBILITY_NO = 2;
     public static int resolveSize(int size, int spec) {
         int m = spec & (3 << 30), v = spec & ~(3 << 30);
@@ -111,7 +111,8 @@ public class View {
     public void setOnTouchListener(OnTouchListener c) {}
     public void setOnApplyWindowInsetsListener(OnApplyWindowInsetsListener c) {}
     public void requestApplyInsets() {}
-    public void setLayerType(int type, android.graphics.Paint paint) {}
+    public void setLayerType(int type, android.graphics.Paint paint) { layerPaint = paint; }
+    private android.graphics.Paint layerPaint;
     public int getImportantForAccessibility() { return 0; }
     public void setImportantForAccessibility(int v) {}
     public void setWillNotDraw(boolean b) {}
@@ -164,8 +165,32 @@ public class View {
             c.drawRect(0f, 0f, (float) w, (float) h, p);
         }
         if (bg != null) { bg.setBounds(0, 0, w, h); bg.draw(c); }
-        onDraw(c);
-        dispatchDraw(c);
+        android.graphics.ColorFilter cf = layerPaint == null ? null : layerPaint.getColorFilter();
+        if (cf instanceof android.graphics.ColorMatrixColorFilter && w > 0 && h > 0 && c.getG() != null) {
+            // a layer with a colour matrix: drawn on its own, put through the matrix, then laid down
+            java.awt.image.BufferedImage im = new java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            Canvas own = new Canvas(im.createGraphics());
+            onDraw(own);
+            dispatchDraw(own);
+            float[] m = ((android.graphics.ColorMatrixColorFilter) cf).array;
+            int[] px = im.getRGB(0, 0, w, h, null, 0, w);
+            for (int i = 0; i < px.length; i++) {
+                int q = px[i], a = q >>> 24;
+                if (a == 0) continue;
+                int r = (q >> 16) & 255, g = (q >> 8) & 255, b = q & 255, out = 0;
+                for (int k = 0; k < 4; k++) {
+                    int row = k * 5;
+                    int v = Math.max(0, Math.min(255, Math.round(m[row] * r + m[row + 1] * g + m[row + 2] * b + m[row + 3] * a + m[row + 4])));
+                    out |= v << (k == 0 ? 16 : k == 1 ? 8 : k == 2 ? 0 : 24);
+                }
+                px[i] = out;
+            }
+            im.setRGB(0, 0, w, h, px, 0, w);
+            c.getG().drawImage(im, 0, 0, null);
+        } else {
+            onDraw(c);
+            dispatchDraw(c);
+        }
         c.restore();
     }
 }

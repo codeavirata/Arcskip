@@ -1,11 +1,7 @@
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.RadialGradient
-import android.graphics.Shader
 import android.view.View
 import android.view.WindowInsets
-import app.arcskip.design.Theme
 import app.arcskip.engine.render.UiState
 import app.arcskip.policy.FlightLog
 import app.arcskip.ui.*
@@ -162,11 +158,8 @@ private fun render(layer: UiLayer, w: Int, h: Int, full: Boolean, out: File, war
     val img = BufferedImage(w, ph, BufferedImage.TYPE_INT_ARGB)
     val g2 = img.createGraphics()
     val c = Canvas(g2)
-    val bg = Paint(Paint.ANTI_ALIAS_FLAG)
-    bg.color = Theme.VOID_EDGE
-    c.drawRect(0f, 0f, w.toFloat(), ph.toFloat(), bg)
-    bg.shader = RadialGradient(w / 2f, ph * 0.3f, w * 1.2f, intArrayOf(Theme.VOID_CENTRE, Theme.VOID_EDGE), floatArrayOf(0f, 1f), Shader.TileMode.CLAMP)
-    c.drawRect(0f, 0f, w.toFloat(), ph.toFloat(), bg)
+    // the game's own sky, which is what shows behind the menus on a phone
+    app.arcskip.engine.render.Starfield().draw(c, w, ph, 1_000_000_000L, 0, DENSITY)
     // live stages (the Locker) fill their trail from the clock: step it so the picture shows a trail
     for (i in 0 until warm) { android.os.SystemClock.fakeMs += 16; val tmp = Canvas(BufferedImage(8, 8, BufferedImage.TYPE_INT_ARGB).createGraphics()); layer.draw(tmp) }
     layer.draw(c)
