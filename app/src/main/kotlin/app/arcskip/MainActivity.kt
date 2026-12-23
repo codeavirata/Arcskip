@@ -211,6 +211,7 @@ class MainActivity : Activity() {
         override fun restorePurchases(done: (String) -> Unit) = services.restore(done)
         override val adPrivacyAvailable: Boolean get() = services.adPrivacyAvailable
         override fun openAdPrivacy(done: (Boolean) -> Unit) = services.openAdPrivacy(this@MainActivity, done)
+        override fun openPrivacyPolicy() = services.openPrivacyPolicy(this@MainActivity)
         override val adPreviewAvailable: Boolean get() = services.testMode
         override fun previewAd(kind: AdPreview) = services.previewAd(kind)
         override val bannerSpace: Boolean get() = services.bannerShown

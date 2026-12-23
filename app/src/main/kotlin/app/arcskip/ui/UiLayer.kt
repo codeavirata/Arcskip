@@ -68,6 +68,8 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         /** True where the player must be able to change the choice made in Google's ad consent message. */
         val adPrivacyAvailable: Boolean
         fun openAdPrivacy(done: (Boolean) -> Unit)
+        /** Opens the privacy policy in the browser. Google Play requires a link to it inside the app. */
+        fun openPrivacyPolicy()
         val adPreviewAvailable: Boolean
         fun previewAd(kind: AdPreview)
         /** True when a banner ad takes the bottom of the menu screens, so the content leaves room for it. */
@@ -805,6 +807,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
             },
             NavRow(context, "Send feedback", "Stars and a note, private to the developer", null) { askFeedback() },
             *adPrivacyRow(),
+            NavRow(context, "Privacy policy", "What the game stores and shares; opens in your browser", null) { host.openPrivacyPolicy() },
             NavRow(context, "Rate on Google Play", "Opens the store page. Rating there is always your choice and earns nothing", null) { host.openPlayListing() },
         ), 20f))
         if (host.adPreviewAvailable) {

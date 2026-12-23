@@ -649,6 +649,12 @@ class Services(private val app: Application) {
         catch (e: Exception) { a.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$id"))) }
     }
 
+    /** Opens the privacy policy page. A phone with no browser gets the address to read instead. */
+    fun openPrivacyPolicy(a: Activity) {
+        try { a.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(PRIVACY_POLICY_URL))) }
+        catch (e: Exception) { Toast.makeText(a, PRIVACY_POLICY_URL, Toast.LENGTH_LONG).show() }
+    }
+
     /** A share sheet was opened: 10 Star Shards, once per UTC day. Returns the shards paid (0 when today's is taken). */
     fun onShared(): Int {
         val before = profile.shards
@@ -1070,6 +1076,7 @@ class Services(private val app: Application) {
 
     private companion object {
         const val SHARE_SHARDS = 10
+        const val PRIVACY_POLICY_URL = "https://codeavirata.in/arcskip/privacy.html"
         const val TAG = "ArcSkip"
         const val PUMP_EVERY_MS = 5L * 60_000
         const val RC_LEADERBOARD = 9004

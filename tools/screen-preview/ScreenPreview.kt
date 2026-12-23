@@ -43,6 +43,7 @@ class FakeHost(val variant: String) : UiLayer.Host {
     override fun buy(removeAds: Boolean, done: (String) -> Unit) {}
     override val adPrivacyAvailable = false
     override fun openAdPrivacy(done: (Boolean) -> Unit) {}
+    override fun openPrivacyPolicy() {}
     override fun restorePurchases(done: (String) -> Unit) {}
     override val adPreviewAvailable = false
     override fun previewAd(kind: AdPreview) {}
