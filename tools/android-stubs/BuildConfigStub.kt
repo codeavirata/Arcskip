@@ -5,10 +5,11 @@ object BuildConfig {
     const val VERSION_CODE = 4
     const val VERSION_NAME = "0.0.0"
     const val BASE_URL = ""
-    const val MAX_SDK_KEY = ""
-    const val MAX_REWARDED_UNIT = ""
-    const val MAX_INTERSTITIAL_UNIT = ""
-    const val MAX_BANNER_UNIT = ""
+    const val ADMOB_APP_ID = ""
+    const val ADMOB_REWARDED_UNIT = ""
+    const val ADMOB_INTERSTITIAL_UNIT = ""
+    const val ADMOB_BANNER_UNIT = ""
+    const val SAMPLE_ADS = false
     const val PGS_APP_ID = ""
     const val PGS_BOARD_ALL_TIME = ""
     const val PGS_BOARD_DAILY = ""

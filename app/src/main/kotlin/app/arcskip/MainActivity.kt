@@ -61,6 +61,7 @@ class MainActivity : Activity() {
         Ui.haptics = store.haptics
         game = GameSurfaceView(this)
         game.runListener = RunListener { services.onRunFinished(it) }
+        game.heldListener = RunListener { services.onRunHeld(it) }
         // The banner (menus only, never during play) is added on top of this frame later; the game view itself is not resized by it.
         val root = FrameLayout(this)
         root.addView(game, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -119,6 +120,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         game.runListener = null
+        game.heldListener = null
         services.onProfileChanged = null
         services.onActivityDestroyed(this)
         super.onDestroy()
@@ -207,6 +209,8 @@ class MainActivity : Activity() {
         override fun shopState(): ShopState = services.shopState()
         override fun buy(removeAds: Boolean, done: (String) -> Unit) = services.buy(this@MainActivity, removeAds, done)
         override fun restorePurchases(done: (String) -> Unit) = services.restore(done)
+        override val adPrivacyAvailable: Boolean get() = services.adPrivacyAvailable
+        override fun openAdPrivacy(done: (Boolean) -> Unit) = services.openAdPrivacy(this@MainActivity, done)
         override val adPreviewAvailable: Boolean get() = services.testMode
         override fun previewAd(kind: AdPreview) = services.previewAd(kind)
         override val bannerSpace: Boolean get() = services.bannerShown
@@ -222,9 +226,14 @@ class MainActivity : Activity() {
 
         override fun watchAdToContinue(done: (Boolean) -> Unit) {
             services.watchToContinue { granted ->
-                if (granted) game.revive() else if (!services.ads.reviveFlowOpen) game.declineRevive()
+                if (granted) revive() else if (!services.ads.reviveFlowOpen) game.declineRevive()
                 done(granted)
             }
+        }
+
+        private fun revive() {
+            services.onRunRevived()
+            game.revive()
         }
 
         override fun continuesLeft(): Int = services.continuesLeft()
@@ -240,7 +249,7 @@ class MainActivity : Activity() {
         override val continueRubyCost: Int get() = services.continueRubyCost()
         override fun payToContinueRubies(): Boolean {
             if (!services.payContinueRubies()) return false
-            game.revive()
+            revive()
             return true
         }
         override val rubies: Long get() = services.rubies
@@ -252,7 +261,7 @@ class MainActivity : Activity() {
         override fun buyRubyPack(productId: String, done: (String) -> Unit) = services.buyRubyPack(this@MainActivity, productId, done)
         override fun payToContinue(): Boolean {
             if (!services.payContinue()) return false
-            game.revive()
+            revive()
             return true
         }
 
@@ -303,7 +312,7 @@ class MainActivity : Activity() {
 
         override fun share(score: Int) {
             val send = Intent(Intent.ACTION_SEND).setType("text/plain")
-                .putExtra(Intent.EXTRA_TEXT, "I scored $score in Arcskip: Space Arcade, the one-tap orb game. Can you beat it?")
+                .putExtra(Intent.EXTRA_TEXT, "I scored $score in Arcskip: Space Arcade, the one-tap orb game. Can you beat it? https://play.google.com/store/apps/details?id=$packageName")
             startActivity(Intent.createChooser(send, "Share your score"))
             services.onShared()
         }

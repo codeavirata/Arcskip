@@ -109,7 +109,6 @@ jobs:
           PLAY_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
           P_PGS_APP_ID: ${{ secrets.ARCSKIP_PGS_APP_ID || vars.ARCSKIP_PGS_APP_ID }}
           P_BASE_URL: ${{ secrets.ARCSKIP_BASE_URL || vars.ARCSKIP_BASE_URL }}
-          P_MAX_SDK_KEY: ${{ secrets.ARCSKIP_MAX_SDK_KEY || vars.ARCSKIP_MAX_SDK_KEY }}
           P_PGS_SERVER_CLIENT_ID: ${{ secrets.ARCSKIP_PGS_SERVER_CLIENT_ID || vars.ARCSKIP_PGS_SERVER_CLIENT_ID }}
           P_INTEGRITY_CLOUD_PROJECT: ${{ secrets.ARCSKIP_INTEGRITY_CLOUD_PROJECT || vars.ARCSKIP_INTEGRITY_CLOUD_PROJECT }}
         run: |
@@ -125,17 +124,16 @@ jobs:
             echo "::error title=Missing secrets::Add these as repository secrets (Settings, Secrets and variables, Actions):$missing. See docs/ci.md."
             exit 1
           fi
-          for pair in "ARCSKIP_BASE_URL:$P_BASE_URL" "ARCSKIP_MAX_SDK_KEY:$P_MAX_SDK_KEY" "ARCSKIP_PGS_SERVER_CLIENT_ID:$P_PGS_SERVER_CLIENT_ID" "ARCSKIP_INTEGRITY_CLOUD_PROJECT:$P_INTEGRITY_CLOUD_PROJECT"; do
-            [ -n "${pair#*:}" ] || echo "::warning title=${pair%%:*} is empty::The matching feature (server uploads, ads, server sign-in or Play Integrity) is switched off in this bundle."
+          for pair in "ARCSKIP_BASE_URL:$P_BASE_URL" "ARCSKIP_PGS_SERVER_CLIENT_ID:$P_PGS_SERVER_CLIENT_ID" "ARCSKIP_INTEGRITY_CLOUD_PROJECT:$P_INTEGRITY_CLOUD_PROJECT"; do
+            [ -n "${pair#*:}" ] || echo "::warning title=${pair%%:*} is empty::The matching feature (server uploads, server sign-in or Play Integrity) is switched off in this bundle."
           done
 
       - name: Write Gradle properties and the keystore
         env:
           P_BASE_URL: ${{ secrets.ARCSKIP_BASE_URL || vars.ARCSKIP_BASE_URL }}
-          P_MAX_SDK_KEY: ${{ secrets.ARCSKIP_MAX_SDK_KEY || vars.ARCSKIP_MAX_SDK_KEY }}
-          P_MAX_REWARDED_UNIT: ${{ secrets.ARCSKIP_MAX_REWARDED_UNIT || vars.ARCSKIP_MAX_REWARDED_UNIT }}
-          P_MAX_INTERSTITIAL_UNIT: ${{ secrets.ARCSKIP_MAX_INTERSTITIAL_UNIT || vars.ARCSKIP_MAX_INTERSTITIAL_UNIT }}
-          P_MAX_BANNER_UNIT: ${{ secrets.ARCSKIP_MAX_BANNER_UNIT || vars.ARCSKIP_MAX_BANNER_UNIT }}
+          P_ADMOB_REWARDED_UNIT: ${{ secrets.ARCSKIP_ADMOB_REWARDED_UNIT || vars.ARCSKIP_ADMOB_REWARDED_UNIT }}
+          P_ADMOB_INTERSTITIAL_UNIT: ${{ secrets.ARCSKIP_ADMOB_INTERSTITIAL_UNIT || vars.ARCSKIP_ADMOB_INTERSTITIAL_UNIT }}
+          P_ADMOB_BANNER_UNIT: ${{ secrets.ARCSKIP_ADMOB_BANNER_UNIT || vars.ARCSKIP_ADMOB_BANNER_UNIT }}
           P_PGS_APP_ID: ${{ secrets.ARCSKIP_PGS_APP_ID || vars.ARCSKIP_PGS_APP_ID }}
           P_PGS_SERVER_CLIENT_ID: ${{ secrets.ARCSKIP_PGS_SERVER_CLIENT_ID || vars.ARCSKIP_PGS_SERVER_CLIENT_ID }}
           P_PGS_BOARD_ALL_TIME: ${{ secrets.ARCSKIP_PGS_BOARD_ALL_TIME || vars.ARCSKIP_PGS_BOARD_ALL_TIME }}
@@ -158,10 +156,9 @@ jobs:
           # .properties files treat a backslash as an escape, so double any that a value contains.
           prop() { printf '%s=%s\n' "$1" "${2//\\/\\\\}" >> "$out"; }
           prop arcskip.baseUrl "$P_BASE_URL"
-          prop arcskip.maxSdkKey "$P_MAX_SDK_KEY"
-          prop arcskip.maxRewardedUnit "$P_MAX_REWARDED_UNIT"
-          prop arcskip.maxInterstitialUnit "$P_MAX_INTERSTITIAL_UNIT"
-          prop arcskip.maxBannerUnit "$P_MAX_BANNER_UNIT"
+          prop arcskip.admobRewardedUnit "$P_ADMOB_REWARDED_UNIT"
+          prop arcskip.admobInterstitialUnit "$P_ADMOB_INTERSTITIAL_UNIT"
+          prop arcskip.admobBannerUnit "$P_ADMOB_BANNER_UNIT"
           prop arcskip.pgsAppId "$P_PGS_APP_ID"
           prop arcskip.pgsServerClientId "$P_PGS_SERVER_CLIENT_ID"
           prop arcskip.pgsBoardAllTime "$P_PGS_BOARD_ALL_TIME"

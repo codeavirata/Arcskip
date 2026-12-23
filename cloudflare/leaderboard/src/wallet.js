@@ -1,7 +1,7 @@
 // ArcSkip Ruby wallet: the server holds the balance, the app only asks.
 //
-//   POST /api/wallet/register   {player}                     -> {key}      once per player; the key signs every later request
-//   POST /api/wallet/sync       {player, ops:[...]}          -> {balance, applied, rejected}   signed
+//   POST /api/wallet/register   {player, key}                -> {key}      the key signs every later request; asking again with the same key is fine
+//   POST /api/wallet/sync       {player, v, ops:[...]}       -> {balance, applied, rejected}   signed
 //
 // Why: a Ruby balance kept only on the phone can be edited, and a request that can be replayed or changed on the way (a proxy such as
 // Burp, a man in the middle) can be made to pay twice. So:
@@ -11,6 +11,9 @@
 //   * every request is signed (HMAC-SHA256 over method, path, time, nonce and the body hash) with the key issued at registration, carries a
 //     time stamp (5 minutes of slack) and a nonce that can be used once, so a captured request cannot be replayed or altered;
 //   * every operation has an id and is applied once, so a retry after a dropped connection never pays or charges twice.
+//   * the day the Google Play check is switched on, the phone hands over the Rubies it holds ("open", once per player, capped), because until
+//     then packs were credited on the phone only. Set WALLET_OPEN_UNTIL (a date) to close that door some weeks after the switch. Apps from
+//     before the hand-over (no v, or v below 2) would let the server's number erase their Rubies, so to them the wallet stays "off".
 // The app additionally pins the server certificate, so the key cannot be read off the wire by a proxy in the first place.
 //
 // What this cannot do: a phone that is rooted and instrumented can read the key out of the app and spend its OWN balance in ways the app
@@ -21,6 +24,7 @@ export const FOUNDERS_PRODUCT = 'founders_pack';
 export const SKEW_MS = 5 * 60 * 1000;
 export const MAX_SPEND = 1000;
 export const MAX_OPS = 20;
+export const MAX_OPEN = 3000;
 const EXCHANGE_PER_DAY = 2;
 const DAY_MS = 86_400_000;
 
@@ -61,6 +65,7 @@ function reply(status, body) {
 }
 
 const PLAYER = /^[A-Za-z0-9-]{16,64}$/;
+const KEY = /^[0-9a-f]{64}$/;
 const OPID = /^[A-Za-z0-9:_.-]{1,64}$/;
 
 /** What a free reward is worth, by its name. Null when the name is not a reward the game has. */
@@ -70,7 +75,7 @@ export function rewardAmount(key, registeredAt, now) {
   if (m) return 5;
   m = /^world:w([0-4])$/.exec(key);
   if (m) return 10;
-  m = /^streak:d(\d{1,3})$/.exec(key);
+  m = /^streak:d(\d{1,3})(?::\d{1,6})?$/.exec(key); // the day after the colon tells one streak from the next; how many weeks can be paid is checked in sync()
   if (m) {
     const d = parseInt(m[1], 10);
     // a streak of d days needs at least d - 1 days since the wallet was made
@@ -137,11 +142,20 @@ async function register(request, env, now) {
   const hits = await env.DB.prepare('SELECT n, window FROM hits WHERE k = ?').bind('wreg:' + ip).first();
   if (hits && hits.window === w && hits.n >= 30) return reply(429, { ok: false, error: 'slow down' });
   await env.DB.prepare('INSERT INTO hits (k, n, window) VALUES (?, 1, ?) ON CONFLICT(k) DO UPDATE SET n = CASE WHEN window = excluded.window THEN n + 1 ELSE 1 END, window = excluded.window').bind('wreg:' + ip, w).run();
-  const key = randomKey();
+  if (b.key !== undefined && (typeof b.key !== 'string' || !KEY.test(b.key))) return reply(400, { ok: false, error: 'bad key' });
+  const key = b.key || randomKey();
   const done = await env.DB.prepare('INSERT INTO wallet (player, key, rubies, created) VALUES (?, ?, 0, ?) ON CONFLICT(player) DO NOTHING').bind(b.player, key, now).run();
   const changed = done.meta ? done.meta.changes : done.changes;
-  if (!changed) return reply(409, { ok: false, error: 'already registered' });
-  return reply(200, { ok: true, key });
+  if (changed) return reply(200, { ok: true, key });
+  // The phone never saw our first answer: the same key again is simply confirmed, and a wallet nothing ever happened in can take a new one.
+  const row = await env.DB.prepare('SELECT key FROM wallet WHERE player = ?').bind(b.player).first();
+  if (b.key && row && row.key === b.key) return reply(200, { ok: true, key });
+  if (!b.key) return reply(409, { ok: false, error: 'already registered' });
+  const taken = await env.DB
+    .prepare('UPDATE wallet SET key = ? WHERE player = ? AND rubies = 0 AND NOT EXISTS (SELECT 1 FROM ledger WHERE ledger.player = wallet.player)')
+    .bind(key, b.player).run();
+  if (taken.meta ? taken.meta.changes : taken.changes) return reply(200, { ok: true, key });
+  return reply(409, { ok: false, error: 'already registered' });
 }
 
 async function sync(request, env, now) {
@@ -167,6 +181,8 @@ async function sync(request, env, now) {
 
   const ops = Array.isArray(b.ops) ? b.ops : [];
   if (ops.length > MAX_OPS) return reply(400, { ok: false, error: 'too many ops' });
+  // Can this server check purchases, and does this app know how to hand its Rubies over first?
+  const play = !!(env.__verify || (env.PLAY_SA_EMAIL && env.PLAY_SA_KEY && env.PLAY_PACKAGE)) && Number.isInteger(b.v) && b.v >= 2;
   let balance = row.rubies;
   const applied = [];
   const rejected = [];
@@ -178,7 +194,24 @@ async function sync(request, env, now) {
     let why = null;
     if (op.k === 'earn') {
       const amt = rewardAmount(String(op.key), row.created, now);
-      if (amt === null) why = 'unknown reward'; else delta = amt;
+      if (amt === null) why = 'unknown reward';
+      else if (op.id !== op.key) why = 'bad op'; // the reward's name is its id, so no second id can pay it again
+      else if (String(op.key).startsWith('streak:')) {
+        // a streak pays once a week at most, whatever days the app names
+        const paid = (await db.prepare("SELECT COUNT(*) AS c FROM ledger WHERE player = ? AND kind = 'earn' AND ref LIKE 'streak:%'").bind(b.player).first()).c;
+        if (paid >= Math.floor(((now - row.created) / DAY_MS + 1) / 7)) why = 'too soon'; else delta = amt;
+      } else delta = amt;
+    } else if (op.k === 'open') {
+      // The phone's Rubies from before this server kept the balance. Brings the balance up to theirs, never down, once (the id is fixed).
+      const until = Date.parse(env.WALLET_OPEN_UNTIL || '');
+      if (op.id !== 'open') why = 'bad op';
+      else if (!play) { rejected.push({ id: op.id, why: 'wallet off' }); continue; }
+      else if (!Number.isInteger(op.amt) || op.amt < 0) why = 'bad amount';
+      else if (now > until) why = 'open closed';
+      else {
+        balance = (await db.prepare('SELECT rubies FROM wallet WHERE player = ?').bind(b.player).first()).rubies;
+        delta = Math.max(0, Math.min(op.amt, MAX_OPEN) - balance);
+      }
     } else if (op.k === 'exchange') {
       // one Ruby for a hundred shards, twice a day; the shards themselves live on the phone, so the count of days is the only check
       const day = Math.floor(now / DAY_MS);
@@ -189,6 +222,7 @@ async function sync(request, env, now) {
       else if (balance < op.amt) why = 'insufficient';
       else delta = -op.amt;
     } else if (op.k === 'claim') {
+      if (!play) { rejected.push({ id: op.id, why: 'wallet off' }); continue; } // the phone credits the pack itself
       const amt = PACKS[op.product];
       if (!amt || typeof op.token !== 'string' || op.token.length < 10 || op.token.length > 512) why = 'bad purchase';
       else {
@@ -233,7 +267,6 @@ async function sync(request, env, now) {
     applied.push(op.id);
   }
   const now2 = await db.prepare('SELECT rubies FROM wallet WHERE player = ?').bind(b.player).first();
-  const play = !!(env.__verify || (env.PLAY_SA_EMAIL && env.PLAY_SA_KEY && env.PLAY_PACKAGE));
   const isFounder = !!(await db.prepare('SELECT 1 AS x FROM founders WHERE player = ?').bind(b.player).first());
   return reply(200, { ok: true, balance: now2 ? now2.rubies : balance, applied, rejected, play, founder: isFounder });
 }

@@ -43,7 +43,7 @@ scan() {
         done
       done < <(code_lines "$f" | grep -E 'app\.arcskip\.[a-z]+' || true)
       if [ "$kind" = "pure" ]; then
-        hits="$(code_lines "$f" | grep -E '^[0-9]+:[[:space:]]*import[[:space:]]+(android|androidx|dalvik|com\.applovin|com\.google\.android|com\.android\.billingclient)\.' || true)"
+        hits="$(code_lines "$f" | grep -E '^[0-9]+:[[:space:]]*import[[:space:]]+(android|androidx|dalvik|com\.google\.android|com\.android\.billingclient)\.' || true)"
         [ -n "$hits" ] && { while IFS= read -r h; do echo "NOT PURE          $f:$h"; bad=$((bad + 1)); done <<< "$hits"; }
       fi
     done < <(find "$root/$mod/src/main" -name '*.kt' | LC_ALL=C sort)
@@ -87,7 +87,7 @@ class M'
   mk monetization/core/build.gradle.kts 'dependencies { api(project(":core:policy")) }'
   mk monetization/android/src/main/A.kt 'package app.arcskip.monetization.android
 import android.app.Activity
-import com.applovin.sdk.AppLovinSdk
+import com.google.android.libraries.ads.mobile.sdk.MobileAds
 import app.arcskip.monetization.AdProvider
 class A'
   mk backend/server/src/main/S.kt 'package app.arcskip.backend.server
@@ -110,7 +110,7 @@ val x = app.arcskip.replay.ReplayCodec'
 import app.arcskip.boards.OutboxWorker'
   expect "monetization imports boards (sideways)" "WALL IMPORT"; rm "$t/monetization/core/src/main/D.kt"
   mk monetization/core/src/main/E.kt 'package app.arcskip.monetization
-import com.applovin.sdk.AppLovinSdk'
+import com.google.android.libraries.ads.mobile.sdk.MobileAds'
   expect "a pure module imports an ad SDK" "NOT PURE"; rm "$t/monetization/core/src/main/E.kt"
   mk core/policy/src/main/F.kt 'package app.arcskip.policy
 import android.util.Log'

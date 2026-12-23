@@ -3,11 +3,11 @@ plugins {
     alias(libs.plugins.kotlin.android)
 }
 
-// AppLovin MAX (AdMob is one of its networks, switched on in the MAX dashboard) and Play Billing behind the AdProvider and BillingPort interfaces.
+// Google AdMob (the Next-Gen Mobile Ads SDK), its consent SDK and Play Billing behind the AdProvider and BillingPort interfaces.
 // Never depends on the sim: tools/check-walls.sh enforces it. Coordinates and versions: see gradle/libs.versions.toml (several are UNVERIFIED).
 android {
     namespace = "app.arcskip.monetization.android"
-    compileSdk = 35
+    compileSdk = 36
     defaultConfig { minSdk = 26 }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -18,6 +18,7 @@ android {
 
 dependencies {
     api(project(":monetization:core"))
-    implementation(libs.applovin.max)
+    implementation(libs.google.ads)
+    implementation(libs.google.ump)
     implementation(libs.play.billing)
 }

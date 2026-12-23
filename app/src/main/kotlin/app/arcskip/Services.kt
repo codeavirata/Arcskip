@@ -72,8 +72,9 @@ import app.arcskip.monetization.RewardedEvents
 import app.arcskip.monetization.InterstitialEvents
 import app.arcskip.monetization.RewardedPlacement
 import app.arcskip.monetization.RewardResult
-import app.arcskip.monetization.android.MaxAdProvider
-import app.arcskip.monetization.android.MaxAdUnits
+import app.arcskip.monetization.android.AdConsent
+import app.arcskip.monetization.android.AdMobProvider
+import app.arcskip.monetization.android.AdMobUnits
 import app.arcskip.monetization.android.PlayBilling
 import app.arcskip.engine.render.UiState
 import app.arcskip.policy.AdGateState
@@ -90,6 +91,7 @@ import app.arcskip.ui.RubyPack
 import app.arcskip.ui.SavedRow
 import app.arcskip.ui.RubyState
 import app.arcskip.ui.ShopState
+import app.arcskip.ui.RunBook
 import app.arcskip.ui.UiStore
 import app.arcskip.policy.AttemptAccess
 import app.arcskip.policy.Catalog
@@ -102,6 +104,8 @@ import app.arcskip.policy.ProfileCodec
 import app.arcskip.policy.ShardBoostPolicy
 import app.arcskip.policy.SkinTrialPolicy
 import app.arcskip.policy.Entitlements
+import app.arcskip.boards.HeldRun
+import app.arcskip.boards.HeldRunCodec
 import app.arcskip.boards.LeagueClient
 import app.arcskip.boards.LeagueResult
 import app.arcskip.hud.HudDataSource
@@ -124,9 +128,9 @@ import java.util.concurrent.Executors
  * Play Billing and the entitlement coordinator. It is the only place that sees both the game's runs and the monetization and
  * integrity modules, and it passes plain data between them (a finished run is a [FinishedRun], never a Sim).
  *
- * Test mode ([testMode]): a debug build with no ad network key. Ads are then clearly labelled TEST ads from [PreviewAdProvider], the shop
+ * Test mode ([testMode]): a debug build (Google forbids real ads in one). Ads are then clearly labelled TEST ads from [PreviewAdProvider], the shop
  * simulates purchases on the device, and the leaderboard shows sample rows when no server address is set. A release build is never in test
- * mode: with no keys it shows no ads, and purchases always go through Play.
+ * mode: its ads come from AdMob, and purchases always go through Play.
  *
  * Threads: runs arrive on the game thread and are handed to one IO thread; ad and billing coordinators run on the main thread.
  * Not exercised on a device by tests: this class compiles against hand-written SDK stubs only.
@@ -140,11 +144,10 @@ class Services(private val app: Application) {
     private val activities = ActivitySource { foreground }
     private var bannerHost: FrameLayout? = null
     private var started = false
-    private var lastPlayer: String? = null
     val store = UiStore(app)
 
-    /** A debug build with no ad network key: ads and purchases are simulated, and labelled as such. */
-    val testMode: Boolean = BuildConfig.DEBUG && BuildConfig.MAX_SDK_KEY.isEmpty()
+    /** A debug build: ads and purchases are simulated, and labelled as such. With SAMPLE_ADS it loads Google's own sample ads through the real SDK instead. */
+    val testMode: Boolean = BuildConfig.DEBUG && !BuildConfig.SAMPLE_ADS
 
     val boardIds = PgsBoards(BuildConfig.PGS_BOARD_ALL_TIME, BuildConfig.PGS_BOARD_DAILY)
     private val uploadsEnabled = BuildConfig.BASE_URL.startsWith("https://")
@@ -173,10 +176,39 @@ class Services(private val app: Application) {
     val purchases: PurchaseCoordinator by lazy { PurchaseCoordinator(billing, PrefsEntitlements(prefs), PrefsCosmetics(prefs), { System.currentTimeMillis() / 1000 }) }
     private val preview = PreviewAdProvider { bannerHost }
     private val adProvider: AdProvider = when {
-        BuildConfig.MAX_SDK_KEY.isNotEmpty() ->
-            MaxAdProvider(MaxAdUnits(BuildConfig.MAX_REWARDED_UNIT, BuildConfig.MAX_INTERSTITIAL_UNIT, BuildConfig.MAX_BANNER_UNIT), { bannerHost })
         testMode -> preview
+        BuildConfig.ADMOB_APP_ID.isNotEmpty() ->
+            AdMobProvider(AdMobUnits(BuildConfig.ADMOB_REWARDED_UNIT, BuildConfig.ADMOB_INTERSTITIAL_UNIT, BuildConfig.ADMOB_BANNER_UNIT), { bannerHost })
         else -> NullAdProvider
+    }
+    private val adMob: AdMobProvider? get() = adProvider as? AdMobProvider
+    private val consent: AdConsent? by lazy { if (adMob == null) null else AdConsent(app) }
+    private var consentAsked = false
+    private var adsStarted = false
+
+    /** Every launch: ask Google whether a consent message is due, then start the ads if the player's choice allows it. Main thread. */
+    private fun startAds(a: Activity) {
+        val c = consent ?: return
+        if (!consentAsked) {
+            consentAsked = true
+            c.gather(a) { startAdsIfAllowed() }
+        }
+        startAdsIfAllowed() // the choice from the last launch is enough to start; a new one is picked up when the message closes
+    }
+
+    private fun startAdsIfAllowed() {
+        val p = adMob ?: return
+        if (adsStarted || consent?.canRequestAds != true) return
+        adsStarted = true
+        AdMobProvider.initialize(app, BuildConfig.ADMOB_APP_ID) { p.onSdkReady() }
+    }
+
+    /** True where the player must be able to change the ad choice later (Europe, for example). */
+    val adPrivacyAvailable: Boolean get() = consent?.hasPrivacyOptions == true
+
+    fun openAdPrivacy(a: Activity, done: (Boolean) -> Unit) {
+        val c = consent ?: return done(false)
+        c.showPrivacyOptions(a) { ok -> startAdsIfAllowed(); done(ok) }
     }
 
     /** What the player owns. In test mode the simulated purchases count too; a release build only believes Play. */
@@ -193,12 +225,12 @@ class Services(private val app: Application) {
         private set
 
     /** How much room the menu screens leave at the bottom while a banner is up: the banner's own height (an adaptive banner is taller on a tablet) and a little air. */
-    val bannerSpaceDp: Float get() = ((adProvider as? MaxAdProvider)?.bannerHeightDp() ?: 50) + 14f
+    val bannerSpaceDp: Float get() = (adMob?.bannerHeightDp() ?: 50) + 14f
 
     /** Game thread: should the orb's death wait for a "continue" offer? The policy decides; no ad ready means no offer. */
     fun shouldOfferRevive(score: Int, endCode: String, revives: Int): Boolean {
         val end = RunEnd.parse(endCode) ?: return false
-        if (runKindNow == RunKind.DUEL || end == RunEnd.CAP || revives >= Tuning.MAX_REVIVES) return false
+        if (revives >= Tuning.MAX_REVIVES || !ReviveOfferPolicy.allowed(PolicyConfig().sanitized(), runKindNow, end, revives)) return false
         // Rubies keep a run alive whenever the player can pay, with no ad and no score threshold.
         if (Economy.canPayContinueRubies(profile, revives)) return true
         if (!rewardedReady) return false
@@ -262,8 +294,8 @@ class Services(private val app: Application) {
         return true
     }
 
-    /** Any continue of the run (not only the last) can be paid in Rubies; the run still counts as assisted, like every continue. */
-    fun canPayContinueRubies(): Boolean = Economy.canPayContinueRubies(profile, ads.gate.revivesThisRun)
+    /** Any continue of the run (not only the last) can be paid in Rubies, while an offer is open; the run still counts as assisted, like every continue. */
+    fun canPayContinueRubies(): Boolean = ads.rubyContinueOpen && Economy.canPayContinueRubies(profile, ads.gate.revivesThisRun)
 
     /** Rubies the offered continue costs: it rises with every continue already used in this run. */
     fun continueRubyCost(): Int = Economy.continueCost(ads.gate.revivesThisRun)
@@ -272,7 +304,7 @@ class Services(private val app: Application) {
     fun payContinueRubies(): Boolean {
         val taken = ads.gate.revivesThisRun
         val cost = Economy.continueCost(taken)
-        if (!Economy.canPayContinueRubies(profile, taken) || !ads.takeRevive()) return false
+        if (!canPayContinueRubies() || !ads.takeRevive()) return false
         update { Economy.payContinueRubies(it, taken) }
         walletNote(WalletOp.spend("sp:" + java.util.UUID.randomUUID().toString().replace("-", "").take(24), cost, "continue"))
         return true
@@ -295,6 +327,8 @@ class Services(private val app: Application) {
     private val walletStorage = object : WalletStorage {
         override var key: String? get() = store.walletKey; set(v) { store.walletKey = v }
         override var pendingJson: String get() = store.walletPending; set(v) { store.walletPending = v }
+        override var offeredKey: String? get() = store.walletOfferedKey; set(v) { store.walletOfferedKey = v }
+        override var opened: Boolean get() = store.walletOpened; set(v) { store.walletOpened = v }
     }
     private val wallet: WalletSync? =
         BuildConfig.LEADERBOARD_URL.trimEnd('/').takeIf { it.startsWith("https://") }?.let { url ->
@@ -306,10 +340,11 @@ class Services(private val app: Application) {
     private fun walletFlush(extra: List<WalletOp> = emptyList()): WalletOutcome? {
         val w = wallet ?: return null
         if (testMode) return null
-        val out = w.flush(extra)
-        if (out is WalletOutcome.Synced && out.play && w.pendingCount() == 0) {
+        val out = w.flush(extra) { profile.rubies }
+        if (out is WalletOutcome.Synced && out.adopt) {
             val balance = out.balance
-            main.post { if (profile.rubies != balance) update { it.copy(rubies = balance) } }
+            // something done since then is still to be sent: the server's number does not know it yet, and the next answer will
+            main.post { if (w.pendingCount() == 0 && profile.rubies != balance) update { it.copy(rubies = balance) } }
         }
         return out
     }
@@ -549,7 +584,7 @@ class Services(private val app: Application) {
     private val scoreOutbox: ScoreOutbox by lazy {
         ScoreOutbox(
             ScoreDb(app),
-            { s, late -> PublicBoardClient.scoreBody(store.playerId, store.playerName, s.score, s.streak, s.ticks, s.sim.ifEmpty { "s12" }, s.seed, BuildConfig.VERSION_CODE, s.replay, s.revives, late) },
+            { s, late -> PublicBoardClient.scoreBody(store.playerId, store.playerName, s.score, s.streak, s.ticks, s.sim.ifEmpty { "s12" }, s.seed, BuildConfig.VERSION_CODE, s.replay, s.revives, late, s.createdUtc) },
             { body -> boardClient?.submit(body) ?: SubmitResult.RETRY },
             { System.currentTimeMillis() },
             { prefs.getInt("board_sent_best", 0) },
@@ -557,10 +592,8 @@ class Services(private val app: Application) {
     }
 
     /** Game thread: keeps the finished run in the phone's score book and, when it is a new best, sends it (on the IO thread) or leaves it waiting for a connection. */
-    private fun queueBoardScore(run: FinishedRun) {
-        if (run.score <= 0) return
-        val replay = if (run.replayJson.length <= 40_000) run.replayJson else ""
-        val saved = SavedScore("r" + java.util.UUID.randomUUID().toString().replace("-", ""), run.mode, run.score, run.streak, run.ticks, run.sim.ifEmpty { "s12" }, run.seedId, run.revives, System.currentTimeMillis(), replay)
+    private fun queueBoardScore(saved: SavedScore) {
+        if (saved.score <= 0) return
         io.execute {
             try {
                 if (scoreOutbox.record(saved)) flushBoard()
@@ -568,6 +601,11 @@ class Services(private val app: Application) {
                 Log.w(TAG, "could not save the score", e)
             }
         }
+    }
+
+    private fun savedScore(run: FinishedRun): SavedScore {
+        val replay = if (run.replayJson.length <= 40_000) run.replayJson else ""
+        return SavedScore("r" + java.util.UUID.randomUUID().toString().replace("-", ""), run.mode, run.score, run.streak, run.ticks, run.sim.ifEmpty { "s12" }, run.seedId, run.revives, System.currentTimeMillis(), replay)
     }
 
     /** IO thread: sends the best waiting score. A network failure keeps it for next time; a refusal drops it. */
@@ -650,7 +688,17 @@ class Services(private val app: Application) {
 
     // ---- profile: Star Shards, missions, skins, Daily attempts, personal-best markers ------------------------------------
     private val profileLock = Any()
-    @Volatile private var profile: Profile = ProfileCodec.decode(prefs.getString("profile", null))
+    @Volatile private var profile: Profile = loadProfile()
+
+    /** The saved profile, or the copy from the last start when the main text cannot be read. A good one becomes the next copy. */
+    private fun loadProfile(): Profile {
+        val text = prefs.getString("profile", null)
+        if (ProfileCodec.readable(text)) {
+            prefs.edit().putString("profile_copy", text).apply()
+            return ProfileCodec.decode(text)
+        }
+        return ProfileCodec.decode(prefs.getString("profile_copy", null))
+    }
     @Volatile private var cachedRank = 0
 
     /** Main thread: the profile changed (apply cosmetics, refresh the docked panels). */
@@ -711,6 +759,12 @@ class Services(private val app: Application) {
         st.killKind == Sim.H_BELT -> DeathCause.BELT
         st.killKind == Sim.H_HOLE -> DeathCause.HOLE
         st.killKind == Sim.H_PIRATE || st.killKind == Sim.H_SHOT -> DeathCause.PIRATE
+        st.killKind == Sim.H_COMET -> DeathCause.COMET
+        st.killKind == Sim.H_RING -> DeathCause.DEBRIS
+        st.killKind == Sim.H_FLARE -> DeathCause.FLARE
+        st.killKind == Sim.H_MINE -> DeathCause.MINE
+        st.killKind == Sim.H_TETHER || st.killKind == Sim.H_BEACON || st.killKind == Sim.H_GATE || st.killKind == Sim.H_PHASE -> DeathCause.BARRIER
+        st.killKind == Sim.H_CASC -> DeathCause.CASCADE
         else -> DeathCause.ROCK
     }
 
@@ -924,14 +978,16 @@ class Services(private val app: Application) {
     // ---- Activity lifecycle (main thread) -------------------------------------------------------------------
     fun onActivityCreated(a: Activity, host: FrameLayout) {
         bannerHost = host
+        recordHeldRun()
         refreshHud()
-        (adProvider as? MaxAdProvider)?.attach(a)
+        adMob?.attach(a)
+        startAds(a)
         preview.refresh()
     }
 
     fun onActivityDestroyed(a: Activity) {
         ads.onActivityGone()
-        (adProvider as? MaxAdProvider)?.detach()
+        adMob?.detach()
         bannerHost = null
         preview.refresh()
     }
@@ -942,7 +998,6 @@ class Services(private val app: Application) {
     fun onStarted() {
         if (!started) {
             started = true
-            MaxAdProvider.initialize(app, BuildConfig.MAX_SDK_KEY, null) { main.post { (adProvider as? MaxAdProvider)?.onSdkReady() } }
             billing.connect { ok -> if (ok) { purchases.refresh(); claimRubyPacks() } }
         }
         io.execute { warmUpAndPump(); flushBoard() }
@@ -962,13 +1017,34 @@ class Services(private val app: Application) {
     }
 
     // ---- runs (game thread) ----------------------------------------------------------------------------------
+
+    /** Game thread: the run is over but waits for the player's answer to a continue offer. It is written down now, so closing the app there does not lose it. */
+    fun onRunHeld(run: FinishedRun) {
+        prefs.edit().putString("held_run", HeldRunCodec.encode(HeldRun(savedScore(run), run.endIdx))).apply()
+    }
+
+    /** The held run goes on: it will be held or finished again later. */
+    fun onRunRevived() { prefs.edit().remove("held_run").apply() }
+
+    /** Main thread, a new Activity: a run that was still waiting when the app was closed is recorded as it ended. Only Free runs are ever held. */
+    private fun recordHeldRun() {
+        val text = prefs.getString("held_run", null) ?: return
+        prefs.edit().remove("held_run").commit() // first, so nothing can count it twice
+        val h = HeldRunCodec.decode(text) ?: return
+        val s = h.run
+        applyRunToProfile(FinishedRun(s.mode, s.seed, s.score, s.streak, s.ticks, s.replay, s.sim, h.endIdx, s.revives), daily = false)
+        grantRubies(RunBook.record(store, s.score, s.streak, daily = false, practice = false, continues = s.revives))
+        queueBoardScore(s)
+    }
+
     fun onRunFinished(run: FinishedRun) {
+        prefs.edit().remove("held_run").apply()
         val daily = run.mode == "DAILY"
         main.post { ads.onRunFinalized(if (daily) RunKind.DAILY else RunKind.FREE, run.ticks) }
         applyRunToProfile(run, daily)
         // Every run is kept in the phone's score book; only Free runs go to the public board. Daily Seed runs stay on this device: their seed is
         // derived on the phone, not by the server, so the server would refuse them (and count a strike). Online Daily ranking comes with the server's signed seed manifest.
-        queueBoardScore(run)
+        queueBoardScore(savedScore(run))
         if (daily) return
         if (!uploadsEnabled) return
         io.execute {
@@ -986,19 +1062,10 @@ class Services(private val app: Application) {
         try {
             (integrity as? IntegrityClient)?.warmUp()
             val r = worker.pump(System.currentTimeMillis())
-            announcePlayer()
             if (r.attempted > 0) Log.i(TAG, "outbox: attempted=${r.attempted} ranked=${r.ranked} retried=${r.retried} dead=${r.dead} pgs=${r.pgsSubmitted}")
         } catch (t: Throwable) {
             Log.w(TAG, "outbox pump failed", t)
         }
-    }
-
-    /** The ad network's {USER_ID} must be the id the server knows the player by; set it once a sign-in has happened. */
-    private fun announcePlayer() {
-        val id = sessions.playerId()
-        if (id == lastPlayer || BuildConfig.MAX_SDK_KEY.isEmpty()) return
-        lastPlayer = id
-        main.post { MaxAdProvider.setPlayer(app, id) }
     }
 
     private companion object {

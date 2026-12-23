@@ -41,12 +41,18 @@ object Catalog {
         Cosmetic("pal.aurora", CosmeticKind.PALETTE, "Aurora", 250, 0xFF28E0A0.toInt()),
         Cosmetic("pal.nebula", CosmeticKind.PALETTE, "Rose Nebula", 250, 0xFFFF5FA8.toInt()),
         Cosmetic("pal.founder", CosmeticKind.PALETTE, "Founder Dusk", 0, 0xFFFFB347.toInt(), founder = true),
+        // longer goals for Star Shards: a player who finishes every mission earns about 110 a day
+        Cosmetic("orb.mint", CosmeticKind.ORB, "Mint", 350, 0xFF6BF2C4.toInt()),
+        Cosmetic("orb.sunset", CosmeticKind.ORB, "Sunset", 600, 0xFFFF7D6B.toInt()),
+        Cosmetic("trail.lime", CosmeticKind.TRAIL, "Lime Wake", 400, 0xFFB6F25A.toInt()),
+        Cosmetic("trail.rose", CosmeticKind.TRAIL, "Rose Wake", 650, 0xFFFF8FC0.toInt()),
+        Cosmetic("pal.lagoon", CosmeticKind.PALETTE, "Lagoon", 750, 0xFF1FB6C9.toInt()),
         // premium orbs: [style] is the design the renderer draws (1 fire, 2 diamond, 3 neutron star, 4 starship, 5 ruby, 6 prism)
         Cosmetic("orb.ruby", CosmeticKind.ORB, "Ruby Core", 0, 0xFFFF3B5C.toInt(), rubies = 80, style = 5),
         Cosmetic("orb.fireball", CosmeticKind.ORB, "Fireball", 0, 0xFFFF8A1E.toInt(), rubies = 110, style = 1),
         Cosmetic("orb.diamond", CosmeticKind.ORB, "Diamond", 0, 0xFFBFEFFF.toInt(), rubies = 140, style = 2),
         Cosmetic("orb.prism", CosmeticKind.ORB, "Prism", 0, 0xFFA8F0FF.toInt(), rubies = 160, style = 6),
-        Cosmetic("orb.neutron", CosmeticKind.ORB, "Neutron Star", 0, 0xFF9CCBFF.toInt(), rubies = 190, style = 3),
+        Cosmetic("orb.neutron", CosmeticKind.ORB, "Blue Neutron", 0, 0xFF9CCBFF.toInt(), rubies = 190, style = 3),
         Cosmetic("orb.starship", CosmeticKind.ORB, "Starship", 0, 0xFF7CC8FF.toInt(), rubies = 240, style = 4),
         Cosmetic("trail.sun", CosmeticKind.TRAIL, "Sunburst", 0, 0xFFFFC23C.toInt(), rubies = 120),
         Cosmetic("trail.void", CosmeticKind.TRAIL, "Void", 0, 0xFFB46BFF.toInt(), rubies = 160),
@@ -54,6 +60,8 @@ object Catalog {
         Cosmetic("pal.gold", CosmeticKind.PALETTE, "Golden Hour", 0, 0xFFFFB400.toInt(), rubies = 250),
         // the free glow, then the six loadouts (orb, trail, glow each). [style] picks the renderer design: orbs 8..13, trails and glows 1..6 in loadout order.
         Cosmetic("glow.default", CosmeticKind.GLOW, "Soft Halo", 0, 0xFF6FE7FF.toInt()),
+        Cosmetic("glow.mint", CosmeticKind.GLOW, "Mint Halo", 300, 0xFF6BF2C4.toInt()),
+        Cosmetic("glow.violet", CosmeticKind.GLOW, "Violet Halo", 500, 0xFF9B7BFF.toInt()),
         Cosmetic("neutron_star", CosmeticKind.ORB, "Neutron Star", 0, 0xFF38BDF8.toInt(), pro = true, style = 8, loadout = "neutron_star"),
         Cosmetic("pulsar_beam", CosmeticKind.TRAIL, "Pulsar Beam", 0, 0xFF38BDF8.toInt(), pro = true, style = 1, loadout = "neutron_star"),
         Cosmetic("magnetar_corona", CosmeticKind.GLOW, "Magnetar Corona", 0, 0xFF38BDF8.toInt(), pro = true, style = 1, loadout = "neutron_star"),
@@ -401,6 +409,22 @@ object Economy {
 }
 
 object ProfileCodec {
+    /** Keys of events that cannot come back after a while (a run, a day's mission, a day's share): only the newest [KEEP_RECENT] are kept. */
+    private val PASSING = listOf("run:", "mission:", "share:", "test:")
+    private const val KEEP_RECENT = 300
+
+    /**
+     * What is saved of the ledger. Rewards that pay once for ever (the tutorial, medals, streak weeks, purchases) are all kept: dropping one would
+     * pay it again. The passing ones are kept in the order they happened, newest last.
+     */
+    fun savedLedger(ledger: Set<String>): List<String> {
+        val (passing, lasting) = ledger.partition { k -> PASSING.any { k.startsWith(it) } }
+        return lasting + passing.takeLast(KEEP_RECENT)
+    }
+
+    /** False for a text [decode] could only answer with an empty profile (missing, cut off at the start, or from an unknown version). */
+    fun readable(text: String?): Boolean = text != null && text.startsWith("v=1\n")
+
     fun encode(p: Profile): String {
         val sb = StringBuilder("v=1\n")
         sb.append("shards=").append(p.shards).append('\n')
@@ -412,7 +436,7 @@ object ProfileCodec {
             sb.append("m=").append(it.dayId).append('|').append(it.progress.joinToString(",")).append('|')
                 .append(it.claimed.joinToString(",") { b -> if (b) "1" else "0" }).append('|').append(it.boosted.joinToString(",") { b -> if (b) "1" else "0" }).append('\n')
         }
-        sb.append("ledger=").append(p.ledger.sorted().takeLast(400).joinToString(",")).append('\n')
+        sb.append("ledger=").append(savedLedger(p.ledger).joinToString(",")).append('\n')
         sb.append("bestfree=").append(p.bestFreeIdx).append('\n')
         sb.append("bestdaily=").append(p.bestDailyIdx.entries.sortedBy { it.key }.joinToString(",") { it.key + ":" + it.value }).append('\n')
         sb.append("founders=").append(if (p.founders) 1 else 0).append('\n')
@@ -422,7 +446,7 @@ object ProfileCodec {
         return sb.toString()
     }
 
-    /** Anything unreadable gives a fresh profile for that field, never a crash: a damaged file must not lock the player out. */
+    /** Each field is read on its own: a damaged one falls back to its default and never costs the player the others. */
     fun decode(text: String?): Profile {
         if (text.isNullOrEmpty()) return Profile()
         val kv = HashMap<String, String>()
@@ -432,25 +456,30 @@ object ProfileCodec {
         }
         if (kv["v"] != "1") return Profile()
         fun list(k: String): List<String> = kv[k]?.split(',')?.filter { it.isNotEmpty() } ?: emptyList()
-        return try {
-            val eq = HashMap<CosmeticKind, String>()
-            for (e in list("eq")) { val j = e.indexOf(':'); if (j > 0) CosmeticKind.values().firstOrNull { it.name == e.substring(0, j) }?.let { k -> eq[k] = e.substring(j + 1) } }
-            val trials = list("trials").mapNotNull { val j = it.lastIndexOf(':'); if (j > 0) SkinTrial(it.substring(0, j), it.substring(j + 1).toInt()) else null }
-            val daily = kv["daily"]?.split(':')?.takeIf { it.size == 4 }?.let { DailyState(it[0], it[1].toInt(), it[2] == "1", it[3].toInt()) }
-            val missions = kv["m"]?.split('|')?.takeIf { it.size == 4 }?.let { s ->
-                val pr = s[1].split(',').map { it.toInt() }
-                if (pr.size != 3) null else MissionState(s[0], pr, s[2].split(',').map { it == "1" }, s[3].split(',').map { it == "1" })
-            }
-            val bd = list("bestdaily").mapNotNull { val j = it.lastIndexOf(':'); if (j > 0) it.substring(0, j) to it.substring(j + 1).toInt() else null }.toMap()
-            Profile(
-                shards = kv["shards"]?.toLongOrNull()?.coerceAtLeast(0) ?: 0, owned = list("owned").toSet(), equipped = eq, trials = trials,
-                daily = daily, missions = missions?.takeIf { it.claimed.size == 3 && it.boosted.size == 3 }, ledger = list("ledger").toSet(),
-                bestFreeIdx = kv["bestfree"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0, bestDailyIdx = bd, founders = kv["founders"] == "1", pro = kv["pro"] == "1",
-                rubies = kv["rubies"]?.toLongOrNull()?.coerceAtLeast(0) ?: 0,
-                exchangeDay = kv["xday"]?.substringBefore(':') ?: "", exchangedToday = kv["xday"]?.substringAfter(':', "")?.toIntOrNull()?.coerceIn(0, Economy.EXCHANGE_DAILY_CAP) ?: 0,
-            )
-        } catch (e: Exception) {
-            Profile()
+        fun entries(k: String): List<Pair<String, Int>> = list(k).mapNotNull {
+            val j = it.lastIndexOf(':')
+            val n = if (j > 0) it.substring(j + 1).toIntOrNull() else null
+            if (n == null) null else it.substring(0, j) to n
         }
+        val eq = HashMap<CosmeticKind, String>()
+        for (e in list("eq")) { val j = e.indexOf(':'); if (j > 0) CosmeticKind.values().firstOrNull { it.name == e.substring(0, j) }?.let { k -> eq[k] = e.substring(j + 1) } }
+        val trials = entries("trials").map { SkinTrial(it.first, it.second) }
+        val daily = kv["daily"]?.split(':')?.takeIf { it.size == 4 }?.let { d ->
+            val used = d[1].toIntOrNull()
+            val extra = d[3].toIntOrNull()
+            if (used == null || extra == null) null else DailyState(d[0], used, d[2] == "1", extra)
+        }
+        val missions = kv["m"]?.split('|')?.takeIf { it.size == 4 }?.let { s ->
+            val pr = s[1].split(',').mapNotNull { it.toIntOrNull() }
+            if (pr.size != 3) null else MissionState(s[0], pr, s[2].split(',').map { it == "1" }, s[3].split(',').map { it == "1" })
+        }
+        val bd = entries("bestdaily").toMap()
+        return Profile(
+            shards = kv["shards"]?.toLongOrNull()?.coerceAtLeast(0) ?: 0, owned = list("owned").toSet(), equipped = eq, trials = trials,
+            daily = daily, missions = missions?.takeIf { it.claimed.size == 3 && it.boosted.size == 3 }, ledger = list("ledger").toSet(),
+            bestFreeIdx = kv["bestfree"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0, bestDailyIdx = bd, founders = kv["founders"] == "1", pro = kv["pro"] == "1",
+            rubies = kv["rubies"]?.toLongOrNull()?.coerceAtLeast(0) ?: 0,
+            exchangeDay = kv["xday"]?.substringBefore(':') ?: "", exchangedToday = kv["xday"]?.substringAfter(':', "")?.toIntOrNull()?.coerceIn(0, Economy.EXCHANGE_DAILY_CAP) ?: 0,
+        )
     }
 }
