@@ -45,7 +45,7 @@ class Sim {
         const val H_PIRATE = 7
         /** s11: the cannonball of a pirate (its slot is reserved with the ship). Idle (hState 0) until fired; solid while in flight (hState 1). */
         const val H_SHOT = 8
-        /** s12, world 1: a debris ring around the planet ahead, with a 70 degree gap that turns. Lethal everywhere on the band except the gap. */
+        /** s12, world 1: a debris ring around the planet ahead, with a 120 degree gap that turns. Lethal everywhere on the band except the gap. */
         const val H_RING = 9
         /** s12, world 1: a solar flare. A ring closes on the planet ahead (telegraph), then a lethal ring bursts outward from it. */
         const val H_FLARE = 10
@@ -1330,7 +1330,8 @@ class Sim {
             H_BELT -> {
                 val rows = if (t >= 40) 2 else 1
                 val perDraw = r.below(2)
-                val per = if (rows == 2) 3 else 3 + perDraw
+                // s13: a belt in world 2 has two or three rocks, from world 3 on three or four
+                val per = if (rows == 2) 3 else if (t < 20) 2 + perDraw else 3 + perDraw
                 if (freeCount() < rows * per) return false
                 val span = Tuning.COMET_SPAN_U
                 val beltRamp = 100 + (ramp - 100) / 2
@@ -1521,7 +1522,7 @@ class Sim {
                 hSpeed[i] = (Tuning.WELL_G_TICK2.toLong() * ramp / 100).toInt()
             }
             H_RING -> {
-                // around the planet ahead; a gap of 70 degrees turns slowly round it
+                // around the planet ahead; a gap of 120 degrees turns slowly round it
                 fillHazard(i, H_RING, n - 1, bx, by)
                 hR[i] = fx(Tuning.RING_BAND_U)
                 hAmp[i] = Tuning.r0(t) + fx(Tuning.RING_OUT_U)

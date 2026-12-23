@@ -10,7 +10,7 @@ database_id = "f7c4d1af-9fc0-4892-91ce-859024489b7d"
 
 [vars]
 # Simulation versions whose scores are accepted (comma separated). Must include the version in the app, see Tuning.SIM_VERSION.
-SIM_VERSIONS = "s11,s12"
+SIM_VERSIONS = "s11,s12,s13"
 PLAY_PACKAGE = "app.arcskip"
 # When you add the PLAY_SA_* secrets (README, "Turn it on"), each phone hands over the Rubies it holds, once, until this date. Set it to about
 # two months after that day. After it, a phone that never came by takes the server's balance as it is.
