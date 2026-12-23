@@ -7,6 +7,7 @@ import android.graphics.Shader
 import android.view.View
 import app.arcskip.design.GlassDrawable
 import app.arcskip.design.Theme
+import app.arcskip.ui.ArcGauge
 import app.arcskip.ui.GlowButton
 import app.arcskip.ui.HomeArt
 import app.arcskip.ui.HowToArt
@@ -14,20 +15,17 @@ import app.arcskip.ui.Icon
 import app.arcskip.ui.IconView
 import app.arcskip.ui.LockerStage
 import app.arcskip.ui.Meter
+import app.arcskip.ui.NavItem
 import app.arcskip.ui.OrbThumb
 import app.arcskip.ui.PillTag
-import app.arcskip.ui.Bar
-import app.arcskip.ui.DiamondBadge
 import app.arcskip.ui.MedalDot
-import app.arcskip.ui.RUBY_RED
-import app.arcskip.ui.currencyPill
 import app.arcskip.ui.RoundButton
 import app.arcskip.ui.SectorRow
 import app.arcskip.ui.SectorTrack
 import app.arcskip.ui.SegBar
-import app.arcskip.ui.Tile
 import app.arcskip.ui.Ui
 import app.arcskip.ui.Wordmark
+import app.arcskip.ui.walletPill
 import java.awt.image.BufferedImage
 import java.io.File
 import javax.imageio.ImageIO
@@ -39,13 +37,13 @@ private const val PAGE_DP = 411
 private lateinit var g: Canvas
 private var y = 0f
 private lateinit var ctx: Context
-private val cap = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.NUMBERS; textSize = 10f * DENSITY; color = Theme.SECONDARY; letterSpacing = 0.14f }
+private val cap by lazy { Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.NUMBERS; textSize = 10f * DENSITY; color = Theme.SECONDARY; letterSpacing = 0.02f } }
 
 private fun dp(v: Float) = v * DENSITY
 
 private fun section(name: String) {
     y += dp(18f)
-    g.drawText(name.uppercase(), dp(20f), y, cap)
+    g.drawText(name, dp(20f), y, cap)
     y += dp(10f)
 }
 
@@ -76,6 +74,7 @@ private fun row(vararg items: Triple<View, Float, Float>, gapDp: Float = 8f, xDp
 
 fun main() {
     System.setProperty("java.awt.headless", "true")
+    android.graphics.Typeface.installAppFonts()
     ctx = Context()
     ctx.resources.displayMetrics.density = DENSITY
     val w = (PAGE_DP * DENSITY).toInt()
@@ -96,15 +95,15 @@ fun main() {
     row(Triple(HomeArt(ctx), full, 210f))
 
     section("Buttons: primary, accent, secondary, prestige, ghost")
-    row(Triple(GlowButton(ctx, "PLAY", GlowButton.Kind.PRIMARY, Icon.PLAY), full, 0f))
-    row(Triple(GlowButton(ctx, "CONTINUE 1/3 · 5 RUBIES", GlowButton.Kind.PRIMARY, Icon.RUBY, "You have 120"), full, 0f))
-    row(Triple(GlowButton(ctx, "CONTINUE 1/3", GlowButton.Kind.ACCENT, Icon.AD, "Watch a short video"), full, 0f))
-    row(Triple(GlowButton(ctx, "DAILY SEED", GlowButton.Kind.SECONDARY, Icon.CALENDAR), 180f, 0f), Triple(GlowButton(ctx, "DUEL", GlowButton.Kind.SECONDARY, Icon.DUEL), 183f, 0f))
-    row(Triple(GlowButton(ctx, "FOUNDER'S PACK", GlowButton.Kind.PRESTIGE, Icon.CROWN), full, 0f))
-    row(Triple(GlowButton(ctx, "+500 TEST SHARDS", GlowButton.Kind.GHOST), full, 0f))
-    row(Triple(GlowButton(ctx, "UNLOCK", GlowButton.Kind.PRIMARY, Icon.GEM, "600 shards").also { it.dimmed = true }, full, 0f))
+    row(Triple(GlowButton(ctx, "Play", GlowButton.Kind.PRIMARY, Icon.PLAY), full, 0f))
+    row(Triple(GlowButton(ctx, "Continue for 5 Rubies", GlowButton.Kind.PRIMARY, Icon.RUBY, "You have 120"), full, 0f))
+    row(Triple(GlowButton(ctx, "Continue", GlowButton.Kind.ACCENT, Icon.AD, "Watch a short video"), full, 0f))
+    row(Triple(GlowButton(ctx, "Daily seed", GlowButton.Kind.SECONDARY, Icon.CALENDAR), 180f, 0f), Triple(GlowButton(ctx, "Duel", GlowButton.Kind.SECONDARY, Icon.DUEL), 183f, 0f))
+    row(Triple(GlowButton(ctx, "Founder's Pack", GlowButton.Kind.PRESTIGE, Icon.CROWN), full, 0f))
+    row(Triple(GlowButton(ctx, "+500 test shards", GlowButton.Kind.GHOST), full, 0f))
+    row(Triple(GlowButton(ctx, "Unlock", GlowButton.Kind.PRIMARY, Icon.GEM, "600 shards").also { it.dimmed = true }, full, 0f))
     // a guard just armed: the sweep at its start (the shim clock stands still)
-    row(Triple(GlowButton(ctx, "CONTINUE 2/3 · 15 RUBIES", GlowButton.Kind.ACCENT, Icon.RUBY).also { it.armGuard(600L) }, full, 0f))
+    row(Triple(GlowButton(ctx, "Continue for 15 Rubies", GlowButton.Kind.ACCENT, Icon.RUBY).also { it.armGuard(600L) }, full, 0f))
 
     section("Round buttons and icons")
     val icons = listOf(Icon.HOME, Icon.TROPHY, Icon.SHARE, Icon.GEAR, Icon.HELP, Icon.MUSIC, Icon.SPEAKER_OFF, Icon.BACK)
@@ -116,15 +115,12 @@ fun main() {
     row(*all.drop(16).take(8).map { Triple<View, Float, Float>(IconView(ctx, it), 40f, 40f) }.toTypedArray(), gapDp = 5f)
     row(*all.drop(24).map { Triple<View, Float, Float>(IconView(ctx, it), 40f, 40f) }.toTypedArray(), gapDp = 5f)
 
-    section("Home tiles, tabs, tags, meters")
-    row(
-        Triple(Tile(ctx, Icon.TROPHY, "Ranks", Ui.ACCENT), 85f, 0f), Triple(Tile(ctx, Icon.TARGET, "Missions", Ui.ACCENT, badge = 1), 85f, 0f),
-        Triple(Tile(ctx, Icon.LOCKER, "Locker", Ui.ACCENT), 85f, 0f), Triple(Tile(ctx, Icon.BAG, "Shop", Ui.ACCENT), 85f, 0f), gapDp = 7f,
-    )
-    row(Triple(SegBar(ctx, listOf("MAIN BOARD", "ASSISTED"), 0, SegBar.Style.SOLID) {}, full, 0f))
-    row(Triple(SegBar(ctx, listOf("TODAY", "WEEK", "ALL TIME"), 1, SegBar.Style.OUTLINE) {}, full, 0f))
-    row(Triple(SegBar(ctx, listOf("1", "2", "3", "4", "5"), 2, SegBar.Style.PILL) {}, full, 0f))
-    row(Triple(SegBar(ctx, listOf("ORBS", "TRAILS", "GLOWS", "PALETTES"), 1, SegBar.Style.UNDERLINE) {}, full, 0f))
+    section("Tab bar, tabs, tags, meters")
+    row(*listOf(Icon.TARGET to "Missions", Icon.LOCKER to "Locker", Icon.ORBIT to "Home", Icon.TROPHY to "Ranks", Icon.BAG to "Shop").mapIndexed { i, (icon, name) ->
+        Triple<View, Float, Float>(NavItem(ctx, icon, name, if (i == 0) 1 else 0, false).also { it.isSelected = i == 2 }, full / 5f, 0f)
+    }.toTypedArray(), gapDp = 0f)
+    row(Triple(SegBar(ctx, listOf("Today", "Week", "All time"), 1, SegBar.Style.JOINED) {}, full, 0f))
+    row(Triple(SegBar(ctx, listOf("Orbs", "Trails", "Glows", "Palettes"), 1, SegBar.Style.UNDERLINE) {}, full, 0f))
     row(Triple(PillTag(ctx, "Legacy", Ui.GOLD, filled = true), 60f, 0f), Triple(PillTag(ctx, "Assisted  ·  1 continue", Ui.AMBER, sizeSp = 9f), 150f, 0f), Triple(PillTag(ctx, "Equipped", Ui.ACCENT, filled = true, sizeSp = 11f), 90f, 0f))
     row(Triple(Meter(ctx, 3, 10), full, 0f))
     row(Triple(Meter(ctx, 10, 10), full, 0f))
@@ -136,10 +132,10 @@ fun main() {
     row(Triple(SectorRow(ctx, "15", "Narrow rotor gaps", 7000, SectorRow.AHEAD), full, 0f))
     row(Triple(SectorRow(ctx, "21", "Comets in pairs", 12000, SectorRow.LOCKED), full, 0f))
 
-    section("Currency pills, diamond badges, medals, bars")
-    row(Triple<View, Float, Float>(currencyPill(ctx, Icon.GEM, Ui.ACCENT, 1250, "Star Shards"), 110f, 0f), Triple<View, Float, Float>(currencyPill(ctx, Icon.RUBY, RUBY_RED, 12, "Rubies"), 90f, 0f), gapDp = 8f)
-    row(Triple<View, Float, Float>(DiamondBadge(ctx, "07", Ui.ACCENT, true), 38f, 38f), Triple<View, Float, Float>(DiamondBadge(ctx, "14", Ui.GOLD, true), 38f, 38f), Triple<View, Float, Float>(DiamondBadge(ctx, "21", Ui.DIM, false), 38f, 38f), Triple<View, Float, Float>(MedalDot(ctx, 3, 18f), 18f, 18f), Triple<View, Float, Float>(MedalDot(ctx, 1, 18f), 18f, 18f), gapDp = 12f)
-    row(Triple(Bar(ctx, 0.62f, Ui.ACCENT, true), full, 0f))
+    section("Wallet, medals, orbit gauges")
+    row(Triple<View, Float, Float>(walletPill(ctx, 1250L, 12L), 150f, 0f))
+    row(Triple<View, Float, Float>(MedalDot(ctx, 3, 18f), 18f, 18f), Triple<View, Float, Float>(MedalDot(ctx, 1, 18f), 18f, 18f), gapDp = 12f)
+    row(Triple<View, Float, Float>(ArcGauge(ctx, 0.62f), 52f, 52f), Triple<View, Float, Float>(ArcGauge(ctx, 0.3f, Ui.GOLD), 52f, 52f), Triple<View, Float, Float>(ArcGauge(ctx, 1f, icon = Icon.CHECK), 52f, 52f), gapDp = 12f)
 
     section("Locker stage")
     row(Triple(LockerStage(ctx, "ORB", 3, 0xFFE5C17B.toInt(), 0.5f), full, 150f))

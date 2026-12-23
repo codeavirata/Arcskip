@@ -5,7 +5,6 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
-import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.RectF
@@ -15,19 +14,18 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
-import app.arcskip.design.GlassDrawable
 import app.arcskip.design.RimPlanet
 import app.arcskip.design.Theme
 import app.arcskip.engine.render.CosmeticFx
 import app.arcskip.engine.render.OrbStyles
 import app.arcskip.engine.render.Sprites
 
-/** The ArcSkip name as a tracked wordmark: ARCSKIP in the bone ink, wide-set, a hairline under it. Fits whatever width it is given. */
+/** The ArcSkip name in the display face, as large as the width allows. */
 class Wordmark(ctx: Context) : View(ctx) {
     private val d = ctx.resources.displayMetrics.density
     private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Ui.SEMI
-        letterSpacing = 0.26f
+        letterSpacing = -0.03f
         color = Ui.TEXT
         textAlign = Paint.Align.LEFT
     }
@@ -42,13 +40,13 @@ class Wordmark(ctx: Context) : View(ctx) {
         val w = width.toFloat()
         val h = height.toFloat()
         p.textSize = 100f
-        val full = p.measureText("ARCSKIP")
-        val size = minOf(100f * (w * 0.86f) / full, h * 0.62f, 34f * d)
+        val full = p.measureText("arcskip")
+        val size = minOf(100f * (w * 0.86f) / full, h * 0.74f, 54f * d)
         p.textSize = size
-        val tw = p.measureText("ARCSKIP") - p.letterSpacing * size // the tracking after the last letter is not ink
+        val tw = p.measureText("arcskip")
         val x = (w - tw) / 2f
         val y = h / 2f - (p.descent() + p.ascent()) / 2f
-        c.drawText("ARCSKIP", x, y, p)
+        c.drawText("arcskip", x, y, p)
     }
 }
 
@@ -203,31 +201,24 @@ class SectorTrack(ctx: Context, private val current: Int, private val frac: Floa
 }
 
 /**
- * One sector in the Sectors list: its number on a diamond, "SECTOR 01" with what it adds in full underneath (it wraps rather than being cut),
- * the score it starts at and the medal held. [state]: AHEAD (not reached), REACHED, BEST (the deepest so far, in gold) or LOCKED (its world is
- * closed). [medal] is 0..3.
+ * One sector in the Sectors list, a row of a divided panel: its number on a planet, what it adds (it wraps rather than being cut), the score it
+ * starts at and the medal held. [state]: AHEAD (not reached), REACHED, BEST (the deepest so far, in gold) or LOCKED (its world is closed). [medal] is 0..3.
  */
-class SectorRow(ctx: Context, number: String, what: String, from: Int, state: Int, medal: Int = 0) : LinearLayout(ctx) {
+class SectorRow(ctx: Context, number: String, what: String, from: Int, state: Int, medal: Int = 0) : ListRow(ctx) {
     companion object { const val AHEAD = 0; const val REACHED = 1; const val BEST = 2; const val LOCKED = 3 }
 
     init {
         val d = ctx.resources.displayMetrics.density
-        orientation = HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        setPadding((12f * d).toInt(), (11f * d).toInt(), (14f * d).toInt(), (11f * d).toInt())
-        background = Ui.glass(ctx, if (state == BEST) GlassDrawable.Border.GOLD else GlassDrawable.Border.DEFAULT)
-        contentDescription = "Sector $number, from $from points, " + Medal.name(medal) + (if (state == BEST) ", your deepest" else if (state == LOCKED) ", locked" else if (state == AHEAD) ", not reached yet" else "")
-        val dim = state == AHEAD || state == LOCKED
-        val col = when (state) { BEST -> Ui.GOLD; REACHED -> Ui.TEXT; else -> Theme.alpha(Ui.TEXT, 0.88f) }
-        addView(DiamondBadge(ctx, number, if (state == BEST) Ui.GOLD else if (dim) Theme.alpha(Ui.TEXT, 0.8f) else Ui.ACCENT, state == BEST || state == REACHED), LayoutParams((38f * d).toInt(), (38f * d).toInt()))
+        contentDescription = "Sector $number, $what, from $from points, " + Medal.name(medal) + (if (state == BEST) ", your deepest" else if (state == LOCKED) ", locked" else if (state == AHEAD) ", not reached yet" else "")
+        val ahead = state == AHEAD || state == LOCKED
+        val reached = state == BEST || state == REACHED
+        addView(PlanetBadge(ctx, number, if (state == BEST) Ui.GOLD else if (reached) Ui.ACCENT else Ui.DIM, reached), LayoutParams((40f * d).toInt(), (40f * d).toInt()))
         val words = LinearLayout(ctx).apply { orientation = VERTICAL }
-        words.addView(Ui.label(ctx, "Sector $number", col, 11.5f).also { it.gravity = Gravity.START; it.typeface = Ui.NUMBERS })
-        words.addView(Ui.text(ctx, what, 12f, if (dim) Ui.DIM else Theme.alpha(Ui.TEXT, 0.78f), gravity = Gravity.START).also { it.setLineSpacing(0f, 1.12f); it.setPadding(0, (3f * d).toInt(), 0, 0) })
-        addView(words, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).also { it.leftMargin = (12f * d).toInt(); it.rightMargin = (8f * d).toInt() })
-        if (state == BEST) addView(PillTag(ctx, "Best", Ui.GOLD, sizeSp = 8.5f), LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.rightMargin = (8f * d).toInt() })
-        addView(Ui.num(ctx, "$from+", 13f, if (dim) Ui.DIM else col, Gravity.END))
-        if (state == LOCKED) addView(IconView(ctx, Icon.LOCK, Ui.FAINT), LayoutParams((16f * d).toInt(), (16f * d).toInt()).also { it.leftMargin = (8f * d).toInt() })
-        else addView(MedalDot(ctx, medal, 16f), LayoutParams((16f * d).toInt(), (16f * d).toInt()).also { it.leftMargin = (8f * d).toInt() })
+        words.addView(Ui.text(ctx, what, 15f, if (ahead) Theme.alpha(Ui.TEXT, 0.80f) else Ui.TEXT, bold = reached, gravity = Gravity.START).also { it.setLineSpacing(0f, 1.1f) })
+        words.addView(Ui.text(ctx, (if (from == 0) "From the start" else "From $from points") + (if (state == BEST) "  ·  your deepest" else ""), 13f, if (state == BEST) Ui.GOLD else Ui.DIM, gravity = Gravity.START).also { it.setPadding(0, (3f * d).toInt(), 0, 0) })
+        addView(words, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).also { it.leftMargin = (14f * d).toInt(); it.rightMargin = (10f * d).toInt() })
+        if (state == LOCKED) addView(IconView(ctx, Icon.LOCK, Ui.FAINT), LayoutParams((20f * d).toInt(), (20f * d).toInt()))
+        else addView(MedalDot(ctx, medal, 22f), LayoutParams((22f * d).toInt(), (22f * d).toInt()))
     }
 }
 
@@ -351,7 +342,7 @@ class LockerStage(ctx: Context, private val kind: String, private val style: Int
     }
 }
 
-/** One swatch of the Locker grid: a rounded square with the orb, trail or glow on it. Selected is a 2 dp cyan ring, Legacy a gold one, locked a faint lock. */
+/** One swatch of the Locker grid: a tile with the orb, trail or glow on it. Selected is a cyan-washed tile with a ring, Legacy carries a crown, locked a small lock. */
 class OrbThumb(ctx: Context, private val color: Int, private val selected: Boolean, private val locked: Boolean, desc: String, private val style: Int = 0, private val legacy: Boolean = false, private val kind: String = "ORB", private val setStyle: Int = 0) : View(ctx) {
     private val d = ctx.resources.displayMetrics.density
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -362,7 +353,8 @@ class OrbThumb(ctx: Context, private val color: Int, private val selected: Boole
     private val sy = FloatArray(16)
 
     init {
-        contentDescription = desc
+        contentDescription = desc + (if (locked) ", locked" else "")
+        isSelected = selected
         isClickable = true
         isFocusable = true
     }
@@ -376,18 +368,20 @@ class OrbThumb(ctx: Context, private val color: Int, private val selected: Boole
         val w = width.toFloat()
         val h = height.toFloat()
         if (w < 1f || h < 1f) return
-        val rad = 14f * d
-        fill.color = Theme.alpha(Theme.SLATE, 0.92f)
+        val rad = 18f * d
+        fill.color = if (selected) Theme.mix(Theme.SLATE, Ui.ACCENT, 0.22f) else Theme.SLATE
         box.set(0f, 0f, w, h)
         c.drawRoundRect(box, rad, rad, fill)
-        line.strokeWidth = if (selected) 2f * d else 1f * d
-        line.color = if (selected) Ui.ACCENT else if (legacy) Theme.HAIR_GOLD else Theme.HAIR_DEFAULT
-        box.inset(line.strokeWidth / 2f, line.strokeWidth / 2f)
-        c.drawRoundRect(box, rad, rad, line)
+        if (selected) {
+            line.strokeWidth = 2.5f * d
+            line.color = Ui.ACCENT
+            box.inset(line.strokeWidth / 2f, line.strokeWidth / 2f)
+            c.drawRoundRect(box, rad, rad, line)
+        }
         val cx = w / 2f
         val cy = h / 2f
         val r = w * 0.2f
-        val a = if (locked) 0.45f else 1f
+        val a = if (locked) 0.72f else 1f
         if (setStyle in 1..6) {
             // a loadout piece shows its whole loadout in miniature: trail, glow and orb, as they fly
             val rr = w * 0.085f

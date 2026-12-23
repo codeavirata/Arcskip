@@ -14,7 +14,6 @@ import android.util.TypedValue
 import android.view.WindowInsets
 import android.widget.EditText
 import android.widget.FrameLayout
-import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -29,10 +28,12 @@ import app.arcskip.policy.SectorBook
 import app.arcskip.sim.Tuning
 
 /**
- * Every screen that is not the game itself: Home, Ranks, Shop, Settings, How to play, and the Pause and Game Over cards, in the Minimalist
- * Aerospace Instrument style (void, glass cards with hairlines, tracked mono micro-labels, tabular numerals). Plain Android
- * views over the game surface, so text, buttons and scrolling behave like the rest of the phone. It never touches the sim: it is told what
- * state the game is in ([onGameState], on the UI thread) and calls back through [Host].
+ * Every screen that is not the game itself: Home, Ranks, Shop, Settings, How to play, and the Pause and Game Over cards, in the "Orbit"
+ * style (see [Ui]). Plain Android views over the game surface, so text, buttons and scrolling behave like the rest of the phone. It never touches
+ * the sim: it is told what state the game is in ([onGameState], on the UI thread) and calls back through [Host].
+ *
+ * Finding your way: Missions, Locker, Home, Ranks and Shop are the five tabs of the bar at the bottom ([TABS]). Every other page is opened from
+ * one of them, shows a Back arrow instead of the bar, and goes back to the page it was opened from.
  *
  * While the game is being played the whole layer is GONE, so every touch reaches the game view.
  */
@@ -161,6 +162,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
 
     private enum class Screen { HOME, HOWTO, SETTINGS, RANKS, SHOP, DAILY, MISSIONS, LOCKER, SECTORS, PILOT }
 
+    private val trail = ArrayList<Screen>() // the pages under the one on show, for Back; empty on a tab
     private val scroll = ScrollView(ctx)
     private val holder = FrameLayout(ctx)
     private val scrim = View(ctx)
@@ -172,6 +174,8 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
     private var panelWidth = 0
     private var compact = false // a short window (small phone, landscape, split screen): smaller logo and tiles so the Home screen fits without scrolling
     private var counter: ValueAnimator? = null
+    private var pausedScore = 0
+    private var pausedStreak = 0
     private var openAfterMenu: Screen? = null // a screen to land on when the game reports the menu (set by Game Over's Ranks button)
     private var instant = false // the next screen swap skips the fade (flicking through the orbs)
     private var lockerKind = "ORB"
@@ -182,9 +186,12 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
     private var modal: View? = null // the pilot-name sheet over the current page, when open
     private val pageHost = LinearLayout(ctx) // the pages: a fixed header, a body that scrolls and an optional bar at the bottom
     private var pageScroll: ScrollView? = null
-    private var pageHeader: LinearLayout? = null
+    private var pageHeader: View? = null
     private var pageBottom: FrameLayout? = null
     private var pageBodyWrap: FrameLayout? = null
+    private var pageNav: View? = null
+    private var pageOnShow: Page? = null
+    private var shownScreen: Screen? = null // what [pageScroll] holds, so building the same page again keeps its place
     private var insetL = 0
     private var insetT = 0
     private var insetR = 0
@@ -233,24 +240,28 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
     private fun applyPageInsets() {
         pageHost.setPadding(insetL, 0, insetR, 0)
         pageHeader?.setPadding(0, insetT, 0, 0)
-        pageBottom?.setPadding(0, 0, 0, insetB)
-        pageBodyWrap?.setPadding(0, 0, 0, if (pageBottom == null) insetB else 0)
+        // the lowest bar takes the navigation bar's height; with a banner below it, the banner's room already covers it
+        val low = if (host.bannerSpace) 0 else insetB
+        pageNav?.setPadding(0, 0, 0, low)
+        pageBottom?.setPadding(0, 0, 0, if (pageNav == null) low else 0)
+        pageBodyWrap?.setPadding(0, 0, 0, if (pageBottom == null && pageNav == null) low else 0)
     }
 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
         super.onSizeChanged(w, h, ow, oh)
         panelWidth = minOf(w - Ui.dp(context, 40f), Ui.dp(context, 400f))
         val hDp = h / resources.displayMetrics.density
-        val wasCompact = compact
         compact = hDp < 700f
-        if (compact != wasCompact && visibility == VISIBLE && kind == MENU && screen == Screen.HOME) goto(Screen.HOME)
         for (i in 0 until holder.childCount) {
             val c = holder.getChildAt(i)
             (c.layoutParams as LayoutParams).width = panelWidth
             c.requestLayout()
         }
-        // a page is built for one window size (its width and the height of the Locker stage): a turn or an unfold builds it again
-        if (ow > 0 && (w != ow || h != oh) && visibility == VISIBLE && kind == MENU && screen != Screen.HOME) { instant = true; goto(screen) }
+        if (ow > 0 && (w != ow || h != oh) && visibility == VISIBLE) {
+            // a page is built for one window size (its width and the height of the Locker stage): a turn or an unfold builds it again. The
+            // result of a run is only fitted to the new width: building it records the run, which must happen once.
+            if (kind == MENU) { instant = true; goto(screen) } else if (kind == OVER) fitPage()
+        }
     }
 
     // ---- state from the game (UI thread) -------------------------------------------------------------------------
@@ -270,16 +281,21 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
                 dimBackground(false)
                 val target = openAfterMenu ?: Screen.HOME
                 openAfterMenu = null
+                trail.clear()
+                screen = Screen.HOME
+                shownScreen = null
                 goto(target)
             }
             PAUSED -> {
                 dimBackground(true)
+                pausedScore = score
+                pausedStreak = streak
                 show(buildPause(score, streak))
             }
             OVER -> {
                 if (was == OVER) return
                 dimBackground(true)
-                show(buildOver(score, streak, outcome, score2, duel))
+                showPage(buildOver(score, streak, outcome, score2, duel))
             }
         }
     }
@@ -296,19 +312,27 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         if (visibility != VISIBLE) return false
         if (modal != null) { closeModal(); return true }
         return when (kind) {
-            MENU -> if (screen != Screen.HOME) { goto(Screen.HOME); true } else false
+            MENU -> if (screen != Screen.HOME) { back(); true } else false
             PAUSED -> { host.resume(); true }
             OVER -> { settleHeld(); host.leaveGameOver(false); host.toMenu(); true }
             else -> false
         }
     }
 
+    /** Back to the page this one was opened from; from a tab, to Home. */
+    private fun back() {
+        val to = if (trail.isEmpty()) Screen.HOME else trail.removeAt(trail.size - 1)
+        screen = to
+        goto(to)
+    }
+
     private fun goto(s: Screen) {
         closeModal()
+        if (s in TABS) trail.clear() else if (s != screen) trail.add(screen)
         screen = s
         token++
         when (s) {
-            Screen.HOME -> { dimBackground(false); show(buildHome()) }
+            Screen.HOME -> showPage(buildHome())
             Screen.HOWTO -> showPage(buildHowTo())
             Screen.SETTINGS -> showPage(buildSettings())
             Screen.RANKS -> showPage(buildRanks())
@@ -331,102 +355,142 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
             panel.alpha = 0f
             panel.translationY = Ui.dp(context, 14f).toFloat()
         }
-        // Home fills the window (its picture takes the slack), so it can never be taller than the screen; the other cards wrap and scroll
-        val home = kind == MENU && screen == Screen.HOME
-        holder.addView(panel, LayoutParams(if (panelWidth > 0) panelWidth else Ui.dp(context, 340f), if (home) LayoutParams.MATCH_PARENT else LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL or (if (kind == MENU && screen != Screen.HOME) Gravity.TOP else Gravity.CENTER_VERTICAL)))
+        holder.addView(panel, LayoutParams(if (panelWidth > 0) panelWidth else Ui.dp(context, 340f), LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         visibility = VISIBLE
         if (!still) panel.animate().alpha(1f).translationY(0f).setDuration(220).start()
     }
 
     /**
-     * What a page is made of: a [title] in a header with a Back arrow on the left and an optional [right] view; an optional [sub] strip fixed
-     * under the header (tabs); the [body], which scrolls; and an optional [bottom] bar that stays put under it (the one button of the page).
-     * [bleed] lets the body use the whole window width (the Locker stage) instead of a column with 18 dp sides.
+     * What a page is made of: a [title] at the left of a header (null for a page with no header: Home and the result of a run), after a Back arrow
+     * unless the page is a tab, and an optional [right] view; an optional [sub] strip fixed under the header (tabs); an optional [pinned] block that stays
+     * put above the scrolling part (the Locker stage); the [body], which scrolls when it is taller than the window and is [centred] or
+     * stretched to it otherwise; and an optional [bottom] bar for the one button of the page.
      */
-    private class Page(val title: String, val body: LinearLayout, val right: View? = null, val sub: View? = null, val subBleed: Boolean = false, val bottom: View? = null, val bleed: Boolean = false)
+    private class Page(
+        val title: String?,
+        val body: LinearLayout,
+        val right: View? = null,
+        val sub: View? = null,
+        val pinned: View? = null,
+        val bottom: View? = null,
+        val centred: Boolean = false,
+    )
 
     private fun layerW(): Int = if (width > 0) width else resources.displayMetrics.widthPixels
     private fun layerH(): Int = if (height > 0) height else resources.displayMetrics.heightPixels
 
-    /** The width of a page's column: the window less 18 dp a side, never wider than 440 dp, so a tablet or an unfolded phone gets a centred column. */
-    private fun columnWidth(bleed: Boolean): Int {
-        val avail = layerW() - insetL - insetR
-        return if (bleed) minOf(avail, Ui.dp(context, 520f)) else minOf(avail - Ui.dp(context, 36f), Ui.dp(context, 440f))
+    /** The width of a page's column: the window less 16 dp a side, never wider than 480 dp, so a tablet or an unfolded phone gets a centred column. */
+    private fun columnWidth(): Int = minOf(layerW() - insetL - insetR - Ui.dp(context, 32f), Ui.dp(context, 480f))
+
+    /** Gives the column and the bars of the page on show the width of the window as it is now. */
+    private fun fitPage() {
+        val p = pageOnShow ?: return
+        for (v in listOf(p.body, p.bottom)) if (v != null) {
+            v.layoutParams?.width = columnWidth()
+            v.requestLayout()
+        }
     }
 
     private fun showPage(p: Page) {
         val still = instant
         instant = false
-        scrim.setBackgroundColor(Theme.alpha(Theme.VOID_EDGE, 0.66f))
+        val menu = kind == MENU
+        val tab = menu && screen in TABS
+        val again = menu && shownScreen == screen
+        val keepY = if (again) pageScroll?.scrollY ?: 0 else 0
+        val sameBar = tab && pageNav != null
+        shownScreen = if (menu) screen else null
+        pageOnShow = p
+        if (menu) scrim.setBackgroundColor(if (screen == Screen.HOME) Color.TRANSPARENT else Theme.alpha(Theme.VOID_EDGE, 0.72f))
         scroll.visibility = GONE
         holder.removeAllViews()
         pageHost.removeAllViews()
-        val colW = columnWidth(p.bleed)
-        val barW = columnWidth(false)
-
-        // header: Back on the left, the title in the middle, [right] on the right, a hairline under it
-        val header = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Theme.alpha(Theme.VOID_EDGE, 0.55f)) }
-        val row = FrameLayout(context)
-        val inner = FrameLayout(context)
-        val back = FrameLayout(context).apply {
-            isClickable = true
-            contentDescription = "Back"
-            setOnClickListener { if (Ui.haptics) performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY); goto(Screen.HOME) }
-            addView(IconView(context, Icon.BACK, Ui.TEXT), FrameLayout.LayoutParams(Ui.dp(context, 24f), Ui.dp(context, 24f), Gravity.CENTER))
+        val colW = columnWidth()
+        val rowLp = { LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT) }
+        fun column(v: View, top: Float, bottom: Float): FrameLayout = FrameLayout(context).also {
+            it.addView(v, FrameLayout.LayoutParams(colW, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL).also { lp -> lp.topMargin = Ui.dp(context, top); lp.bottomMargin = Ui.dp(context, bottom) })
         }
-        inner.addView(back, FrameLayout.LayoutParams(Ui.dp(context, 48f), Ui.dp(context, 56f), Gravity.START or Gravity.CENTER_VERTICAL).also { it.leftMargin = Ui.dp(context, 4f) })
-        inner.addView(Ui.display(context, p.title.uppercase(), 17f, Ui.TEXT, 0.12f).also { it.maxLines = 1 }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
-        p.right?.let { inner.addView(it, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.CENTER_VERTICAL).also { lp -> lp.rightMargin = Ui.dp(context, 18f) }) }
-        row.addView(inner, FrameLayout.LayoutParams(minOf(layerW() - insetL - insetR, Ui.dp(context, 520f)), Ui.dp(context, 56f), Gravity.CENTER_HORIZONTAL))
-        header.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        header.addView(Ui.rule(context))
+
+        // header: the title at the left, after Back when there is somewhere to go back to
+        val header = FrameLayout(context)
+        if (p.title != null) {
+            val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            if (!tab) row.addView(FrameLayout(context).apply {
+                isClickable = true
+                isFocusable = true
+                contentDescription = "Back"
+                Ui.pressable(this)
+                setOnClickListener { if (Ui.haptics) performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY); this@UiLayer.back() }
+                addView(IconView(context, Icon.BACK, Ui.TEXT), FrameLayout.LayoutParams(Ui.dp(context, 26f), Ui.dp(context, 26f), Gravity.CENTER))
+            }, LinearLayout.LayoutParams(Ui.dp(context, 48f), Ui.dp(context, 48f)).also { it.leftMargin = -Ui.dp(context, 12f) })
+            row.addView(Ui.display(context, p.title, if (tab) 25f else 20f, gravity = Gravity.START).also { it.maxLines = 1; it.ellipsize = android.text.TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            p.right?.let { row.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { lp -> lp.leftMargin = Ui.dp(context, 8f) }) }
+            header.addView(row, FrameLayout.LayoutParams(colW, Ui.dp(context, if (compact) 56f else 64f), Gravity.CENTER_HORIZONTAL))
+        }
         pageHeader = header
-        pageHost.addView(header, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-
-        // the strip of tabs under the header
-        p.sub?.let { sub ->
-            val strip = FrameLayout(context)
-            if (p.subBleed) {
-                strip.addView(sub, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
-            } else {
-                strip.setPadding(0, Ui.dp(context, 12f), 0, Ui.dp(context, 4f))
-                strip.addView(sub, FrameLayout.LayoutParams(barW, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL))
-            }
-            pageHost.addView(strip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        }
+        pageHost.addView(header, rowLp())
+        p.sub?.let { pageHost.addView(column(it, 0f, 8f), rowLp()) }
+        // on a very short window (a phone on its side) nothing can afford to stay put, so the pinned block scrolls with the rest
+        val pin = p.pinned != null && layerH() >= Ui.dp(context, 560f)
+        if (pin) pageHost.addView(column(p.pinned!!, 0f, 8f), rowLp())
 
         // the body, which scrolls
         val sv = ScrollView(context).apply { isVerticalScrollBarEnabled = false; overScrollMode = OVER_SCROLL_NEVER; isFillViewport = true }
         val wrap = FrameLayout(context)
-        p.body.setPadding(0, if (p.bleed) 0 else Ui.dp(context, 16f), 0, if (p.bleed) Ui.dp(context, 20f) else Ui.dp(context, 28f))
-        wrap.addView(p.body, FrameLayout.LayoutParams(colW, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+        p.body.setPadding(0, Ui.dp(context, 8f), 0, Ui.dp(context, if (menu && screen == Screen.HOME) 12f else 24f))
+        if (p.pinned != null && !pin) p.body.addView(full(p.pinned), 0)
+        wrap.addView(p.body, FrameLayout.LayoutParams(colW, if (p.centred) FrameLayout.LayoutParams.WRAP_CONTENT else FrameLayout.LayoutParams.MATCH_PARENT, Gravity.CENTER))
         sv.addView(wrap, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        if (keepY > 0) sv.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+            override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or: Int, ob: Int) {
+                sv.removeOnLayoutChangeListener(this)
+                sv.scrollTo(0, keepY)
+            }
+        })
         pageScroll = sv
         pageBodyWrap = wrap
         pageHost.addView(sv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        // the bar that stays under the body
-        pageBottom = null
-        p.bottom?.let { bottom ->
-            val bar = FrameLayout(context)
-            bar.setBackgroundColor(Theme.alpha(Theme.VOID_EDGE, 0.82f))
-            bar.addView(bottom, FrameLayout.LayoutParams(barW, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL).also { it.topMargin = Ui.dp(context, 12f); it.bottomMargin = Ui.dp(context, 12f) })
-            pageBottom = bar
-            pageHost.addView(Ui.rule(context))
-            pageHost.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        }
+        // the bar with the page's one button, then the tabs
+        pageBottom = p.bottom?.let { column(it, 8f, 12f) }
+        pageBottom?.let { pageHost.addView(it, rowLp()) }
+        pageNav = if (tab) navBar() else null
+        pageNav?.let { pageHost.addView(it, rowLp()) }
         // room for the banner, when one is on
-        if (host.bannerSpace) pageHost.addView(View(context), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, host.bannerSpaceDp)))
+        if (menu && host.bannerSpace) pageHost.addView(View(context), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, host.bannerSpaceDp)))
         applyPageInsets()
         pageHost.visibility = VISIBLE
         visibility = VISIBLE
-        if (!still) {
-            pageHost.alpha = 0f
-            pageHost.translationY = Ui.dp(context, 10f).toFloat()
-            pageHost.animate().alpha(1f).translationY(0f).setDuration(200).start()
-        } else {
-            pageHost.alpha = 1f
-            pageHost.translationY = 0f
+        // the page comes in; the tab bar stays where it is, so only what changed moves
+        for (i in 0 until pageHost.childCount) {
+            val v = pageHost.getChildAt(i)
+            if (still || again || (sameBar && v === pageNav)) continue
+            v.alpha = 0f
+            v.translationY = Ui.dp(context, 10f).toFloat()
+            v.animate().alpha(1f).translationY(0f).setDuration(200).start()
+        }
+    }
+
+    /** The five tabs. Missions carries the number of rewards waiting to be claimed. */
+    private fun navBar(): FrameLayout {
+        val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        for (t in TABS) {
+            val (icon, name) = when (t) {
+                Screen.MISSIONS -> Icon.TARGET to "Missions"
+                Screen.LOCKER -> Icon.LOCKER to "Locker"
+                Screen.RANKS -> Icon.TROPHY to "Ranks"
+                Screen.SHOP -> Icon.BAG to "Shop"
+                else -> Icon.ORBIT to "Home"
+            }
+            val item = NavItem(context, icon, name, if (t == Screen.MISSIONS) host.missions().count { it.done && !it.claimed } else 0, compact)
+            item.isSelected = t == screen
+            item.setOnClickListener { if (t == screen) pageScroll?.smoothScrollTo(0, 0) else goto(t) }
+            row.addView(item, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        return FrameLayout(context).apply {
+            setBackgroundColor(Theme.SLATE)
+            isClickable = true
+            addView(row, FrameLayout.LayoutParams(minOf(layerW() - insetL - insetR, Ui.dp(context, 520f)), FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL))
         }
     }
 
@@ -458,31 +522,21 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         background = Ui.glass(context, border)
     }
 
-    private fun bannerPad(c: LinearLayout) {
-        if (host.bannerSpace) c.addView(Ui.gap(context, host.bannerSpaceDp))
+    /** Silences effects and music together; the two separate switches are in Settings. */
+    private fun muteButton(sizeDp: Float): RoundButton = RoundButton(context, if (host.muteAll) Icon.SPEAKER_OFF else Icon.SPEAKER, sizeDp).also {
+        it.contentDescription = if (host.muteAll) "All sound muted, tap to unmute" else "Sound on, tap to mute everything"
+        it.setOnClickListener { _ -> host.muteAll = !host.muteAll; refresh() }
     }
 
-    /** A currency count: a glass pill with the icon, then the number in monospace. Star Shards are cyan, Rubies are ink (gold is kept for prestige). */
-    private fun currencyChip(icon: Icon, color: Int, n: Long, what: String, textSp: Float, iconDp: Float): LinearLayout = LinearLayout(context).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        setPadding(Ui.dp(context, 10f), Ui.dp(context, 6f), Ui.dp(context, 12f), Ui.dp(context, 6f))
-        background = Ui.glass(context)
-        contentDescription = "$what $n"
-        addView(IconView(context, icon, color), LinearLayout.LayoutParams(Ui.dp(context, iconDp), Ui.dp(context, iconDp)))
-        addView(Ui.num(context, Ui.grouped(n.toInt()), textSp, Ui.TEXT).also { it.setPadding(Ui.dp(context, 6f), 0, 0, 0) })
+    private fun musicButton(sizeDp: Float): RoundButton = RoundButton(context, if (host.musicOn && !host.muteAll) Icon.MUSIC else Icon.MUSIC_OFF, sizeDp).also {
+        it.contentDescription = if (host.musicOn) "Music on, tap to turn off" else "Music off, tap to turn on"
+        it.setOnClickListener { _ -> host.musicOn = !host.musicOn; refresh() }
     }
 
-    /** The small sound controls shared by the menu bars: music on/off, and mute everything. Rebuilds the screen so the icons change. */
-    private fun soundButtons(row: LinearLayout, sizeDp: Float) {
-        row.addView(RoundButton(context, if (host.musicOn && !host.muteAll) Icon.MUSIC else Icon.MUSIC_OFF, sizeDp).also {
-            it.contentDescription = if (host.musicOn) "Music on, tap to turn off" else "Music off, tap to turn on"
-            it.setOnClickListener { host.musicOn = !host.musicOn; instant = true; goto(screen) }
-        })
-        row.addView(RoundButton(context, if (host.muteAll) Icon.SPEAKER_OFF else Icon.SPEAKER, sizeDp).also {
-            it.contentDescription = if (host.muteAll) "All sound muted, tap to unmute" else "Sound on, tap to mute everything"
-            it.setOnClickListener { host.muteAll = !host.muteAll; instant = true; goto(screen) }
-        })
+    /** Builds what is on show again in place, so a control that was just used shows its new state. */
+    private fun refresh() {
+        instant = true
+        if (kind == PAUSED) show(buildPause(pausedScore, pausedStreak)) else goto(screen)
     }
 
     private fun sectorName(score: Int): String = String.format("%02d", Tuning.tierOf(score) + 1)
@@ -493,84 +547,114 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
 
     // ---- Home ----------------------------------------------------------------------------------------------------------------
 
-    private fun buildHome(): LinearLayout {
+    private fun buildHome(): Page {
         val c = column()
-        // top bar: the Star Shards and Rubies on the left, sound, help and settings on the right
+        // top row: what you can spend on the left; mute and settings on the right (help and the music switch are in Settings)
         val top = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        top.addView(currencyChip(Icon.GEM, Ui.ACCENT, host.shards, "Star Shards", 14f, 16f).also { it.setOnClickListener { goto(Screen.SHOP) } })
-        top.addView(currencyChip(Icon.RUBY, Ui.TEXT, host.rubies, "Rubies", 14f, 16f).also { it.setOnClickListener { goto(Screen.SHOP) } }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.leftMargin = Ui.dp(context, 6f) })
+        top.addView(wallet())
         top.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
-        soundButtons(top, 38f)
-        top.addView(RoundButton(context, Icon.HELP, 38f).also { it.setOnClickListener { goto(Screen.HOWTO) } })
-        top.addView(RoundButton(context, Icon.GEAR, 38f).also { it.setOnClickListener { goto(Screen.SETTINGS) } })
+        top.addView(muteButton(48f))
+        top.addView(RoundButton(context, Icon.GEAR).also { it.contentDescription = "Settings"; it.setOnClickListener { goto(Screen.SETTINGS) } }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.leftMargin = Ui.dp(context, 8f) })
         c.addView(full(top))
+        val v = host.dailyView()
+        val play = GlowButton(context, "Play", GlowButton.Kind.HERO, Icon.PLAY).also {
+            if (compact) it.heightDp = 62f
+            it.setOnClickListener { if (store.coachDone) host.play() else showCoach(true) { host.play() } }
+        }
+        val daily = GlowButton(context, "Daily seed", GlowButton.Kind.SECONDARY, Icon.CALENDAR, dailyStatus(v)).also { it.heightDp = 58f; it.setOnClickListener { goto(Screen.DAILY) } }
 
-        c.addView(Wordmark(context), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, if (compact) 46f else 62f)).also { it.topMargin = Ui.dp(context, 8f) })
-        c.addView(Ui.label(context, "Space arcade", Ui.DIM, Ui.MICRO))
+        // a phone on its side has no height for the emblem: the ways to play come first, side by side, so Play never needs a scroll
+        if (layerH() < Ui.dp(context, 480f)) {
+            daily.heightDp = 62f
+            val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+            row.addView(weighted(play, 0f, 5f))
+            row.addView(weighted(daily, 5f, 0f))
+            c.addView(full(row, 14f))
+            c.addView(full(reachCard(), 12f))
+            return Page(null, c)
+        }
+
+        c.addView(Wordmark(context), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, if (compact) 56f else 84f)).also { it.topMargin = Ui.dp(context, if (compact) 0f else 12f) })
         // the emblem takes whatever height is left, so a short screen only makes it smaller
         val art = HomeVideoArt.create(context)
-        art.minimumHeight = Ui.dp(context, 96f)
+        art.minimumHeight = Ui.dp(context, 120f)
         c.addView(art, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        // how deep you have been: a BEST pill with a gold dot that opens the sector list
+        c.addView(full(reachCard(), 8f))
+        c.addView(full(play, 12f))
+        // a duel needs a wide screen, so it is only offered where it can be played
+        if (host.duelAvailable) {
+            val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+            row.addView(weighted(daily, 0f, 5f))
+            row.addView(weighted(GlowButton(context, "Duel", GlowButton.Kind.SECONDARY, Icon.DUEL, "Two players").also { it.heightDp = 58f; it.setOnClickListener { host.duel() } }, 5f, 0f))
+            c.addView(full(row, 10f))
+        } else c.addView(full(daily, 10f))
+        return Page(null, c)
+    }
+
+    /** What today's Daily Seed has waiting, in a few words. */
+    private fun dailyStatus(v: DailyView): String = when (v.access) {
+        DailyView.FREE -> "Today's run is waiting"
+        DailyView.GRANTED -> "One extra attempt ready"
+        else -> if (v.bestToday > 0) "Best today " + Ui.grouped(v.bestToday) else "Done for today"
+    }
+
+    /** How deep the pilot has been and how far the next sector is; opens the Sectors list. */
+    private fun reachCard(): View {
         val best = store.best
-        val reach = LinearLayout(context).apply {
+        val cur = Tuning.tierOf(best)
+        val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(Ui.dp(context, 16f), 0, Ui.dp(context, 12f), 0)
+            setPadding(Ui.dp(context, 10f), Ui.dp(context, 8f), Ui.dp(context, 14f), Ui.dp(context, 8f))
             background = Ui.glass(context)
             isClickable = true
-            contentDescription = "Sectors"
+            isFocusable = true
             setOnClickListener { goto(Screen.SECTORS) }
         }
-        reach.addView(View(context).apply { background = Ui.swatch(context, Ui.GOLD, 4f) }, LinearLayout.LayoutParams(Ui.dp(context, 8f), Ui.dp(context, 8f)).also { it.rightMargin = Ui.dp(context, 10f) })
-        reach.addView(Ui.label(context, "Best", Ui.GOLD, 11f))
-        reach.addView(Ui.num(context, if (best > 0) Ui.grouped(best) else "-", 16f, Ui.TEXT, Gravity.START).also { it.setPadding(Ui.dp(context, 10f), 0, 0, 0) })
-        reach.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
-        reach.addView(Ui.label(context, "Sector " + (if (best > 0) sectorName(best) else "01"), Ui.DIM, 10f))
-        reach.addView(IconView(context, Icon.BACK, Ui.FAINT).also { it.rotation = 180f }, LinearLayout.LayoutParams(Ui.dp(context, 20f), Ui.dp(context, 20f)).also { it.leftMargin = Ui.dp(context, 4f) })
-        c.addView(reach, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, if (compact) 40f else 46f)).also { it.topMargin = Ui.dp(context, 8f) })
-
-        c.addView(full(GlowButton(context, "PLAY", GlowButton.Kind.HERO, Icon.PLAY).also {
-            if (compact) it.heightDp = 54f
-            it.setOnClickListener { if (store.coachDone) host.play() else showCoach(true) { host.play() } }
-        }, if (compact) 8f else 12f))
-        val rowA = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-        rowA.addView(weighted(GlowButton(context, "DAILY SEED", GlowButton.Kind.SECONDARY, Icon.CALENDAR).also { it.heightDp = if (compact) 42f else 46f; it.setOnClickListener { goto(Screen.DAILY) } }, 0f, 3f))
-        rowA.addView(weighted(GlowButton(context, "DUEL", GlowButton.Kind.SECONDARY, Icon.DUEL).also { b ->
-            b.heightDp = if (compact) 42f else 46f
-            b.dimmed = !host.duelAvailable
-            b.setOnClickListener {
-                if (host.duelAvailable) host.duel()
-                else Toast.makeText(context, "Duels need a wide screen: unfold your phone or use a tablet.", Toast.LENGTH_LONG).show()
-            }
-        }, 3f, 0f))
-        c.addView(full(rowA, 2f))
-        val ready = host.missions().count { it.done && !it.claimed }
-        val dock = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-        val th = if (compact) 54f else 62f
-        dock.addView(weighted(Tile(context, Icon.TROPHY, "Ranks", Ui.ACCENT, th).also { it.setOnClickListener { goto(Screen.RANKS) } }, 0f, 3f))
-        dock.addView(weighted(Tile(context, Icon.TARGET, "Missions", Ui.ACCENT, th, badge = ready).also { it.setOnClickListener { goto(Screen.MISSIONS) } }, 3f, 3f))
-        dock.addView(weighted(Tile(context, Icon.LOCKER, "Locker", Ui.ACCENT, th).also { it.setOnClickListener { goto(Screen.LOCKER) } }, 3f, 3f))
-        dock.addView(weighted(Tile(context, Icon.BAG, "Shop", Ui.ACCENT, th).also { it.setOnClickListener { goto(Screen.SHOP) } }, 3f, 0f))
-        c.addView(full(dock, 8f))
-        if (!compact) {
-            c.addView(Ui.gap(context, 10f))
-            c.addView(Ui.label(context, "v" + BuildConfig.VERSION_NAME, Ui.FAINT, Ui.MICRO))
+        Ui.pressable(row)
+        row.addView(gauge(context, ArcGauge(context, sectorFrac(best)), Ui.text(context, (cur + 1).toString(), 16f, bold = true)))
+        val words = column().apply { gravity = Gravity.START }
+        words.addView(Ui.text(context, SectorNotes.WORLD_NAMES[book.worldOf(cur)], 16f, bold = true, gravity = Gravity.START))
+        words.addView(full(Ui.text(context, toNextSector(best), 13f, Ui.DIM, gravity = Gravity.START), 3f))
+        row.addView(words, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).also { it.leftMargin = Ui.dp(context, 10f) })
+        if (best > 0) {
+            val b = column().apply { gravity = Gravity.END }
+            b.addView(Ui.label(context, "Best", Ui.GOLD))
+            b.addView(Ui.num(context, Ui.grouped(best), 20f, Ui.TEXT, Gravity.END).also { it.setPadding(0, Ui.dp(context, 2f), 0, 0) })
+            row.addView(b)
         }
-        bannerPad(c)
-        return c
+        row.addView(IconView(context, Icon.BACK, Ui.FAINT).also { it.rotation = 180f }, LinearLayout.LayoutParams(Ui.dp(context, 20f), Ui.dp(context, 20f)).also { it.leftMargin = Ui.dp(context, 8f) })
+        row.contentDescription = "Sectors. Sector " + (cur + 1) + ", " + toNextSector(best) + (if (best > 0) ", best score $best" else "")
+        return row
     }
+
+    /** How far [score] is from the start of its sector (0) to the start of the next one (1). */
+    private fun sectorFrac(score: Int): Float {
+        val from = Tuning.TIER_FROM
+        val cur = Tuning.tierOf(score)
+        return if (cur + 1 >= from.size) 1f else (score - from[cur]).toFloat() / (from[cur + 1] - from[cur]).coerceAtLeast(1)
+    }
+
+    private fun toNextSector(score: Int): String {
+        val from = Tuning.TIER_FROM
+        val cur = Tuning.tierOf(score)
+        if (cur + 1 >= from.size) return "The final sector"
+        val left = from[cur + 1] - score
+        return left.toString() + (if (left == 1) " point to sector " else " points to sector ") + (cur + 2)
+    }
+
+    private fun wallet(): View = walletPill(context, host.shards, host.rubies).also { it.setOnClickListener { goto(Screen.SHOP) } }
 
     // ---- Sectors -------------------------------------------------------------------------------------------------------------
 
     /** One of the three medal counts at the top of the Sectors page: the medal's name over its count, both in the medal's colour. */
     private fun medalCard(label: String, n: Int, color: Int): LinearLayout = column().apply {
         val p = Ui.dp(context, 10f)
-        setPadding(p, Ui.dp(context, 12f), p, Ui.dp(context, 12f))
+        setPadding(p, Ui.dp(context, 14f), p, Ui.dp(context, 14f))
         background = Ui.glass(context)
-        addView(Ui.label(context, label, color, 10.5f))
-        addView(Ui.num(context, n.toString(), 19f, color).also { it.setPadding(0, Ui.dp(context, 4f), 0, 0) })
+        addView(Ui.label(context, label, color))
+        addView(Ui.num(context, n.toString(), 24f, Ui.TEXT).also { it.setPadding(0, Ui.dp(context, 4f), 0, 0) })
     }
 
     private fun buildSectors(): Page {
@@ -585,19 +669,19 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         world = world.coerceIn(0, book.worlds - 1)
         sectorWorld = world
 
-        c.addView(full(Ui.text(context, "Your score sets your sector. Medals come from runs without a continue.", 12.5f, Ui.DIM, gravity = Gravity.START).also { it.setLineSpacing(0f, 1.15f) }))
+        c.addView(full(Ui.text(context, "Your score sets your sector. Medals come from runs without a continue.", 14f, Ui.DIM, gravity = Gravity.START).also { it.setLineSpacing(0f, 1.15f) }))
         val chips = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         chips.addView(weighted(medalCard("Gold", m.count { it >= SectorBook.GOLD }, Ui.GOLD), 0f, 4f))
         chips.addView(weighted(medalCard("Silver", m.count { it == SectorBook.SILVER }, Ui.SILVER), 4f, 4f))
         chips.addView(weighted(medalCard("Bronze", m.count { it == SectorBook.BRONZE }, Ui.BRONZE), 4f, 0f))
         c.addView(full(chips, 12f))
-        c.addView(full(SegBar(context, (1..book.worlds).map { it.toString() }, world, SegBar.Style.PILL) { i -> sectorWorld = i; instant = true; goto(Screen.SECTORS) }, 12f))
+        c.addView(full(SegBar(context, (1..book.worlds).map { it.toString() }, world, SegBar.Style.JOINED) { i -> sectorWorld = i; instant = true; goto(Screen.SECTORS) }, 12f))
 
         val open = book.isOpen(world, m, streak)
         val wTop = world * Tuning.PER_WORLD
         val wCard = card(16f).apply { gravity = Gravity.START }
         val titleRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        titleRow.addView(Ui.label(context, "World " + (world + 1) + "  ·  " + SectorNotes.WORLD_NAMES[world], if (open) Ui.TEXT else Ui.DIM, 12f).also { it.gravity = Gravity.START }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        titleRow.addView(Ui.display(context, SectorNotes.WORLD_NAMES[world], 17f, if (open) Ui.TEXT else Ui.DIM).also { it.gravity = Gravity.START }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         if (!open) titleRow.addView(IconView(context, Icon.LOCK, Ui.DIM), LinearLayout.LayoutParams(Ui.dp(context, 18f), Ui.dp(context, 18f)))
         wCard.addView(titleRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         val inWorld = cur / Tuning.PER_WORLD
@@ -607,11 +691,12 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         wCard.addView(SectorTrack(context, node, fr, 24f), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.topMargin = Ui.dp(context, 8f) })
         if (!open) {
             val (have, need) = book.gate(world, m, streak)
-            wCard.addView(Ui.text(context, "To earn medals here: " + book.gateText(world), 12.5f, Ui.TEXT, gravity = Gravity.START).also { it.setPadding(0, Ui.dp(context, 10f), 0, 0); it.setLineSpacing(0f, 1.15f) })
+            wCard.addView(Ui.text(context, "To earn medals here: " + book.gateText(world), 13f, Ui.TEXT, gravity = Gravity.START).also { it.setPadding(0, Ui.dp(context, 10f), 0, 0); it.setLineSpacing(0f, 1.15f) })
             wCard.addView(full(Meter(context, have, need), 8f))
-            wCard.addView(Ui.text(context, "$have / $need. You can still play these sectors; they just earn no medals until this is done.", 11.5f, Ui.DIM, gravity = Gravity.START).also { it.setPadding(0, Ui.dp(context, 6f), 0, 0); it.setLineSpacing(0f, 1.15f) })
+            wCard.addView(Ui.text(context, "$have / $need. You can still play these sectors; they just earn no medals until this is done.", 13f, Ui.DIM, gravity = Gravity.START).also { it.setPadding(0, Ui.dp(context, 6f), 0, 0); it.setLineSpacing(0f, 1.15f) })
         }
         c.addView(full(wCard, 12f))
+        val list = glassColumn(context)
         for (k in wTop until minOf(from.size, wTop + Tuning.PER_WORLD)) {
             val state = when {
                 !open -> SectorRow.LOCKED
@@ -619,9 +704,10 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
                 best > 0 && k < cur -> SectorRow.REACHED
                 else -> SectorRow.AHEAD
             }
-            c.addView(full(SectorRow(context, String.format("%02d", k + 1), SectorNotes.of(k), from[k], state, m[k]), 8f))
+            list.addView(full(SectorRow(context, (k + 1).toString(), SectorNotes.of(k), from[k], state, m[k]).also { it.last = k == minOf(from.size, wTop + Tuning.PER_WORLD) - 1 }))
         }
-        return Page("Sectors", c, right = Ui.num(context, (if (best > 0) cur + 1 else 0).toString() + " / " + from.size, 14f, Ui.GOLD))
+        c.addView(full(list, 12f))
+        return Page("Sectors", c, right = Ui.num(context, (if (best > 0) cur + 1 else 0).toString() + " of " + from.size, 15f, Ui.DIM))
     }
 
     // ---- Guided first run ----------------------------------------------------------------------------------------------
@@ -644,29 +730,25 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
     private fun buildHowTo(): Page {
         val c = column()
         val steps = arrayOf(
-            Triple("Orbit", "You circle a planet. Its ring keeps shrinking, and if it reaches the core you are out.", Ui.ACCENT),
-            Triple("Tap to leap", "Tap to fly off the ring in a straight line. Time it so you aim at the next planet.", Ui.TEXT),
-            Triple("Lock on, skip for more", "Reach a planet's ring to lock on and score 1. Skip one and score 3 and build a streak.", Ui.GOLD),
-            Triple("Sweet spot", "Release inside the gold arc for a speed boost and a one-hit shield.", Ui.GOLD),
-            Triple("Dangers & help", "Red asteroids end the run. Wells bend your path. Comets give you a ride. 5 skips in a row is FEVER: double points.", Ui.ACCENT),
+            Pair("Orbit", "You circle a planet. Its ring keeps shrinking, and if it reaches the core you are out."),
+            Pair("Tap to leap", "Tap to fly off the ring in a straight line. Time it so you aim at the next planet."),
+            Pair("Lock on, skip for more", "Reach a planet's ring to lock on and score 1. Skip one and score 3 and build a streak."),
+            Pair("Sweet spot", "Release inside the gold arc for a speed boost and a one-hit shield."),
+            Pair("Dangers and help", "Red asteroids end the run. Wells bend your path. Comets give you a ride. 5 skips in a row is Fever: double points."),
         )
+        val list = glassColumn(context)
         for (i in steps.indices) {
-            val row = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                val p = Ui.dp(context, 14f)
-                setPadding(p, p, p, p)
-                background = Ui.glass(context)
-            }
+            val row = ListRow(context).also { it.last = i == steps.size - 1 }
             row.addView(HowToArt(context, i))
-            val col = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(Ui.dp(context, 14f), 0, 0, 0) }
-            col.addView(Ui.display(context, steps[i].first.uppercase(), 13.5f, steps[i].third, 0.08f, Gravity.START))
-            col.addView(Ui.text(context, steps[i].second, 12.5f, Theme.alpha(Ui.TEXT, 0.82f), gravity = Gravity.START).also { it.setLineSpacing(0f, 1.18f); it.setPadding(0, Ui.dp(context, 5f), 0, 0) })
+            val col = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(Ui.dp(context, 16f), 0, 0, 0) }
+            col.addView(Ui.text(context, steps[i].first, 17f, Ui.TEXT, bold = true, gravity = Gravity.START))
+            col.addView(Ui.text(context, steps[i].second, 14f, Theme.alpha(Ui.TEXT, 0.84f), gravity = Gravity.START).also { it.setLineSpacing(0f, 1.2f); it.setPadding(0, Ui.dp(context, 5f), 0, 0) })
             row.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            c.addView(full(row, if (i == 0) 0f else 12f))
+            list.addView(full(row))
         }
-        val gotIt = GlowButton(context, "GOT IT", GlowButton.Kind.PRIMARY, Icon.CHECK).also { it.setOnClickListener { store.seenHowTo = true; goto(Screen.HOME) } }
-        return Page("How to play", c, right = PillTag(context, "5 rules", Ui.DIM, sizeSp = 9.5f), bottom = gotIt)
+        c.addView(full(list))
+        val gotIt = GlowButton(context, "Got it", GlowButton.Kind.PRIMARY, Icon.CHECK).also { it.setOnClickListener { store.seenHowTo = true; back() } }
+        return Page("How to play", c, bottom = gotIt)
     }
 
     // ---- Settings -------------------------------------------------------------------------------------------------------
@@ -685,7 +767,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
 
     private fun group(title: String, vararg rows: ListRow): View {
         val box = column()
-        box.addView(full(Ui.label(context, title, Ui.DIM, 10.5f).also { it.gravity = Gravity.START; it.setPadding(Ui.dp(context, 4f), 0, 0, Ui.dp(context, 8f)) }))
+        box.addView(full(Ui.text(context, title, 14f, Ui.DIM, bold = true, gravity = Gravity.START).also { it.setPadding(Ui.dp(context, 18f), 0, 0, Ui.dp(context, 8f)) }))
         val g = glassColumn(context)
         rows.forEachIndexed { i, r -> r.last = i == rows.size - 1; g.addView(full(r)) }
         box.addView(full(g))
@@ -715,6 +797,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         ), 20f))
         c.addView(full(group(
             "Help",
+            NavRow(context, "How to play", "The five rules, with pictures", null) { goto(Screen.HOWTO) },
             NavRow(context, "Replay the guided first run", "Four quick steps, no reward", null) { showCoach(false) { host.toMenu() } },
             NavRow(context, "Share ArcSkip", "Tell a friend; the first share each day gives 10 Star Shards", null, Ui.ACCENT, "+10") {
                 val n = host.shareApp()
@@ -729,11 +812,11 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
             c.addView(full(Ui.label(context, "Ad preview (test build)", Ui.AMBER, 10.5f).also { it.gravity = Gravity.START }))
             c.addView(full(Ui.text(context, "No ad network keys are set in this build, so these are clearly marked sample ads that show where and how real ones will appear.", Ui.LABEL, Ui.DIM, gravity = Gravity.START).also { it.setLineSpacing(0f, 1.15f) }, 6f))
             val r = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-            r.addView(weighted(GlowButton(context, "BANNER").also { it.setOnClickListener { host.previewAd(AdPreview.BANNER); goto(Screen.HOME) } }, 0f, 3f))
-            r.addView(weighted(GlowButton(context, "FULL").also { it.setOnClickListener { host.previewAd(AdPreview.INTERSTITIAL) } }, 3f, 3f))
-            r.addView(weighted(GlowButton(context, "REWARD").also { it.setOnClickListener { host.previewAd(AdPreview.REWARDED) } }, 3f, 0f))
+            r.addView(weighted(GlowButton(context, "Banner").also { it.setOnClickListener { host.previewAd(AdPreview.BANNER); goto(Screen.HOME) } }, 0f, 3f))
+            r.addView(weighted(GlowButton(context, "Full").also { it.setOnClickListener { host.previewAd(AdPreview.INTERSTITIAL) } }, 3f, 3f))
+            r.addView(weighted(GlowButton(context, "Reward").also { it.setOnClickListener { host.previewAd(AdPreview.REWARDED) } }, 3f, 0f))
             c.addView(full(r, 8f))
-            c.addView(full(GlowButton(context, "+500 TEST SHARDS", GlowButton.Kind.GHOST).also { it.setOnClickListener { host.testShards(); Toast.makeText(context, "500 test Star Shards added.", Toast.LENGTH_SHORT).show() } }, 8f))
+            c.addView(full(GlowButton(context, "+500 test shards", GlowButton.Kind.GHOST).also { it.setOnClickListener { host.testShards(); Toast.makeText(context, "500 test Star Shards added.", Toast.LENGTH_SHORT).show() } }, 8f))
         }
         c.addView(Ui.gap(context, 22f))
         c.addView(Ui.label(context, "Sim version " + Tuning.SIM_VERSION + "  ·  Offline ready", Ui.FAINT, Ui.MICRO))
@@ -778,7 +861,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
             .show()
     }
 
-    /** The pilot-name sheet: a glass card over the page with the name in a field and CANCEL / SAVE NAME. 3 to 16 letters, digits, spaces, _ or -. */
+    /** The pilot-name sheet: a glass card over the page with the name in a field and Cancel / Save name. 3 to 16 letters, digits, spaces, _ or -. */
     private fun askName(done: () -> Unit) {
         closeModal()
         val layer = FrameLayout(context)
@@ -794,7 +877,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         }
         sheet.addView(full(Ui.label(context, "Pilot name", Ui.ACCENT, 10.5f).also { it.gravity = Gravity.START }))
         sheet.addView(full(Ui.display(context, "Choose your callsign", 18f, Ui.TEXT, 0.02f, Gravity.START), 8f))
-        sheet.addView(full(Ui.text(context, "Shown on the leaderboards. 3 to 16 letters or digits.", 12.5f, Ui.DIM, gravity = Gravity.START), 4f))
+        sheet.addView(full(Ui.text(context, "Shown on the leaderboards. 3 to 16 letters or digits.", 13f, Ui.DIM, gravity = Gravity.START), 4f))
         val input = EditText(context).apply {
             setText(host.playerName)
             setSelection(text.length)
@@ -814,9 +897,8 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         }
         sheet.addView(full(input, 14f))
         val buttons = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-        buttons.addView(weighted(GlowButton(context, "CANCEL", GlowButton.Kind.SECONDARY).also { it.heightDp = 46f; it.setOnClickListener { closeModal() } }, 0f, 4f))
-        buttons.addView(weighted(GlowButton(context, "SAVE NAME", GlowButton.Kind.PRIMARY).also { b ->
-            b.heightDp = 46f
+        buttons.addView(weighted(GlowButton(context, "Cancel", GlowButton.Kind.SECONDARY).also { it.setOnClickListener { closeModal() } }, 0f, 4f))
+        buttons.addView(weighted(GlowButton(context, "Save name", GlowButton.Kind.PRIMARY).also { b ->
             b.setOnClickListener {
                 val n = input.text.toString().trim().replace(Regex("[^A-Za-z0-9 _-]"), "")
                 if (n.length >= 3) {
@@ -845,13 +927,12 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
 
     private fun buildRanks(): Page {
         val c = column()
-        c.addView(full(buildLeagueCard()))
         val scopes = BoardScope.values()
-        c.addView(full(SegBar(context, listOf("MAIN BOARD", "ASSISTED"), if (boardAssisted) 1 else 0, SegBar.Style.SOLID) { i -> boardAssisted = i == 1; goto(Screen.RANKS) }, 14f))
-        c.addView(full(SegBar(context, scopes.map { it.title }, scopes.indexOf(boardScope), SegBar.Style.OUTLINE) { i -> boardScope = scopes[i]; goto(Screen.RANKS) }, 8f))
-        c.addView(full(Ui.text(context, if (boardAssisted) "Runs with up to 3 continues. They never count on the main board." else "Runs played without a continue.", 11.5f, Ui.DIM, gravity = Gravity.START), 10f))
+        c.addView(full(buildLeagueCard()))
+        c.addView(full(SegBar(context, scopes.map { it.title }, scopes.indexOf(boardScope), SegBar.Style.JOINED) { i -> boardScope = scopes[i]; goto(Screen.RANKS) }, 12f))
+        if (boardAssisted) c.addView(full(Ui.text(context, "Runs with up to 3 continues. They never count on the main board.", 13f, Ui.DIM, gravity = Gravity.START), 12f))
         val list = glassColumn(context).also { it.setPadding(0, Ui.dp(context, 4f), 0, Ui.dp(context, 4f)) }
-        c.addView(full(list, 10f))
+        c.addView(full(list, 12f))
         val mine = token
         list.addView(full(ShimmerRows(context)))
         host.loadBoard(boardScope, boardAssisted) { page ->
@@ -865,13 +946,13 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
             val who = Ui.text(context, "", Ui.LABEL, Ui.DIM)
             who.visibility = View.GONE
             c.addView(full(who, 12f))
-            val btn = GlowButton(context, "GOOGLE PLAY GAMES", GlowButton.Kind.GHOST)
+            val btn = GlowButton(context, "Google Play Games", GlowButton.Kind.SECONDARY)
             var signedIn = false
             btn.setOnClickListener {
                 if (signedIn) host.openPlayGames()
                 else host.googleSignIn { g -> post { if (g != null) goto(Screen.RANKS) else Toast.makeText(context, "Google Play Games sign-in did not finish.", Toast.LENGTH_SHORT).show() } }
             }
-            c.addView(full(btn, 6f))
+            c.addView(full(btn, 4f))
             host.googleName { g ->
                 if (mine != token || screen != Screen.RANKS || g == null) return@googleName
                 signedIn = true
@@ -879,9 +960,10 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
                 who.visibility = View.VISIBLE
             }
         }
-        // the pilot's name stays under the board, whatever the list's length
         val pilot = glassColumn(context).also { it.addView(full(NavRow(context, "Your pilot name", "Tap to change it", host.playerName) { askName { goto(Screen.RANKS) } }.also { r -> r.last = true })) }
-        return Page("Ranks", c, bottom = pilot)
+        c.addView(full(pilot, 12f))
+        val boards = SegBar(context, listOf("Main board", "Assisted"), if (boardAssisted) 1 else 0, SegBar.Style.UNDERLINE) { i -> boardAssisted = i == 1; goto(Screen.RANKS) }
+        return Page("Ranks", c, sub = boards)
     }
 
     private fun fillBoard(list: LinearLayout, page: BoardPage) {
@@ -892,7 +974,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
             list.addView(Ui.text(context, page.error ?: "Be the first on the board: finish a run.", Ui.LABEL, Ui.DIM).also { it.setLineSpacing(0f, 1.2f); it.setPadding(Ui.dp(context, 16f), 0, Ui.dp(context, 16f), 0) })
             list.addView(Ui.gap(context, 16f))
             if (page.saved.isNotEmpty()) savedRuns(list, page)
-            if (page.error != null && !page.notConnected) list.addView(GlowButton(context, "TRY AGAIN", GlowButton.Kind.SECONDARY, Icon.RESTART).also { it.setOnClickListener { goto(Screen.RANKS) } }, LinearLayout.LayoutParams(Ui.dp(context, 200f), ViewGroup.LayoutParams.WRAP_CONTENT))
+            if (page.error != null && !page.notConnected) list.addView(GlowButton(context, "Try again", GlowButton.Kind.SECONDARY, Icon.RESTART).also { it.setOnClickListener { goto(Screen.RANKS) } }, LinearLayout.LayoutParams(Ui.dp(context, 200f), ViewGroup.LayoutParams.WRAP_CONTENT))
             list.addView(Ui.gap(context, 16f))
             return
         }
@@ -902,7 +984,15 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         var shownMe = false
         val me = page.me
         val tail = me != null && page.rows.none { it.me }
+        // the first three stand on a podium when the board has them all; everyone else is a line
+        val top = page.rows.take(3)
+        val podium = top.size == 3 && top.withIndex().all { (i, r) -> r.rank == i + 1 }
+        if (podium) {
+            list.addView(full(podium(top)))
+            if (top.any { it.me }) shownMe = true
+        }
         for ((i, r) in page.rows.withIndex()) {
+            if (podium && i < 3) continue
             list.addView(boardRow(r, i == page.rows.size - 1 && !tail), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { if (r.me) { it.leftMargin = Ui.dp(context, 6f); it.rightMargin = Ui.dp(context, 6f); it.topMargin = Ui.dp(context, 2f); it.bottomMargin = Ui.dp(context, 2f) } })
             if (r.me) shownMe = true
         }
@@ -912,6 +1002,34 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         }
         if (page.total > 0) list.addView(Ui.label(context, Ui.grouped(page.total) + " pilots", Ui.FAINT, Ui.MICRO).also { it.setPadding(0, Ui.dp(context, 8f), 0, Ui.dp(context, 6f)) })
         if (page.waiting > 0) list.addView(Ui.label(context, (if (page.waiting == 1) "1 score is" else page.waiting.toString() + " scores are") + " saved on this phone, waiting to be sent", Ui.AMBER, 9.5f).also { it.setPadding(0, Ui.dp(context, 2f), 0, Ui.dp(context, 6f)) })
+    }
+
+    /** Second, first, third: the medal and rank on a step whose height is the place, over it the name and the score. A Legacy pilot has a crown, an assisted run says so. */
+    private fun podium(top: List<BoardRow>): View {
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.BOTTOM
+            setPadding(Ui.dp(context, 12f), Ui.dp(context, 14f), Ui.dp(context, 12f), Ui.dp(context, 10f))
+        }
+        for ((k, r) in listOf(top[1], top[0], top[2]).withIndex()) {
+            val tint = when (r.rank) { 1 -> Ui.GOLD; 2 -> Ui.SILVER; else -> Ui.BRONZE }
+            val legacy = r.founder || (r.me && host.founderSince() != null)
+            val col = column()
+            col.contentDescription = "Rank " + r.rank + ", " + r.name + (if (r.me) ", you" else "") + ", " + r.score + " points" + (if (legacy) ", Legacy pilot" else "") + (if (r.assisted) ", assisted" else "")
+            if (legacy) col.addView(IconView(context, Icon.CROWN, Ui.GOLD), LinearLayout.LayoutParams(Ui.dp(context, 20f), Ui.dp(context, 20f)).also { it.bottomMargin = Ui.dp(context, 4f) })
+            col.addView(full(Ui.text(context, if (r.me) "You" else r.name, 14f, if (r.me) Ui.ACCENT else if (legacy) Ui.GOLD else Ui.TEXT, bold = true).also { it.maxLines = 1; it.ellipsize = android.text.TextUtils.TruncateAt.END }))
+            col.addView(full(Ui.label(context, "Sector " + (Tuning.tierOf(r.score) + 1)), 2f))
+            val step = column().apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(0, Ui.dp(context, 12f), 0, 0)
+                background = Ui.swatch(context, Theme.mix(Theme.SLATE, tint, if (r.rank == 1) 0.34f else 0.20f), 16f)
+            }
+            step.addView(Ui.num(context, Ui.grouped(r.score), if (r.rank == 1) 21f else 18f, Ui.TEXT))
+            step.addView(Ui.text(context, when (r.rank) { 1 -> "1st"; 2 -> "2nd"; else -> "3rd" }, 13f, tint, bold = true).also { it.setPadding(0, Ui.dp(context, 4f), 0, 0) })
+            col.addView(step, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, when (r.rank) { 1 -> 104f; 2 -> 82f; else -> 66f })).also { it.topMargin = Ui.dp(context, 8f) })
+            row.addView(weighted(col, if (k == 0) 0f else 4f, if (k == 2) 0f else 4f))
+        }
+        return row
     }
 
     /** What the pilot can still see with no connection: their own best runs, kept in the phone's score book. A run not sent yet says WAITING. */
@@ -932,7 +1050,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         list.addView(Ui.text(context, if (page.waiting > 0) "Waiting scores are sent as soon as you are online." else "Your scores are safe on this phone.", Ui.MICRO, Ui.FAINT).also { it.setPadding(0, Ui.dp(context, 6f), 0, Ui.dp(context, 10f)) })
     }
 
-    private fun rankText(rank: Int): String = if (rank in 1..99) String.format("%02d", rank) else rank.toString()
+    private fun rankText(rank: Int): String = rank.toString()
 
     /**
      * A Legacy line: the server has checked the pilot's Founder's Pack (the pilot's own line is gold from their own device too). A 1 dp gold
@@ -944,11 +1062,11 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         val row = LegacyRow(context)
         row.contentDescription = "Legacy pilot " + r.name + ", rank " + r.rank + ", " + r.score + " points. Tap for details."
         row.addView(IconView(context, Icon.CROWN, Ui.GOLD), LinearLayout.LayoutParams(Ui.dp(context, 18f), Ui.dp(context, 18f)))
-        row.addView(Ui.num(context, rankText(r.rank), 12.5f, Ui.GOLD, Gravity.START), LinearLayout.LayoutParams(Ui.dp(context, 28f), ViewGroup.LayoutParams.WRAP_CONTENT).also { it.leftMargin = Ui.dp(context, 8f) })
-        row.addView(Ui.text(context, if (r.me) r.name + "  (you)" else r.name, 14.5f, Ui.TEXT, bold = true, gravity = Gravity.START).also { it.setPadding(0, 0, Ui.dp(context, 6f), 0); it.maxLines = 1; it.ellipsize = android.text.TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(Ui.num(context, rankText(r.rank), 15f, Ui.GOLD, Gravity.START), LinearLayout.LayoutParams(Ui.dp(context, 28f), ViewGroup.LayoutParams.WRAP_CONTENT).also { it.leftMargin = Ui.dp(context, 8f) })
+        row.addView(Ui.text(context, if (r.me) r.name + "  (you)" else r.name, 15.5f, Ui.TEXT, bold = true, gravity = Gravity.START).also { it.setPadding(0, 0, Ui.dp(context, 6f), 0); it.maxLines = 1; it.ellipsize = android.text.TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         if (r.assisted) row.addView(PillTag(context, "Assisted", Ui.AMBER, sizeSp = 8.5f).also { it.contentDescription = "This run used a continue" }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.rightMargin = Ui.dp(context, 6f) })
         row.addView(PillTag(context, "Legacy", Ui.GOLD, filled = true, sizeSp = 8.5f), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.rightMargin = Ui.dp(context, 8f) })
-        row.addView(Ui.num(context, Ui.grouped(r.score), 14.5f, Ui.GOLD))
+        row.addView(Ui.num(context, Ui.grouped(r.score), 15.5f, Ui.GOLD))
         val since = if (r.me) host.founderSince() else null
         val strip = Ui.label(context, (if (since != null) "Founder since $since" else "Verified Founder") + "  ·  Sector " + sectorName(r.score), Ui.GOLD, 9.5f).also {
             it.gravity = Gravity.START
@@ -969,16 +1087,15 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
             setPadding(Ui.dp(context, 14f), Ui.dp(context, 13f), Ui.dp(context, 14f), Ui.dp(context, 13f))
             this.last = last || r.me
             if (r.me) background = GradientDrawable().apply {
-                cornerRadius = Ui.dp(context, 12f).toFloat()
-                setColor(Theme.alpha(Ui.ACCENT, 0.10f))
-                setStroke(maxOf(1, Ui.dp(context, 1.5f)), Ui.ACCENT)
+                cornerRadius = Ui.dp(context, 14f).toFloat()
+                setColor(Theme.alpha(Ui.ACCENT, 0.22f))
             }
         }
-        row.addView(Ui.num(context, rankText(r.rank), 12.5f, if (medal != 0) medal else Ui.DIM, Gravity.START), LinearLayout.LayoutParams(Ui.dp(context, 30f), ViewGroup.LayoutParams.WRAP_CONTENT))
-        row.addView(Ui.text(context, if (r.me) r.name + "  (you)" else r.name, 14.5f, if (r.me) Ui.ACCENT else Ui.TEXT, bold = true, gravity = Gravity.START).also { it.setPadding(0, 0, Ui.dp(context, 6f), 0); it.maxLines = 1; it.ellipsize = android.text.TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(Ui.num(context, rankText(r.rank), 15f, if (medal != 0) medal else Ui.DIM, Gravity.START), LinearLayout.LayoutParams(Ui.dp(context, 30f), ViewGroup.LayoutParams.WRAP_CONTENT))
+        row.addView(Ui.text(context, if (r.me) r.name + "  (you)" else r.name, 15.5f, if (r.me) Ui.ACCENT else Ui.TEXT, bold = true, gravity = Gravity.START).also { it.setPadding(0, 0, Ui.dp(context, 6f), 0); it.maxLines = 1; it.ellipsize = android.text.TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         if (r.assisted) row.addView(PillTag(context, "Assisted", Ui.AMBER, sizeSp = 8.5f).also { it.contentDescription = "This run used a continue" }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.rightMargin = Ui.dp(context, 8f) })
-        row.addView(Ui.label(context, "S" + sectorName(r.score), Ui.FAINT, 10f).also { it.typeface = Ui.NUMBERS }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.rightMargin = Ui.dp(context, 12f) })
-        row.addView(Ui.num(context, Ui.grouped(r.score), 14.5f, if (medal != 0) medal else Ui.TEXT, Gravity.END))
+        row.addView(Ui.label(context, "Sector " + (Tuning.tierOf(r.score) + 1), Ui.FAINT), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.rightMargin = Ui.dp(context, 12f) })
+        row.addView(Ui.num(context, Ui.grouped(r.score), 15.5f, if (medal != 0) medal else Ui.TEXT, Gravity.END))
         return row
     }
 
@@ -996,17 +1113,16 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
                 setPadding(Ui.dp(context, 14f), Ui.dp(context, 4f), Ui.dp(context, 4f), Ui.dp(context, 4f))
                 background = GradientDrawable().apply {
                     cornerRadius = Ui.dp(context, 12f).toFloat()
-                    setColor(Theme.alpha(Ui.AMBER, 0.07f))
-                    setStroke(maxOf(1, Ui.dp(context, 1f)), Theme.alpha(Ui.AMBER, 0.40f))
+                    setColor(Theme.alpha(Ui.AMBER, 0.14f))
                 }
             }
-            note.addView(Ui.text(context, "TEST MODE  ·  Purchases are simulated on this device.", 10.5f, Ui.AMBER, gravity = Gravity.START).also { it.typeface = Ui.NUMBERS; it.setLineSpacing(0f, 1.2f) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            note.addView(Ui.text(context, "Test mode: purchases are simulated on this device.", 13f, Ui.AMBER, gravity = Gravity.START).also { it.setLineSpacing(0f, 1.2f) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             note.addView(FrameLayout(context).apply {
                 isClickable = true
                 contentDescription = "Dismiss"
                 setOnClickListener { shopNoteHidden = true; note.visibility = View.GONE }
-                addView(IconView(context, Icon.CLOSE, Ui.AMBER), FrameLayout.LayoutParams(Ui.dp(context, 14f), Ui.dp(context, 14f), Gravity.CENTER))
-            }, LinearLayout.LayoutParams(Ui.dp(context, 36f), Ui.dp(context, 36f)))
+                addView(IconView(context, Icon.CLOSE, Ui.AMBER), FrameLayout.LayoutParams(Ui.dp(context, 18f), Ui.dp(context, 18f), Gravity.CENTER))
+            }, LinearLayout.LayoutParams(Ui.dp(context, 48f), Ui.dp(context, 48f)))
             c.addView(full(note))
         }
 
@@ -1014,12 +1130,11 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         val pro = card(18f, GlassDrawable.Border.ACTIVE).apply { gravity = Gravity.START }
         val proHead = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.TOP }
         val proWords = column().apply { gravity = Gravity.START }
-        proWords.addView(Ui.display(context, "ARCSKIP PRO", 17f, Ui.TEXT, 0.06f, Gravity.START))
-        proWords.addView(full(Ui.text(context, "For players who fly every day. One purchase, yours for good.", 12.5f, Ui.DIM, gravity = Gravity.START).also { it.setLineSpacing(0f, 1.15f) }, 4f))
+        proWords.addView(Ui.display(context, "ArcSkip Pro", 22f, Ui.TEXT, 0f, Gravity.START))
+        proWords.addView(full(Ui.text(context, "For players who fly every day. One purchase, yours for good.", 14f, Ui.DIM, gravity = Gravity.START).also { it.setLineSpacing(0f, 1.15f) }, 4f))
         proHead.addView(proWords, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         if (s.removeAds) proHead.addView(PillTag(context, "Owned", Ui.ACCENT, filled = true), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.leftMargin = Ui.dp(context, 8f) })
         pro.addView(full(proHead))
-        pro.addView(ruleAt(14f))
         val perks = listOf(
             "No banners or full-screen ads",
             "+" + Economy.PRO_SHARD_BONUS_PCT + "% Star Shards every run",
@@ -1027,8 +1142,8 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
             "Flight Log: your lifetime stats",
         )
         for ((i, line) in perks.withIndex()) pro.addView(full(perkLine(Icon.CHECK, Ui.ACCENT, line), if (i == 0) 14f else 9f))
-        if (s.removeAds) pro.addView(full(GlowButton(context, "OPEN FLIGHT LOG", GlowButton.Kind.SECONDARY).also { it.setOnClickListener { goto(Screen.PILOT) } }, 16f))
-        else pro.addView(full(GlowButton(context, s.removeAdsPrice + "  ·  ONE-TIME", GlowButton.Kind.PRIMARY).also { it.setOnClickListener { buy(true) } }, 16f))
+        if (s.removeAds) pro.addView(full(GlowButton(context, "Open Flight Log", GlowButton.Kind.SECONDARY).also { it.setOnClickListener { goto(Screen.PILOT) } }, 16f))
+        else pro.addView(full(GlowButton(context, "Get Pro for " + s.removeAdsPrice, GlowButton.Kind.PRIMARY).also { it.setOnClickListener { buy(true) } }, 16f))
         anchors.add(pro)
         c.addView(full(pro, if (s.testMode && !shopNoteHidden) 12f else 0f))
 
@@ -1037,27 +1152,26 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         val fHead = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val fWords = column().apply { gravity = Gravity.START }
         fWords.addView(PillTag(context, "Exclusive", Ui.GOLD, sizeSp = 9f))
-        fWords.addView(full(Ui.display(context, "FOUNDER'S PACK", 17f, Ui.TEXT, 0.06f, Gravity.START), 8f))
-        fWords.addView(full(Ui.text(context, "For the first supporters. Items you cannot buy any other way.", 12.5f, Ui.DIM, gravity = Gravity.START).also { it.setLineSpacing(0f, 1.15f) }, 4f))
+        fWords.addView(full(Ui.display(context, "Founder's Pack", 20f, Ui.TEXT, 0f, Gravity.START), 8f))
+        fWords.addView(full(Ui.text(context, "For the first supporters. Items you cannot buy any other way.", 14f, Ui.DIM, gravity = Gravity.START).also { it.setLineSpacing(0f, 1.15f) }, 4f))
         fHead.addView(fWords, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         fHead.addView(FounderCrownMini(context), LinearLayout.LayoutParams(Ui.dp(context, 52f), Ui.dp(context, 52f)).also { it.leftMargin = Ui.dp(context, 12f) })
         fnd.addView(full(fHead))
-        fnd.addView(ruleAt(14f))
         val fperks = listOf(
             "Founder Crown orb, Flame trail and Dusk palette",
             "A verified gold row on the leaderboard",
             "The day you joined, kept on your Pilot card for good",
         )
         for ((i, line) in fperks.withIndex()) fnd.addView(full(perkLine(Icon.CROWN, Ui.GOLD, line), if (i == 0) 14f else 9f))
-        if (s.founders) fnd.addView(full(GlowButton(context, "OPEN PILOT CARD", GlowButton.Kind.SECONDARY).also { it.setOnClickListener { goto(Screen.PILOT) } }, 16f))
-        else fnd.addView(full(GlowButton(context, s.foundersPrice + "  ·  LEGACY", GlowButton.Kind.PRESTIGE).also { it.setOnClickListener { buy(false) } }, 16f))
+        if (s.founders) fnd.addView(full(GlowButton(context, "Open Pilot card", GlowButton.Kind.SECONDARY).also { it.setOnClickListener { goto(Screen.PILOT) } }, 16f))
+        else fnd.addView(full(GlowButton(context, "Become a Founder for " + s.foundersPrice, GlowButton.Kind.PRESTIGE).also { it.setOnClickListener { buy(false) } }, 16f))
         anchors.add(fnd)
         c.addView(full(fnd, 14f))
 
         // 3. Rubies: for the collector and the comeback
         val rubyHead = column().apply { gravity = Gravity.START }
-        rubyHead.addView(Ui.label(context, "Ruby packs", Ui.DIM, 10.5f).also { it.gravity = Gravity.START })
-        rubyHead.addView(full(Ui.text(context, "Pay as you go: orbs, trails, glows, palettes and continues. They never change the physics.", 12f, Ui.DIM, gravity = Gravity.START).also { it.setLineSpacing(0f, 1.15f) }, 4f))
+        rubyHead.addView(Ui.display(context, "Rubies", 20f).also { it.gravity = Gravity.START })
+        rubyHead.addView(full(Ui.text(context, "Pay as you go: orbs, trails, glows, palettes and continues. They never change the physics.", 14f, Ui.DIM, gravity = Gravity.START).also { it.setLineSpacing(0f, 1.15f) }, 4f))
         anchors.add(rubyHead)
         c.addView(full(rubyHead, 24f))
         val packs = host.rubyPacks()
@@ -1067,12 +1181,16 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
             c.addView(full(r, 10f))
         }
         c.addView(full(buildRubyCard(st), 12f))
-        c.addView(full(Ui.text(context, "Free Rubies: guided first run 5  ·  first gold medal in a world 5  ·  a finished world 10  ·  every 7-day Daily streak 3", 12f, Ui.DIM, gravity = Gravity.START).also { it.setLineSpacing(0f, 1.2f) }, 8f))
+        val free = card(16f).apply { gravity = Gravity.START }
+        free.addView(full(Ui.text(context, "Earn Rubies for free", 16f, bold = true, gravity = Gravity.START)))
+        val ways = listOf("Guided first run" to 5, "First gold medal in a world" to 5, "A finished world" to 10, "Every 7-day Daily streak" to 3)
+        for ((what, n) in ways) free.addView(full(statLine(what, "+$n", RUBY_RED), 10f))
+        c.addView(full(free, 12f))
         val links = glassColumn(context)
         links.addView(full(NavRow(context, "Premium orbs", "Fireball, Diamond, Neutron Star, Starship and more", "from 80") { lockerKind = "ORB"; lockerIdx = -1; goto(Screen.LOCKER) }))
         links.addView(full(NavRow(context, "Trails, glows and palettes", "A new ribbon behind the orb, a halo round it, a new sky", "from 120") { lockerKind = "TRAIL"; lockerIdx = -1; goto(Screen.LOCKER) }.also { it.last = true }))
         c.addView(full(links, 12f))
-        c.addView(full(GlowButton(context, "RESTORE PURCHASES", GlowButton.Kind.GHOST).also { it.setOnClickListener { host.restorePurchases { msg -> post { Toast.makeText(context, msg, Toast.LENGTH_SHORT).show(); goto(Screen.SHOP) } } } }, 8f))
+        c.addView(full(GlowButton(context, "Restore purchases", GlowButton.Kind.GHOST).also { it.setOnClickListener { host.restorePurchases { msg -> post { Toast.makeText(context, msg, Toast.LENGTH_SHORT).show(); goto(Screen.SHOP) } } } }, 8f))
 
         // the pledge: a line at the foot of the page that unfolds into the four promises
         val pledge = fairPlayPledge()
@@ -1080,37 +1198,30 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         val foot = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(Ui.dp(context, 14f), Ui.dp(context, 12f), Ui.dp(context, 14f), Ui.dp(context, 12f))
+            setPadding(Ui.dp(context, 14f), Ui.dp(context, 16f), Ui.dp(context, 14f), Ui.dp(context, 16f))
             background = Ui.glass(context)
             isClickable = true
             contentDescription = "Fair play pledge"
             setOnClickListener { pledgeOpen = !pledgeOpen; pledge.visibility = if (pledgeOpen) View.VISIBLE else View.GONE }
         }
         foot.addView(IconView(context, Icon.PRO, Ui.ACCENT), LinearLayout.LayoutParams(Ui.dp(context, 16f), Ui.dp(context, 16f)))
-        foot.addView(Ui.label(context, "Fair play pledge  ·  zero pay-to-win", Ui.DIM, 10f).also { it.setPadding(Ui.dp(context, 8f), 0, 0, 0) })
+        foot.addView(Ui.text(context, "Fair play pledge: no pay-to-win", 14f, Ui.TEXT, bold = true).also { it.setPadding(Ui.dp(context, 8f), 0, 0, 0) })
         c.addView(full(foot, 16f))
         c.addView(full(pledge, 8f))
 
-        val tabs = SegBar(context, listOf("PRO", "FOUNDER", "RUBIES"), 0, SegBar.Style.JOINED) { i ->
+        val tabs = SegBar(context, listOf("Pro", "Founder", "Rubies"), 0, SegBar.Style.UNDERLINE) { i ->
             val target = anchors.getOrNull(i) ?: return@SegBar
             pageScroll?.smoothScrollTo(0, maxOf(0, target.top - Ui.dp(context, 10f)))
         }
-        return Page("Shop", c, right = shopPills(st), sub = tabs)
-    }
-
-    /** Star Shards and Rubies as two pills in the header of the Shop. */
-    private fun shopPills(st: RubyState): LinearLayout = LinearLayout(context).apply {
-        orientation = LinearLayout.HORIZONTAL
-        addView(currencyPill(context, Icon.GEM, Ui.ACCENT, st.shards, "Star Shards"))
-        addView(currencyPill(context, Icon.RUBY, RUBY_RED, st.rubies, "Rubies"), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.leftMargin = Ui.dp(context, 6f) })
+        return Page("Shop", c, right = wallet(), sub = tabs)
     }
 
     /** A line of a perk list: a small icon, then the words. */
     private fun perkLine(icon: Icon, tint: Int, text: String): LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        addView(IconView(context, icon, tint), LinearLayout.LayoutParams(Ui.dp(context, 18f), Ui.dp(context, 18f)))
-        addView(Ui.text(context, text, 13.5f, Ui.TEXT, gravity = Gravity.START).also { it.setLineSpacing(0f, 1.15f); it.setPadding(Ui.dp(context, 12f), 0, 0, 0) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        addView(IconView(context, icon, tint), LinearLayout.LayoutParams(Ui.dp(context, 20f), Ui.dp(context, 20f)))
+        addView(Ui.text(context, text, 15f, Ui.TEXT, gravity = Gravity.START).also { it.setLineSpacing(0f, 1.15f); it.setPadding(Ui.dp(context, 12f), 0, 0, 0) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
     }
 
     /**
@@ -1128,7 +1239,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         for ((i, t) in lines.withIndex()) {
             val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
             row.addView(IconView(context, Icon.CHECK, Ui.ACCENT), LinearLayout.LayoutParams(Ui.dp(context, 16f), Ui.dp(context, 16f)).also { it.topMargin = Ui.dp(context, 2f) })
-            row.addView(Ui.text(context, t, 12.5f, Ui.TEXT, gravity = Gravity.START).also { it.setLineSpacing(0f, 1.2f); it.setPadding(Ui.dp(context, 10f), 0, 0, 0) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(Ui.text(context, t, 14f, Ui.TEXT, gravity = Gravity.START).also { it.setLineSpacing(0f, 1.2f); it.setPadding(Ui.dp(context, 10f), 0, 0, 0) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             card.addView(full(row, if (i == 0) 0f else 8f))
         }
         return card
@@ -1144,34 +1255,35 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
             contentDescription = pk.rubies.toString() + " Rubies " + pk.price
             setOnClickListener { host.buyRubyPack(pk.productId) { msg -> post { Toast.makeText(context, msg, Toast.LENGTH_SHORT).show(); if (screen == Screen.SHOP) goto(Screen.SHOP) } } }
         }
+        Ui.pressable(tile)
         val best = all.maxByOrNull { it.rubies }?.productId == pk.productId
-        if (best) tile.addView(PillTag(context, "Best value", RUBY_RED, sizeSp = 7.5f)) else tile.addView(Ui.gap(context, 20f))
-        tile.addView(IconView(context, Icon.RUBY, RUBY_RED), LinearLayout.LayoutParams(Ui.dp(context, 26f), Ui.dp(context, 26f)).also { it.topMargin = Ui.dp(context, 8f) })
-        tile.addView(Ui.num(context, pk.rubies.toString(), 20f, Ui.TEXT).also { it.setPadding(0, Ui.dp(context, 8f), 0, 0) })
-        tile.addView(Ui.label(context, "Rubies", Ui.DIM, 9.5f))
-        tile.addView(Ui.text(context, pk.price, 14f, Ui.ACCENT, bold = true).also { it.typeface = Ui.NUMBERS; it.setPadding(0, Ui.dp(context, 10f), 0, 0) })
+        tile.addView(IconView(context, Icon.RUBY, RUBY_RED), LinearLayout.LayoutParams(Ui.dp(context, if (best) 36f else 30f), Ui.dp(context, 36f)).also { it.topMargin = Ui.dp(context, 4f) })
+        tile.addView(Ui.num(context, pk.rubies.toString(), 23f, Ui.TEXT).also { it.setPadding(0, Ui.dp(context, 8f), 0, 0) })
+        tile.addView(Ui.label(context, if (best) "Best value" else "Rubies", if (best) Theme.mix(RUBY_RED, Ui.TEXT, 0.4f) else Ui.DIM).also { it.setPadding(0, Ui.dp(context, 2f), 0, 0) })
+        tile.addView(full(Ui.text(context, pk.price, 15f, Ui.TEXT, bold = true).also {
+            it.background = Ui.swatch(context, Theme.SLATE_LIFT, 14f)
+            it.setPadding(0, Ui.dp(context, 11f), 0, Ui.dp(context, 11f))
+        }, 12f))
         return tile
     }
 
     /** The free route to Rubies: the one-way exchange of Star Shards (100 = 1 Ruby, two a day). Rubies never turn back into shards. */
     private fun buildRubyCard(st: RubyState): LinearLayout {
         val card = card(16f)
-        card.addView(full(Ui.text(context, "Trade Star Shards for Rubies: " + st.shardsPerRuby + " shards for 1 Ruby, up to 2 a day. One way only.", 13f, Ui.DIM, gravity = Gravity.START).also { it.setLineSpacing(0f, 1.2f) }))
-        val sub = if (st.exchangeLeft <= 0) "Done for today" else st.shardsPerRuby.toString() + " shards  ·  " + st.exchangeLeft + " left today"
-        card.addView(full(GlowButton(context, "EXCHANGE FOR 1 RUBY", if (st.canExchange) GlowButton.Kind.ACCENT else GlowButton.Kind.GHOST, Icon.RUBY, sub).also {
+        card.addView(full(Ui.text(context, "Trade Star Shards for Rubies: " + st.shardsPerRuby + " shards for 1 Ruby, up to 2 a day. One way only.", 14f, Ui.DIM, gravity = Gravity.START).also { it.setLineSpacing(0f, 1.2f) }))
+        val sub = if (st.exchangeLeft <= 0) "Done for today" else st.shardsPerRuby.toString() + " shards, " + st.exchangeLeft + " left today"
+        card.addView(full(GlowButton(context, "Exchange for 1 Ruby", if (st.canExchange) GlowButton.Kind.ACCENT else GlowButton.Kind.SECONDARY, Icon.RUBY, sub).also {
+            it.dimmed = !st.canExchange
             it.setOnClickListener { Toast.makeText(context, host.exchangeRubies(), Toast.LENGTH_SHORT).show(); goto(Screen.SHOP) }
         }, 12f))
         return card
     }
 
-    /** A hairline with space above it; a rule keeps the height of its own layout params, so it is not run through [full]. */
-    private fun ruleAt(topDp: Float): View = Ui.rule(context).also { (it.layoutParams as LinearLayout.LayoutParams).topMargin = Ui.dp(context, topDp) }
-
     /** A section title with a one-line reason (the Pilot card uses it for its Legacy and Flight Log blocks). */
     private fun sectionHead(title: String, why: String): LinearLayout = column().apply {
         setPadding(0, Ui.dp(context, 24f), 0, Ui.dp(context, 10f))
-        addView(Ui.display(context, title.uppercase(), 15f, Ui.TEXT, 0.14f, Gravity.START))
-        addView(Ui.text(context, why, 12.5f, Ui.DIM, gravity = Gravity.START).also { it.setPadding(0, Ui.dp(context, 4f), 0, 0) })
+        addView(Ui.display(context, title, 18f, gravity = Gravity.START))
+        addView(Ui.text(context, why, 14f, Ui.DIM, gravity = Gravity.START).also { it.setPadding(0, Ui.dp(context, 4f), 0, 0) })
     }
 
     private fun buy(removeAds: Boolean) {
@@ -1186,19 +1298,19 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         val pro = host.isPro()
         val rep = host.runReport()
         val head = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        head.addView(Ui.label(context, "Run report", Ui.TEXT, 11f).also { it.gravity = Gravity.START }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        head.addView(Ui.text(context, "Run report", 16f, bold = true).also { it.gravity = Gravity.START }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         head.addView(PillTag(context, "Pro", Ui.ACCENT, sizeSp = 9f))
         card.addView(full(head))
         if (pro && rep != null) {
             card.addView(full(statLine("Sweet throws", rep.sweet.toString() + " of " + rep.releases + "  (" + rep.sweetPct + "%)", Ui.ACCENT), 10f))
             card.addView(full(statLine("Planets locked", rep.catches.toString(), Ui.TEXT), 4f))
             card.addView(full(statLine("Ended by", rep.cause, Ui.RED), 4f))
-            card.addView(full(Ui.text(context, tipFor(rep), 12.5f, Ui.DIM, gravity = Gravity.START).also { it.setLineSpacing(0f, 1.2f) }, 10f))
+            card.addView(full(Ui.text(context, tipFor(rep), 13f, Ui.DIM, gravity = Gravity.START).also { it.setLineSpacing(0f, 1.2f) }, 10f))
         } else if (pro) {
-            card.addView(full(Ui.text(context, "No report for a replayed run.", 12.5f, Ui.DIM, gravity = Gravity.START), 6f))
+            card.addView(full(Ui.text(context, "No report for a replayed run.", 13f, Ui.DIM, gravity = Gravity.START), 6f))
         } else {
             card.addView(full(Ui.text(context, "See how many throws were sweet, what ended the run, and a tip for the next one.", 13f, Ui.DIM, gravity = Gravity.START).also { it.setLineSpacing(0f, 1.2f) }, 8f))
-            card.addView(full(Ui.label(context, "Unlock with Pro", Ui.ACCENT, 10.5f).also { it.gravity = Gravity.START }, 10f))
+            card.addView(full(Ui.text(context, "Unlock with Pro", 14f, Ui.ACCENT, bold = true).also { it.gravity = Gravity.START }, 10f))
             card.isClickable = true
             card.setOnClickListener { settleHeld(); host.leaveGameOver(false); openAfterMenu = Screen.SHOP; host.toMenu() }
         }
@@ -1229,13 +1341,13 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         val card = card(18f, if (since != null) GlassDrawable.Border.GOLD else GlassDrawable.Border.ACTIVE).apply { gravity = Gravity.START }
         val tag = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         if (since != null) tag.addView(IconView(context, Icon.CROWN, Ui.GOLD), LinearLayout.LayoutParams(Ui.dp(context, 18f), Ui.dp(context, 18f)).also { it.rightMargin = Ui.dp(context, 8f) })
-        tag.addView(Ui.label(context, if (since != null) "Legacy pilot" else "Pilot", if (since != null) Ui.GOLD else Ui.ACCENT, 10.5f))
+        tag.addView(Ui.text(context, if (since != null) "Legacy pilot" else "Pilot", 14f, if (since != null) Ui.GOLD else Ui.ACCENT, bold = true))
         card.addView(full(tag))
-        card.addView(full(Ui.display(context, host.playerName.ifEmpty { "Pilot" }.uppercase(), 28f, Ui.TEXT, 0.06f, Gravity.START).also { it.maxLines = 1 }, 6f))
+        card.addView(full(Ui.display(context, host.playerName.ifEmpty { "Pilot" }, 26f, Ui.TEXT, 0f, Gravity.START).also { it.maxLines = 1 }, 6f))
         card.addView(full(statLine("Best score", Ui.grouped(store.best), Ui.GOLD), 14f))
-        card.addView(full(statLine("Deepest sector", String.format("%02d", log.bestSector + 1), Ui.TEXT), 6f))
+        card.addView(full(statLine("Deepest sector", (log.bestSector + 1).toString(), Ui.TEXT), 6f))
         card.addView(full(statLine("Best combo", "x" + log.bestStreak, Ui.TEXT), 6f))
-        if (since != null) card.addView(full(Ui.text(context, "Founder since " + since + ". Thank you for being here first.", 12.5f, Ui.GOLD, gravity = Gravity.START), 12f))
+        if (since != null) card.addView(full(Ui.text(context, "Founder since " + since + ". Thank you for being here first.", 13f, Ui.GOLD, gravity = Gravity.START), 12f))
         c.addView(full(card))
 
         // Legacy block: the certificate, or the way to get it
@@ -1258,7 +1370,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
             box.addView(full(statLine("Most often ended by", top?.label ?: "-", Ui.RED), 6f))
             c.addView(full(box))
             if (log.runs > 0) {
-                c.addView(full(Ui.label(context, "What ended your runs", Ui.DIM, 10.5f).also { it.gravity = Gravity.START }, 16f))
+                c.addView(full(Ui.text(context, "What ended your runs", 14f, Ui.DIM, bold = true).also { it.gravity = Gravity.START }, 16f))
                 val most = log.lost.values.maxOrNull() ?: 1
                 for (cause in app.arcskip.policy.DeathCause.values()) {
                     val n = log.lostTo(cause)
@@ -1267,60 +1379,58 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
                 }
             }
         }
-        bannerPad(c)
         return Page("Pilot card", c)
     }
 
-    /** A label, a 2 dp bar scaled to the most common cause, and the count. */
+    /** A label, a bar scaled to the most common cause, and the count. */
     private fun causeBar(label: String, n: Int, most: Int): LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         addView(Ui.text(context, label, 13f, Ui.TEXT, gravity = Gravity.START), LinearLayout.LayoutParams(Ui.dp(context, 120f), ViewGroup.LayoutParams.WRAP_CONTENT))
-        addView(Meter(context, n, maxOf(most, 1), tint = Ui.RED), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        addView(Meter(context, n, maxOf(most, 1), tint = Theme.mix(Ui.RED, Ui.TEXT, 0.25f)), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         addView(Ui.num(context, n.toString(), 13f, Ui.DIM).also { it.setPadding(Ui.dp(context, 10f), 0, 0, 0) })
     }
 
     // ---- League card (on the Ranks screen) ---------------------------------------------------------------------------
 
     /**
-     * The weekly league: its tier, the pilot's rank in the pod and a bar for where that sits between last and first. The bar is the standing in the pod
+     * The weekly league: its tier, the pilot's rank in the pod and an orbit for where that sits between last and first. The orbit is the standing in the pod
      * ((total - rank) / (total - 1)), the one thing this build knows; promotion lines come with the server.
      */
     private fun buildLeagueCard(): LinearLayout {
-        val card = card(16f).apply { gravity = Gravity.START }
-        val head = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        head.addView(Ui.label(context, "Weekly league", Ui.DIM, 10.5f).also { it.gravity = Gravity.START }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        card.addView(full(head))
-        val body = column().apply { gravity = Gravity.START }
-        body.addView(full(ShimmerRows(context, 2), 12f))
+        val card = card(14f)
+        val body = column()
+        body.addView(full(ShimmerRows(context, 1)))
         card.addView(full(body))
+        fun words(title: String, line: String): LinearLayout = column().apply {
+            gravity = Gravity.START
+            addView(Ui.text(context, "Weekly league", 13f, Ui.DIM, gravity = Gravity.START))
+            addView(full(Ui.text(context, title, 17f, bold = true, gravity = Gravity.START), 2f))
+            addView(full(Ui.text(context, line, 13f, Ui.DIM, gravity = Gravity.START).also { it.setLineSpacing(0f, 1.15f) }, 3f))
+        }
+        fun fill(mark: View, text: View, tag: View? = null) {
+            val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            row.addView(mark)
+            row.addView(text, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).also { it.leftMargin = Ui.dp(context, 14f) })
+            if (tag != null) row.addView(tag)
+            body.addView(full(row))
+        }
         val mine = token
         host.loadLeague { v ->
             post {
                 if (mine != token || screen != Screen.RANKS) return@post
                 body.removeAllViews()
-                body.addView(Ui.gap(context, 10f))
+                val r = v.rank
+                val n = v.total
                 when {
-                    !v.connected -> {
-                        body.addView(Ui.text(context, "Not connected", 16f, Ui.TEXT, bold = true, gravity = Gravity.START))
-                        body.addView(full(Ui.text(context, "The weekly league needs the ArcSkip game server, which this build is not connected to yet.", 12.5f, Ui.DIM, gravity = Gravity.START).also { it.setLineSpacing(0f, 1.2f) }, 4f))
+                    !v.connected -> fill(ArcGauge(context, 0f, icon = Icon.LOCK), words("Coming soon", "The league needs the game server, which this build is not connected to yet."))
+                    v.signedOut -> fill(ArcGauge(context, 0f, icon = Icon.TROPHY), words("Sign in to join", "Sign in to Google Play Games to be placed in a league pod."))
+                    v.error != null -> fill(ArcGauge(context, 0f, icon = Icon.INFO), words("Could not load the league", v.error))
+                    r != null && n != null -> {
+                        val frac = if (n <= 1) 1f else ((n - r).toFloat() / (n - 1).toFloat()).coerceIn(0f, 1f)
+                        fill(gauge(context, ArcGauge(context, frac, sizeDp = 64f), Ui.num(context, r.toString(), 18f)), words(v.division + " tier", "Rank $r of $n this week"), if (v.sample) PillTag(context, "Test build", Ui.AMBER) else null)
                     }
-                    v.signedOut -> {
-                        body.addView(Ui.text(context, "Sign in to join", 16f, Ui.TEXT, bold = true, gravity = Gravity.START))
-                        body.addView(full(Ui.text(context, "Sign in to Google Play Games to be placed in a league pod.", 12.5f, Ui.DIM, gravity = Gravity.START).also { it.setLineSpacing(0f, 1.2f) }, 4f))
-                    }
-                    v.error != null -> body.addView(Ui.text(context, "Could not load the league (" + v.error + ")", 13f, Ui.DIM, gravity = Gravity.START))
-                    else -> {
-                        if (v.sample) head.addView(PillTag(context, "Test build", Ui.AMBER, sizeSp = 8.5f))
-                        body.addView(Ui.display(context, v.division.uppercase() + " TIER", 22f, Ui.TEXT, 0.04f, Gravity.START))
-                        val r = v.rank
-                        val n = v.total
-                        body.addView(full(Ui.text(context, if (r != null && n != null) "Rank $r of $n this week" else "Play a run this week to be placed", 13f, Ui.DIM, gravity = Gravity.START), 4f))
-                        if (r != null && n != null) {
-                            val frac = if (n <= 1) 1f else ((n - r).toFloat() / (n - 1).toFloat()).coerceIn(0f, 1f)
-                            body.addView(full(Bar(context, frac, Ui.ACCENT, gradient = true), 14f))
-                        }
-                    }
+                    else -> fill(ArcGauge(context, 0f, icon = Icon.TROPHY), words(v.division + " tier", "Play a run this week to be placed"), if (v.sample) PillTag(context, "Test build", Ui.AMBER) else null)
                 }
             }
         }
@@ -1332,35 +1442,34 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
     private fun buildDaily(): Page {
         val c = column()
         val v = host.dailyView()
-        val hero = card(20f)
-        hero.addView(PillTag(context, "Today  ·  " + v.dateLabel, Ui.ACCENT, sizeSp = 11f))
-        hero.addView(full(Ui.display(context, "Same planets for everyone", 22f, Ui.TEXT, 0.01f), 14f))
-        hero.addView(full(Ui.text(context, "One layout, all day. Resets at midnight UTC.", 13f, Ui.DIM).also { it.setLineSpacing(0f, 1.2f) }, 6f))
-        hero.addView(full(DailyConstellation(context), 10f))
+        c.addView(full(DailyConstellation(context), 4f))
+        c.addView(full(Ui.display(context, "Same planets for everyone", 24f), 12f))
+        c.addView(full(Ui.text(context, "One layout for " + v.dateLabel + ". A new one arrives at midnight UTC.", 15f, Ui.DIM).also { it.setLineSpacing(0f, 1.2f) }, 10f))
         val tiles = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-        tiles.addView(weighted(statChip(context, "Attempts", v.used.toString() + "/" + v.allowed, Ui.ACCENT), 0f, 4f))
-        tiles.addView(weighted(statChip(context, "Best today", if (v.bestToday > 0) Ui.grouped(v.bestToday) else "-", Ui.TEXT), 4f, 4f))
-        tiles.addView(weighted(statChip(context, "Extra left", v.adAttemptsLeft.coerceAtLeast(0).toString(), Ui.TEXT), 4f, 0f))
-        hero.addView(full(tiles, 12f))
-        c.addView(full(hero))
+        fun tile(k: String, n: String) = statChip(context, k, n, Ui.TEXT).also { it.background = Ui.glass(context) }
+        tiles.addView(weighted(tile("Best today", if (v.bestToday > 0) Ui.grouped(v.bestToday) else "-"), 0f, 4f))
+        tiles.addView(weighted(tile("Runs used", v.used.toString() + "/" + v.allowed), 4f, 4f))
+        tiles.addView(weighted(tile("Extra left", v.adAttemptsLeft.coerceAtLeast(0).toString()), 4f, 0f))
+        c.addView(full(tiles, 24f))
+        c.addView(full(Ui.text(context, "Your first run is free; an extra one takes a short video. Practice earns nothing. Daily scores stay on this device for now.", 13f, Ui.DIM).also { it.setLineSpacing(0f, 1.25f) }, 16f))
 
+        // the ways to fly, always in reach under the page
+        val ways = column()
         when (v.access) {
-            DailyView.FREE, DailyView.GRANTED -> c.addView(full(GlowButton(context, if (v.access == DailyView.FREE) "PLAY DAILY" else "PLAY EXTRA ATTEMPT", GlowButton.Kind.PRIMARY, Icon.PLAY).also { b ->
+            DailyView.FREE, DailyView.GRANTED -> ways.addView(full(GlowButton(context, if (v.access == DailyView.FREE) "Play today's seed" else "Play extra attempt", GlowButton.Kind.PRIMARY, Icon.PLAY).also { b ->
                 b.setOnClickListener { host.playDaily(false) }
-            }, 16f))
+            }))
             DailyView.NEEDS_AD -> {
                 if (v.adReady) {
-                    c.addView(full(GlowButton(context, "EXTRA ATTEMPT", GlowButton.Kind.ACCENT, Icon.AD, "Watch a short video for one more run").also { b ->
+                    ways.addView(full(GlowButton(context, "Extra attempt", GlowButton.Kind.ACCENT, Icon.AD, "Watch a short video").also { b ->
                         b.setOnClickListener { b.isEnabled = false; host.buyDailyAttempt { msg -> post { Toast.makeText(context, msg, Toast.LENGTH_SHORT).show(); if (screen == Screen.DAILY) goto(Screen.DAILY) } } }
-                    }, 16f))
-                } else c.addView(full(Ui.text(context, "No video is ready right now. Try again in a moment, or practise.", 13f, Ui.DIM), 16f))
+                    }))
+                } else ways.addView(full(Ui.text(context, "No video is ready right now. Try again in a moment, or practise.", 14f, Ui.TEXT)))
             }
-            else -> c.addView(full(Ui.text(context, "No attempts left today. Come back tomorrow, or practise below.", 13f, Ui.DIM), 16f))
+            else -> ways.addView(full(Ui.text(context, "No attempts left today. Come back tomorrow, or practise.", 14f, Ui.TEXT)))
         }
-        c.addView(full(GlowButton(context, "PRACTICE  ·  NO REWARDS", GlowButton.Kind.SECONDARY).also { it.setOnClickListener { host.playDaily(true) } }, 10f))
-        c.addView(full(Ui.text(context, "First run is free; an extra attempt takes a short video. Same seed worldwide. Daily scores stay on this device until the game server connects.", 11f, Ui.DIM).also { it.setLineSpacing(0f, 1.2f) }, 14f))
-        bannerPad(c)
-        return Page("Daily Seed", c)
+        ways.addView(full(GlowButton(context, "Practice", GlowButton.Kind.SECONDARY).also { it.setOnClickListener { host.playDaily(true) } }, 10f))
+        return Page("Daily seed", c, bottom = ways)
     }
 
     // ---- Missions ---------------------------------------------------------------------------------------------------------
@@ -1368,95 +1477,83 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
     private fun buildMissions(): Page {
         val c = column()
         val missions = host.missions()
-        val shards = host.shards
-
-        // the summary: what the shards are, the clock to the next set, and the one rule of earning
-        val sum = card(18f, GlassDrawable.Border.ACTIVE)
-        sum.addView(Ui.label(context, "Star shards", Ui.DIM, 10.5f))
-        sum.addView(full(Ui.num(context, Ui.grouped(shards.toInt()), 38f, Ui.ACCENT), 6f))
-        val clock = Ui.label(context, "", Ui.DIM, 9.5f)
-        val clockBox = LinearLayout(context).apply {
-            gravity = Gravity.CENTER
-            setPadding(Ui.dp(context, 12f), Ui.dp(context, 6f), Ui.dp(context, 12f), Ui.dp(context, 6f))
-            background = GradientDrawable().apply {
-                cornerRadius = Ui.dp(context, 30f).toFloat()
-                setColor(Theme.alpha(Ui.TEXT, 0.04f))
-                setStroke(maxOf(1, Ui.dp(context, 1f)), Theme.HAIR_DEFAULT)
-            }
-            addView(clock)
-        }
-        sum.addView(clockBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.topMargin = Ui.dp(context, 10f) })
-        sum.addView(full(Ui.text(context, "Three new missions every day (UTC). Every run also earns 1 shard per 10 points.", 12f, Ui.DIM).also { it.setLineSpacing(0f, 1.2f) }, 10f))
-        c.addView(full(sum))
+        val clock = Ui.text(context, "", 14f, Ui.DIM, gravity = Gravity.START)
+        c.addView(full(clock))
         val mine = token
         fun tick() {
             val left = 86_400_000L - System.currentTimeMillis() % 86_400_000L
-            clock.text = "RESETS IN " + String.format("%02d:%02d:%02d", left / 3_600_000L, left / 60_000L % 60L, left / 1000L % 60L) + " UTC"
+            clock.text = "Three new missions in " + String.format("%d:%02d:%02d", left / 3_600_000L, left / 60_000L % 60L, left / 1000L % 60L)
             postDelayed({ if (mine == token && screen == Screen.MISSIONS) tick() }, 1000L)
         }
         tick()
 
         for (m in missions) {
             val ready = m.done && !m.claimed
-            val mc = card(16f, if (ready) GlassDrawable.Border.ACTIVE else GlassDrawable.Border.DEFAULT).apply { gravity = Gravity.START }
+            val mc = card(14f, if (ready) GlassDrawable.Border.ACTIVE else GlassDrawable.Border.DEFAULT)
             val line = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            line.addView(Ui.text(context, m.title, 14.5f, Ui.TEXT, bold = true, gravity = Gravity.START), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            line.addView(Ui.num(context, minOf(m.progress, m.target).toString() + " / " + m.target, 13f, if (m.done && !m.claimed) Ui.ACCENT else Ui.DIM, Gravity.END).also { it.setPadding(Ui.dp(context, 10f), 0, 0, 0) })
+            val frac = if (m.target > 0) minOf(m.progress, m.target).toFloat() / m.target else 0f
+            line.addView(ArcGauge(context, if (m.done) 1f else frac, if (m.claimed) Ui.FAINT else Ui.ACCENT, icon = if (m.done) Icon.CHECK else Icon.TARGET))
+            val words = column().apply { gravity = Gravity.START }
+            words.addView(Ui.text(context, m.title, 16f, if (m.claimed) Ui.DIM else Ui.TEXT, bold = true, gravity = Gravity.START).also { it.setLineSpacing(0f, 1.1f) })
+            val state = when {
+                ready -> "Done. Claim your shards"
+                m.claimed -> if (m.boosted) "Claimed twice over" else "Claimed"
+                else -> minOf(m.progress, m.target).toString() + " of " + m.target
+            }
+            words.addView(full(Ui.text(context, state, 14f, if (ready) Ui.TEXT else Ui.DIM, gravity = Gravity.START), 3f))
+            line.addView(words, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).also { it.leftMargin = Ui.dp(context, 12f) })
+            if (!m.claimed) {
+                line.addView(Ui.text(context, "+" + m.reward, 16f, Ui.TEXT, bold = true), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.leftMargin = Ui.dp(context, 8f) })
+                line.addView(IconView(context, Icon.GEM, Ui.ACCENT), LinearLayout.LayoutParams(Ui.dp(context, 18f), Ui.dp(context, 18f)).also { it.leftMargin = Ui.dp(context, 5f) })
+            }
             mc.addView(full(line))
-            mc.addView(full(Bar(context, if (m.target > 0) minOf(m.progress, m.target).toFloat() / m.target else 0f, if (m.claimed) Ui.DIM else Ui.ACCENT), 12f))
             fun done(msg: String) { Toast.makeText(context, msg, Toast.LENGTH_SHORT).show(); if (screen == Screen.MISSIONS) goto(Screen.MISSIONS) }
-            when {
-                ready -> {
-                    val btns = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-                    btns.addView(weighted(GlowButton(context, "CLAIM +" + m.reward, GlowButton.Kind.PRIMARY).also { b ->
-                        b.heightDp = 46f
-                        b.setOnClickListener { b.isEnabled = false; host.claimMission(m.index, false) { msg -> post { done(msg) } } }
-                    }, 0f, if (m.canBoost) 4f else 0f))
-                    if (m.canBoost) btns.addView(weighted(GlowButton(context, "2X BOOST", GlowButton.Kind.PRESTIGE, Icon.AD, "+" + (m.reward * 2) + " shards").also { b ->
-                        b.heightDp = 46f
-                        b.setOnClickListener { b.isEnabled = false; host.claimMission(m.index, true) { msg -> post { done(msg) } } }
-                    }, 4f, 0f))
-                    mc.addView(full(btns, 14f))
-                }
-                m.claimed -> mc.addView(full(Ui.label(context, if (m.boosted) "Claimed x2  ·  come back tomorrow" else "Claimed  ·  come back tomorrow", Ui.DIM, 9.5f).also { it.gravity = Gravity.START }, 12f))
-                else -> mc.addView(full(Ui.num(context, "+" + m.reward + " SHARDS", 11.5f, Ui.TEXT, Gravity.END), 10f))
+            if (ready) {
+                val btns = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+                btns.addView(weighted(GlowButton(context, "Claim " + m.reward, GlowButton.Kind.PRIMARY).also { b ->
+                    b.setOnClickListener { b.isEnabled = false; host.claimMission(m.index, false) { msg -> post { done(msg) } } }
+                }, 0f, if (m.canBoost) 5f else 0f))
+                if (m.canBoost) btns.addView(weighted(GlowButton(context, "Claim " + (m.reward * 2), GlowButton.Kind.ACCENT, Icon.AD, "With a short video").also { b ->
+                    b.heightDp = 58f
+                    b.setOnClickListener { b.isEnabled = false; host.claimMission(m.index, true) { msg -> post { done(msg) } } }
+                }, 5f, 0f))
+                mc.addView(full(btns, 14f))
             }
             c.addView(full(mc, 12f))
         }
-        bannerPad(c)
-        return Page("Missions", c, right = PillTag(context, Ui.grouped(shards.toInt()) + " shards", Ui.ACCENT, sizeSp = 10f))
+        // the other thing to do today
+        val daily = glassColumn(context)
+        daily.addView(full(NavRow(context, "Daily seed", dailyStatus(host.dailyView()), null) { goto(Screen.DAILY) }.also { it.last = true }))
+        c.addView(full(daily, 12f))
+        c.addView(full(Ui.text(context, "Every run also earns 1 Star Shard per 10 points.", 13f, Ui.DIM), 16f))
+        return Page("Missions", c, right = wallet())
     }
 
     // ---- Locker -------------------------------------------------------------------------------------------------------------
 
-    /** A previous or next key of the Locker stage: a small rounded square with a hairline and a chevron ([flip] points it right). */
-    private fun arrowKey(flip: Boolean, desc: String, onTap: () -> Unit): View = FrameLayout(context).apply {
+    /** A previous or next key of the Locker stage: a 48 dp disc with a chevron ([flip] points it right). */
+    private fun arrowKey(flip: Boolean, desc: String, onTap: () -> Unit): View = RoundButton(context, Icon.BACK).apply {
         contentDescription = desc
-        isClickable = true
-        background = GradientDrawable().apply {
-            cornerRadius = Ui.dp(context, 10f).toFloat()
-            setColor(Theme.alpha(Theme.SLATE, 0.7f))
-            setStroke(maxOf(1, Ui.dp(context, 1f)), Theme.HAIR_DEFAULT)
-        }
+        rotation = if (flip) 180f else 0f
         setOnClickListener { onTap() }
-        addView(IconView(context, Icon.BACK, Ui.DIM).also { it.rotation = if (flip) 180f else 0f }, FrameLayout.LayoutParams(Ui.dp(context, 20f), Ui.dp(context, 20f), Gravity.CENTER))
     }
 
     /**
      * The Locker is a live stage: the real cosmetic code on an orbit round a planet, so the orb, trail, glow or sky on show is exactly what flies.
-     * Under it, the name and what you can do with it, then the grid of choices and the two currencies. The four kinds are tabs under the header.
+     * Under it, the name and what you can do with it. All of that stays put while the grid of choices scrolls, so a tap on any of them is answered in
+     * view. The four kinds are tabs under the header.
      */
     private fun buildLocker(): Page {
         val st = host.locker()
         val kinds = listOf("ORB", "TRAIL", "GLOW", "PALETTE")
         val items = st.items.filter { it.kind == lockerKind }
-        val tabs = SegBar(context, listOf("ORBS", "TRAILS", "GLOWS", "PALETTES"), kinds.indexOf(lockerKind), SegBar.Style.UNDERLINE) { i ->
+        val tabs = SegBar(context, listOf("Orbs", "Trails", "Glows", "Palettes"), kinds.indexOf(lockerKind), SegBar.Style.UNDERLINE) { i ->
             if (kinds[i] != lockerKind) { lockerKind = kinds[i]; lockerIdx = -1; instant = true; goto(Screen.LOCKER) }
         }
         val c = column()
         if (items.isEmpty()) {
             c.addView(full(Ui.text(context, "Nothing here yet.", 14f, Ui.DIM), 40f))
-            return Page("Locker", c, sub = tabs, subBleed = true, bleed = true)
+            return Page("Locker", c, right = wallet(), sub = tabs)
         }
         val idx = if (lockerIdx in items.indices) lockerIdx else {
             val buy = items.indexOfFirst { it.canBuy && !it.owned }
@@ -1467,26 +1564,15 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         fun flick(to: Int) { lockerIdx = (to + items.size) % items.size; instant = true; goto(Screen.LOCKER) }
 
         // the stage, with an arrow either side
-        val stageH = (layerH() * (if (compact) 0.28f else 0.36f)).toInt()
+        val stageH = maxOf(Ui.dp(context, 150f), (layerH() * (if (compact) 0.22f else 0.26f)).toInt())
         val stage = FrameLayout(context)
         val setStyle = if (item.loadout.isEmpty()) 0 else if (lockerKind == "ORB") item.style - 7 else if (lockerKind == "TRAIL" || lockerKind == "GLOW") item.style else 0
         stage.addView(LockerStage(context, lockerKind, item.style, item.argb, 0.5f, setStyle, if (lockerKind == "ORB" && item.loadout.isEmpty() && item.id != "orb.default") item.argb else 0), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, stageH))
-        stage.addView(arrowKey(false, "Previous") { flick(idx - 1) }, FrameLayout.LayoutParams(Ui.dp(context, 40f), Ui.dp(context, 48f), Gravity.START or Gravity.CENTER_VERTICAL).also { it.leftMargin = Ui.dp(context, 16f) })
-        stage.addView(arrowKey(true, "Next") { flick(idx + 1) }, FrameLayout.LayoutParams(Ui.dp(context, 40f), Ui.dp(context, 48f), Gravity.END or Gravity.CENTER_VERTICAL).also { it.rightMargin = Ui.dp(context, 16f) })
-        c.addView(full(stage))
+        stage.addView(arrowKey(false, "Previous") { flick(idx - 1) }, FrameLayout.LayoutParams(Ui.dp(context, 48f), Ui.dp(context, 48f), Gravity.START or Gravity.CENTER_VERTICAL))
+        stage.addView(arrowKey(true, "Next") { flick(idx + 1) }, FrameLayout.LayoutParams(Ui.dp(context, 48f), Ui.dp(context, 48f), Gravity.END or Gravity.CENTER_VERTICAL))
+        val pinned = column()
+        pinned.addView(full(stage))
 
-        val inner = column().apply { setPadding(Ui.dp(context, 18f), 0, Ui.dp(context, 18f), 0) }
-        val btnW = minOf(Ui.dp(context, 280f), columnWidth(true) - Ui.dp(context, 36f))
-        fun centred(v: View, topDp: Float = 0f) {
-            inner.addView(v, LinearLayout.LayoutParams(btnW, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.topMargin = Ui.dp(context, topDp); it.gravity = Gravity.CENTER_HORIZONTAL })
-        }
-
-        val tier = when {
-            item.pro -> "Pro"
-            item.founder && item.loadout.isNotEmpty() -> "Legacy"
-            item.rubies > 0 -> item.rubies.toString() + " Rubies"
-            else -> ""
-        }
         val sub = when {
             item.trialRunsLeft > 0 -> "Trial: " + item.trialRunsLeft + (if (item.trialRunsLeft == 1) " run left" else " runs left")
             item.owned && item.price == 0 && !item.founder && item.rubies == 0 -> "Included"
@@ -1496,43 +1582,49 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
             item.rubies > 0 -> item.rubies.toString() + " Rubies"
             else -> item.price.toString() + " Star Shards"
         }
-        inner.addView(full(Ui.display(context, item.name.uppercase(), 22f, Ui.TEXT, 0.06f).also { it.maxLines = 1; it.ellipsize = android.text.TextUtils.TruncateAt.END }, 14f))
-        inner.addView(full(Ui.label(context, sub, if (item.founder) Ui.GOLD else if (item.trialRunsLeft > 0) Ui.ACCENT else Ui.DIM, 10f), 6f))
-        if (tier.isNotEmpty()) inner.addView(PillTag(context, tier, if (item.founder) Ui.GOLD else if (item.pro) Ui.ACCENT else Ui.TEXT, sizeSp = 9f), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.topMargin = Ui.dp(context, 10f) })
-
-        // what you can do with the one on show
+        // the name on the left, the one thing to do with it on the right
         val usable = item.owned || item.trialRunsLeft > 0
-        fun trialButton() = GlowButton(context, "3-RUN FREE TRIAL", GlowButton.Kind.ACCENT, Icon.AD).also { b ->
-            b.setOnClickListener { host.lockerTrial(item.id) { msg -> post { Toast.makeText(context, msg, Toast.LENGTH_SHORT).show(); if (screen == Screen.LOCKER) goto(Screen.LOCKER) } } }
-        }
-        when {
-            item.equipped -> inner.addView(PillTag(context, "Equipped", Ui.ACCENT, filled = true, sizeSp = 11f), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.topMargin = Ui.dp(context, 14f) })
-            usable -> centred(GlowButton(context, "EQUIP", GlowButton.Kind.PRIMARY).also { b -> b.setOnClickListener { host.lockerEquip(item.id); goto(Screen.LOCKER) } }, 14f)
-            item.pro -> centred(GlowButton(context, "UNLOCK WITH PRO", GlowButton.Kind.ACCENT, Icon.PRO).also { b -> b.setOnClickListener { goto(Screen.SHOP) } }, 14f)
-            item.founder -> centred(GlowButton(context, "FOUNDER'S PACK", GlowButton.Kind.PRESTIGE, Icon.CROWN).also { b -> b.setOnClickListener { goto(Screen.SHOP) } }, 14f)
-            item.canBuy -> centred(GlowButton(context, "UNLOCK", GlowButton.Kind.PRIMARY, Icon.GEM, item.price.toString() + " shards").also { b ->
+        val main: GlowButton? = when {
+            item.equipped -> null
+            usable -> GlowButton(context, "Equip", GlowButton.Kind.PRIMARY).also { b -> b.setOnClickListener { host.lockerEquip(item.id); goto(Screen.LOCKER) } }
+            item.pro -> GlowButton(context, "Get Pro", GlowButton.Kind.ACCENT, Icon.PRO).also { b -> b.setOnClickListener { goto(Screen.SHOP) } }
+            item.founder -> GlowButton(context, "Founder", GlowButton.Kind.PRESTIGE, Icon.CROWN).also { b -> b.setOnClickListener { goto(Screen.SHOP) } }
+            item.canBuy -> GlowButton(context, "Unlock", GlowButton.Kind.PRIMARY, Icon.GEM).also { b ->
                 b.setOnClickListener { Toast.makeText(context, host.lockerBuy(item.id), Toast.LENGTH_SHORT).show(); instant = true; goto(Screen.LOCKER) }
-            }, 14f)
-            item.rubies > 0 && item.canBuyRubies -> centred(GlowButton(context, "UNLOCK  ·  " + item.rubies + " RUBIES", GlowButton.Kind.PRIMARY, Icon.RUBY).also { b ->
+            }
+            item.rubies > 0 && item.canBuyRubies -> GlowButton(context, "Unlock", GlowButton.Kind.PRIMARY, Icon.RUBY).also { b ->
                 b.setOnClickListener { Toast.makeText(context, host.lockerBuyRubies(item.id), Toast.LENGTH_SHORT).show(); instant = true; goto(Screen.LOCKER) }
-            }, 14f)
-            item.rubies > 0 -> centred(GlowButton(context, "GET RUBIES", GlowButton.Kind.ACCENT, Icon.RUBY, "You have " + st.rubies).also { b -> b.setOnClickListener { goto(Screen.SHOP) } }, 14f)
-            item.canTrial && st.trialAdReady -> centred(trialButton(), 14f)
-            else -> inner.addView(full(Ui.label(context, "Locked", Ui.FAINT, 12f), 14f))
+            }
+            item.rubies > 0 -> GlowButton(context, "Get Rubies", GlowButton.Kind.ACCENT, Icon.RUBY).also { b -> b.setOnClickListener { goto(Screen.SHOP) } }
+            else -> null
         }
-        if (!usable && item.loadout.isNotEmpty() && item.canTrial && st.trialAdReady && (item.pro || item.founder || item.canBuy || item.rubies > 0)) {
-            centred(trialButton(), 8f)
-        }
+        val act = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val words = column().apply { gravity = Gravity.START }
+        words.addView(full(Ui.display(context, item.name, 19f, gravity = Gravity.START).also { it.maxLines = 2; it.setLineSpacing(0f, 1.05f) }))
+        words.addView(full(Ui.text(context, sub, 14f, if (item.founder) Ui.GOLD else if (item.trialRunsLeft > 0) Ui.ACCENT else Ui.DIM, gravity = Gravity.START), 4f))
+        act.addView(words, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).also { it.rightMargin = Ui.dp(context, 12f) })
+        if (main != null) act.addView(main, LinearLayout.LayoutParams(Ui.dp(context, 156f), ViewGroup.LayoutParams.WRAP_CONTENT))
+        else act.addView(PillTag(context, if (item.equipped) "Equipped" else "Locked", if (item.equipped) Ui.ACCENT else Ui.DIM, filled = item.equipped, sizeSp = 14f))
+        pinned.addView(act, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, 64f)).also { it.topMargin = Ui.dp(context, 4f) })
+
+        // the second row: a trial of what is not owned yet, and the rest of the loadout. It keeps its height when empty, so the grid never jumps
+        val more = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        val extras = ArrayList<GlowButton>()
+        if (!usable && item.canTrial && st.trialAdReady) extras.add(GlowButton(context, "Try for 3 runs", GlowButton.Kind.SECONDARY, Icon.AD).also { b ->
+            b.setOnClickListener { host.lockerTrial(item.id) { msg -> post { Toast.makeText(context, msg, Toast.LENGTH_SHORT).show(); if (screen == Screen.LOCKER) goto(Screen.LOCKER) } } }
+        })
         if (item.loadout.isNotEmpty()) {
             val setItems = st.items.filter { it.loadout == item.loadout }
             if (setItems.any { it.owned || it.trialRunsLeft > 0 } && setItems.any { !it.equipped && (it.owned || it.trialRunsLeft > 0) }) {
-                centred(GlowButton(context, "EQUIP FULL SET", GlowButton.Kind.SECONDARY).also { b -> b.setOnClickListener { host.lockerEquipSet(item.loadout); instant = true; goto(Screen.LOCKER) } }, 8f)
+                extras.add(GlowButton(context, "Equip full set", GlowButton.Kind.SECONDARY).also { b -> b.setOnClickListener { host.lockerEquipSet(item.loadout); instant = true; goto(Screen.LOCKER) } })
             }
         }
+        extras.forEachIndexed { k, b -> b.heightDp = 48f; more.addView(weighted(b, if (k == 0) 0f else 5f, if (k == extras.size - 1) 0f else 5f)) }
+        pinned.addView(more, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, 48f)).also { it.topMargin = Ui.dp(context, 8f) })
 
-        // the grid of choices, five to a row
-        inner.addView(Ui.gap(context, 22f))
-        for (rowItems in items.withIndex().chunked(5)) {
+        // the grid of choices, four to a row, more on a wide window
+        val per = if (columnWidth() >= Ui.dp(context, 440f)) 5 else 4
+        for ((n, rowItems) in items.withIndex().chunked(per).withIndex()) {
             val r = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
             for ((k, iv) in rowItems.withIndex()) {
                 val i = iv.index
@@ -1540,47 +1632,41 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
                 val have = li.owned || li.trialRunsLeft > 0
                 val thumbSet = if (li.loadout.isEmpty()) 0 else if (lockerKind == "ORB") li.style - 7 else if (lockerKind == "TRAIL" || lockerKind == "GLOW") li.style else 0
                 val thumb = OrbThumb(context, li.argb, i == idx, !have, li.name, li.style, li.founder, lockerKind, thumbSet)
-                thumb.setOnClickListener { _ -> lockerIdx = i; instant = true; goto(Screen.LOCKER) }
-                r.addView(weighted(thumb, if (k == 0) 0f else 4f, if (k == 4) 0f else 4f))
+                thumb.setOnClickListener { _ -> flick(i) }
+                r.addView(weighted(thumb, if (k == 0) 0f else 5f, if (k == per - 1) 0f else 5f))
             }
-            for (pad in rowItems.size until 5) r.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f).also { it.leftMargin = Ui.dp(context, 4f); it.rightMargin = Ui.dp(context, if (pad == 4) 0f else 4f) })
-            inner.addView(full(r, 8f))
+            for (pad in rowItems.size until per) r.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f).also { it.leftMargin = Ui.dp(context, 5f); it.rightMargin = Ui.dp(context, if (pad == per - 1) 0f else 5f) })
+            c.addView(full(r, if (n == 0) 0f else 10f))
         }
-
-        // what you have, and the promise
-        val foot = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        foot.addView(currencyPill(context, Icon.GEM, Ui.ACCENT, st.shards, "Star Shards").also { it.setOnClickListener { goto(Screen.SHOP) } })
-        foot.addView(currencyPill(context, Icon.RUBY, RUBY_RED, st.rubies, "Rubies").also { it.setOnClickListener { goto(Screen.SHOP) } }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.leftMargin = Ui.dp(context, 8f) })
-        inner.addView(full(foot, 22f))
-        inner.addView(full(Ui.text(context, "Cosmetics change how ArcSkip looks, never how it plays.", 11.5f, Ui.DIM), 12f))
-        bannerPad(inner)
-        c.addView(full(inner))
-        return Page("Locker", c, sub = tabs, subBleed = true, bleed = true)
+        c.addView(full(Ui.text(context, "Cosmetics change how ArcSkip looks, never how it plays.", 13f, Ui.DIM), 18f))
+        return Page("Locker", c, right = wallet(), sub = tabs, pinned = pinned)
     }
 
     // ---- Pause ----------------------------------------------------------------------------------------------------------
 
     private fun buildPause(score: Int, streak: Int): LinearLayout {
         val c = column()
-        val card = card(20f)
-        card.addView(Ui.label(context, "Simulation halted", Ui.DIM, 10f))
-        card.addView(Ui.gap(context, 6f))
-        card.addView(Ui.display(context, "PAUSED", 26f, Ui.TEXT, 0.24f))
-        card.addView(Ui.gap(context, 16f))
-        val stats = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        stats.addView(stripCell("Score", Ui.grouped(score), Ui.TEXT), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        stats.addView(View(context).apply { setBackgroundColor(Theme.HAIR_DEFAULT) }, LinearLayout.LayoutParams(maxOf(1, Ui.dp(context, 1f)), Ui.dp(context, 36f)))
-        stats.addView(stripCell("Streak", "x" + maxOf(streak, 0), Ui.TEXT), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        card.addView(full(stats))
-        c.addView(full(card))
-        c.addView(Ui.gap(context, 20f))
-        c.addView(full(GlowButton(context, "RESUME", GlowButton.Kind.HERO, Icon.PLAY, "3 · 2 · 1").also { it.setOnClickListener { host.resume() } }))
-        c.addView(full(GlowButton(context, "RESTART", GlowButton.Kind.SECONDARY, Icon.RESTART).also { it.setOnClickListener { host.restart() } }, 8f))
-        val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        row.addView(weighted(GlowButton(context, "EXIT TO MENU", GlowButton.Kind.SECONDARY, Icon.HOME).also { it.setOnClickListener { host.toMenu() } }, 0f, 8f))
-        soundButtons(row, 48f)
-        c.addView(full(row, 8f))
+        c.addView(Ui.display(context, "Paused", 20f, Ui.DIM))
+        c.addView(scoreOrbit(score, Ui.num(context, Ui.grouped(score), 48f)), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.topMargin = Ui.dp(context, 12f) })
+        c.addView(Ui.text(context, toNextSector(score) + (if (streak > 1) "  ·  streak $streak" else ""), 15f, Ui.DIM))
+        c.addView(full(GlowButton(context, "Resume", GlowButton.Kind.HERO, Icon.PLAY).also { it.setOnClickListener { host.resume() } }, 28f))
+        val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        row.addView(weighted(GlowButton(context, "Restart", GlowButton.Kind.SECONDARY, Icon.RESTART).also { it.setOnClickListener { host.restart() } }, 0f, 5f))
+        row.addView(weighted(GlowButton(context, "Exit", GlowButton.Kind.SECONDARY, Icon.HOME).also { it.setOnClickListener { host.toMenu() } }, 5f, 0f))
+        c.addView(full(row, 12f))
+        val sound = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        sound.addView(musicButton(52f))
+        sound.addView(muteButton(52f), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.leftMargin = Ui.dp(context, 14f) })
+        c.addView(full(sound, 20f))
         return c
+    }
+
+    /** The big orbit of Pause and of a finished run: how far [score] got through its sector, with [number] and the sector in the middle. */
+    private fun scoreOrbit(score: Int, number: TextView, tint: Int = Ui.ACCENT): View {
+        val mid = column()
+        mid.addView(number)
+        mid.addView(Ui.text(context, "Sector " + (Tuning.tierOf(score) + 1), 15f, Ui.DIM, bold = true).also { it.setPadding(0, Ui.dp(context, 6f), 0, 0) })
+        return gauge(context, ArcGauge(context, sectorFrac(score), tint, if (compact) 176f else 216f, open = true), mid)
     }
 
     // ---- Game over ------------------------------------------------------------------------------------------------------
@@ -1599,22 +1685,22 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
     }
 
 
-    /** A micro-label over a monospace value, centred: one cell of the strips on Pause and Game Over. */
+    /** A caption over a value, centred: one cell of the strip under a finished run. */
     private fun stripCell(label: String, value: String, color: Int): LinearLayout = column().apply {
-        addView(Ui.label(context, label, Ui.DIM, 9.5f))
-        addView(Ui.num(context, value, 20f, color).also { it.setPadding(0, Ui.dp(context, 4f), 0, 0) })
+        addView(Ui.label(context, label, Ui.DIM))
+        addView(Ui.num(context, value, 19f, color).also { it.setPadding(0, Ui.dp(context, 4f), 0, 0) })
     }
 
-    /** A micro-label on the left and its value on the right: the lines of a card of facts. */
+    /** A caption on the left and its value on the right: the lines of a card of facts. */
     private fun statLine(label: String, value: String, color: Int): LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        addView(Ui.label(context, label, Ui.DIM, 10.5f).also { it.gravity = Gravity.START }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        addView(Ui.text(context, label, 14f, Ui.DIM, gravity = Gravity.START), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         addView(Ui.text(context, value, 15f, color, bold = true, gravity = Gravity.END))
     }
 
 
-    private fun buildOver(score: Int, streak: Int, outcome: Int, score2: Int, duel: Boolean): LinearLayout {
+    private fun buildOver(score: Int, streak: Int, outcome: Int, score2: Int, duel: Boolean): Page {
         val c = column()
         val prevBest = store.best
         val offered = !duel && host.reviveAvailable(score, prevBest)
@@ -1622,18 +1708,18 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         if (duel) {
             val card = card(20f)
             val (title, color) = when (outcome) {
-                1 -> "P1 WINS" to Ui.ACCENT
-                2 -> "P2 WINS" to Ui.AMBER
-                else -> "DRAW" to Ui.TEXT
+                1 -> "Player 1 wins" to Ui.ACCENT
+                2 -> "Player 2 wins" to Theme.HAZARD_INDIGO
+                else -> "A draw" to Ui.TEXT
             }
-            card.addView(Ui.label(context, "Split-orbit result", Ui.DIM, 10f))
+            card.addView(Ui.text(context, "Duel", 14f, Ui.DIM))
             card.addView(Ui.gap(context, 6f))
-            card.addView(Ui.display(context, title, 30f, color, 0.16f))
+            card.addView(Ui.display(context, title, 26f, color))
             card.addView(Ui.gap(context, 18f))
             val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            row.addView(weighted(scoreBlock("P1", score, Ui.ACCENT)))
+            row.addView(weighted(scoreBlock("Player 1", score, Ui.ACCENT)))
             row.addView(View(context).apply { setBackgroundColor(Theme.HAIR_DEFAULT) }, LinearLayout.LayoutParams(maxOf(1, Ui.dp(context, 1f)), Ui.dp(context, 56f)))
-            row.addView(weighted(scoreBlock("P2", score2, Ui.AMBER)))
+            row.addView(weighted(scoreBlock("Player 2", score2, Theme.HAZARD_INDIGO)))
             card.addView(full(row))
             c.addView(full(card))
         } else {
@@ -1644,21 +1730,22 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
             if (offered) heldRun = intArrayOf(score, streak, if (daily) 1 else 0, if (practice) 1 else 0, used)
             else { heldRun = null; recordRun(score, streak, daily, practice, used) }
             val sector = Tuning.tierOf(score)
-            val world = book.worldOf(sector)
-            // the head: what ended, and, on a record, the gold line with how far it beat the old best
-            c.addView(Ui.label(context, if (daily) (if (practice) "Daily seed  ·  practice" else "Daily seed") else "Orbit lost", Ui.DIM, 11f))
-            if (newBest && score > 0) {
-                val gain = if (prevBest > 0) "+" + Ui.grouped(score - prevBest) + "  " else ""
-                c.addView(full(Ui.label(context, gain + "New best", Ui.GOLD, 12f), 10f))
+            // the head: what ended or, on a record, how far it beat the old best; then the score on its orbit through the sector
+            val record = newBest && score > 0
+            val headline = when {
+                record -> "New best" + (if (prevBest > 0) "  +" + Ui.grouped(score - prevBest) else "")
+                daily -> if (practice) "Daily practice" else "Daily seed"
+                else -> "Orbit lost"
             }
-            val big = Ui.num(context, "0", 64f, if (newBest && score > 0) Ui.GOLD else Ui.TEXT)
-            big.maxLines = 1
-            big.setAutoSizeTextTypeUniformWithConfiguration(32, 64, 2, TypedValue.COMPLEX_UNIT_SP)
-            c.addView(big, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, 78f)).also { it.topMargin = Ui.dp(context, 4f) })
+            c.addView(Ui.display(context, headline, 20f, if (record) Ui.GOLD else Ui.DIM))
+            val big = Ui.num(context, "0", if (score >= 1000) 42f else 54f, Ui.TEXT)
+            c.addView(scoreOrbit(score, big, if (record) Ui.GOLD else Ui.ACCENT), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.topMargin = Ui.dp(context, 8f) })
             animateCount(big, score)
-            c.addView(Ui.label(context, "World " + (world + 1) + "  ·  Sector " + String.format("%02d", sector + 1), Ui.DIM, 11f))
-            if (used > 0) c.addView(PillTag(context, if (used == 1) "Assisted  ·  1 continue" else "Assisted  ·  $used continues", Ui.AMBER, sizeSp = 9f), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.topMargin = Ui.dp(context, 10f) })
-            // the strip: streak, sector, shards
+            c.addView(Ui.text(context, toNextSector(score), 15f, Ui.DIM))
+            if (used > 0) c.addView(PillTag(context, if (used == 1) "Assisted, 1 continue" else "Assisted, $used continues", Ui.AMBER), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.topMargin = Ui.dp(context, 10f) })
+            // a chance to go on comes before the details, while the run is still warm
+            if (offered) c.addView(full(continueCard(used), 16f))
+            // the strip: streak, best, shards
             val shards = host.runShards(score)
             val strip = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -1666,107 +1753,112 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
                 setPadding(0, Ui.dp(context, 14f), 0, Ui.dp(context, 14f))
                 background = Ui.glass(context)
             }
-            fun hair() = View(context).apply { setBackgroundColor(Theme.HAIR_DEFAULT) }
-            strip.addView(stripCell("Streak", "x" + maxOf(streak, 0), Ui.TEXT), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            strip.addView(hair(), LinearLayout.LayoutParams(maxOf(1, Ui.dp(context, 1f)), Ui.dp(context, 36f)))
-            strip.addView(stripCell("Sector", String.format("%02d", sector + 1), Ui.TEXT), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            strip.addView(hair(), LinearLayout.LayoutParams(maxOf(1, Ui.dp(context, 1f)), Ui.dp(context, 36f)))
-            strip.addView(stripCell(if (host.isPro()) "Shards +" + Economy.PRO_SHARD_BONUS_PCT + "% pro" else "Shards", if (shards > 0) "+" + shards else "0", Ui.ACCENT), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            fun cell(label: String, value: String, color: Int) = strip.addView(stripCell(label, value, color), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            cell("Best streak", maxOf(streak, 0).toString(), Ui.TEXT)
+            cell("Best score", Ui.grouped(maxOf(prevBest, score)), Ui.GOLD)
+            cell(if (host.isPro()) "Shards, +" + Economy.PRO_SHARD_BONUS_PCT + "%" else "Shards", if (shards > 0) "+$shards" else "0", Ui.ACCENT)
             c.addView(full(strip, 16f))
-            // the facts that are not in the strip
-            val facts = card(14f).apply { gravity = Gravity.START }
-            facts.addView(full(statLine("Best score", Ui.grouped(maxOf(prevBest, score)), Ui.GOLD)))
             if (!(daily && practice) && score > 0) {
                 val medal = book.medalsFor(score, used == 0)[sector]
                 val worldOpen = book.isOpen(book.worldOf(sector), medals(), store.dailyStreakOn(dayNow()))
-                facts.addView(full(statLine("Medal", if (!worldOpen && !offered) "WORLD LOCKED" else Medal.name(medal).uppercase(), if (!worldOpen && !offered) Ui.DIM else Medal.color(medal)), 8f))
+                val shut = !worldOpen && !offered
+                val row = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(Ui.dp(context, 18f), Ui.dp(context, 14f), Ui.dp(context, 18f), Ui.dp(context, 14f))
+                    background = Ui.glass(context)
+                }
+                row.addView(MedalDot(context, if (shut) 0 else medal, 24f))
+                val said = if (shut) "This world's medals are still locked" else if (medal == 0) "No medal in sector " + (sector + 1) + " this time" else Medal.name(medal).replaceFirstChar { it.uppercase() } + " medal, sector " + (sector + 1)
+                row.addView(Ui.text(context, said, 15f, if (medal > 0 && !shut) Ui.TEXT else Ui.DIM, bold = medal > 0 && !shut, gravity = Gravity.START), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).also { it.leftMargin = Ui.dp(context, 12f) })
+                c.addView(full(row, 10f))
             }
-            c.addView(full(facts, 10f))
             c.addView(full(buildRunReport(), 10f))
             val ready = host.missions().count { it.done && !it.claimed }
-            if (ready > 0) c.addView(full(Ui.label(context, if (ready == 1) "A mission reward is ready" else "$ready mission rewards are ready", Ui.ACCENT, 10.5f), 12f))
+            if (ready > 0) c.addView(full(Ui.text(context, if (ready == 1) "A mission reward is ready to claim" else "$ready mission rewards are ready to claim", 14f, Ui.ACCENT, bold = true), 12f))
         }
-        c.addView(Ui.gap(context, 16f))
-        if (offered) {
-            val videoOk = host.videoContinueOffered()
-            val left = host.continuesLeft().coerceIn(0, 3)
-            val which = (used + 1).coerceIn(1, 3).toString() + "/3"
-            val last = videoOk && left == 1 && host.canPayContinue()
-            val revive = card(14f, GlassDrawable.Border.ACTIVE).apply { gravity = Gravity.START }
-            revive.addView(Ui.label(context, "Continue this run?", Ui.TEXT, 11f).also { it.gravity = Gravity.START })
-            revive.addView(full(Ui.text(context, "Continue " + which + ". Each one costs more than the last, and a run that uses one goes to the assisted board.", 12f, Ui.DIM, gravity = Gravity.START).also { it.setLineSpacing(0f, 1.2f) }, 6f))
-            val buttons = ArrayList<GlowButton>()
-            fun offerFailed(video: GlowButton) {
-                if (host.canPayContinueRubies()) { // the offer is still open for Rubies
-                    video.visibility = View.GONE
-                    buttons.forEach { it.isEnabled = true }
-                    Toast.makeText(context, "The video was not finished. You can still continue with Rubies.", Toast.LENGTH_SHORT).show()
-                    return
-                }
-                settleHeld()
-                buttons.forEach { it.visibility = View.GONE }
-                Toast.makeText(context, "The video was not finished, so the run ends here.", Toast.LENGTH_SHORT).show()
-            }
-            // every continue button waits RUBY_TAP_GUARD_MS (a sweep fills it) after the card appears, so a late tap from play can never spend anything
-            if (videoOk) {
-                val cont = GlowButton(context, "CONTINUE $which", GlowButton.Kind.ACCENT, Icon.AD, "Watch a short video")
-                buttons.add(cont)
-                cont.setOnClickListener {
-                    buttons.forEach { it.isEnabled = false }
-                    host.watchAdToContinue { ok ->
-                        post {
-                            if (ok) heldRun = null // the run goes on; its card is built again if it ends again
-                            else offerFailed(cont)
-                        }
-                    }
-                }
-                revive.addView(full(cont, 12f))
-            }
-            if (last) {
-                val pay = GlowButton(context, "CONTINUE $which · " + host.continueShardCost + " SHARDS", GlowButton.Kind.SECONDARY, Icon.GEM, "The last one")
-                buttons.add(pay)
-                pay.setOnClickListener {
-                    buttons.forEach { it.isEnabled = false }
-                    if (host.payToContinue()) heldRun = null
-                    else {
-                        buttons.forEach { it.isEnabled = true }
-                        Toast.makeText(context, "Not enough Star Shards for that.", Toast.LENGTH_SHORT).show()
-                    }
-                }
-                revive.addView(full(pay, 6f))
-            }
-            if (host.canPayContinueRubies()) {
-                val ruby = GlowButton(context, "CONTINUE $which · " + host.continueRubyCost + " RUBIES", if (videoOk) GlowButton.Kind.SECONDARY else GlowButton.Kind.ACCENT, Icon.RUBY, "You have " + host.rubies)
-                buttons.add(ruby)
-                ruby.setOnClickListener {
-                    buttons.forEach { it.isEnabled = false }
-                    if (host.payToContinueRubies()) heldRun = null
-                    else {
-                        buttons.forEach { it.isEnabled = true }
-                        Toast.makeText(context, "Not enough Rubies for that.", Toast.LENGTH_SHORT).show()
-                    }
-                }
-                revive.addView(full(ruby, if (videoOk) 6f else 12f))
-            }
-            buttons.forEach { it.armGuard(RUBY_TAP_GUARD_MS) }
-            c.addView(full(revive))
-            c.addView(Ui.gap(context, 12f))
-        }
-        c.addView(full(GlowButton(context, if (duel) "REMATCH" else if (host.runIsDaily) "BACK TO DAILY" else "PLAY AGAIN", GlowButton.Kind.HERO, if (host.runIsDaily) Icon.CALENDAR else Icon.RESTART).also { it.setOnClickListener { settleHeld(); host.leaveGameOver(true); host.restart() } }))
-        c.addView(Ui.gap(context, 12f))
-        val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        row.addView(RoundButton(context, Icon.HOME, 48f).also { it.setOnClickListener { settleHeld(); host.leaveGameOver(false); host.toMenu() } })
+        // Play again and the ways out stay in reach of the thumb, however long the result is
+        val bar = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        fun small(icon: Icon, what: String, tap: () -> Unit) = bar.addView(RoundButton(context, icon, 52f).also { it.contentDescription = what; it.setOnClickListener { tap() } }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.rightMargin = Ui.dp(context, 8f) })
+        small(Icon.HOME, "Home") { settleHeld(); host.leaveGameOver(false); host.toMenu() }
         if (!duel) {
-            row.addView(RoundButton(context, Icon.TROPHY, 48f).also { it.setOnClickListener { settleHeld(); host.leaveGameOver(false); boardScope = BoardScope.ALL; boardAssisted = used > 0; openAfterMenu = Screen.RANKS; host.toMenu() } }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.leftMargin = Ui.dp(context, 12f) })
-            row.addView(RoundButton(context, Icon.SHARE, 48f).also { it.setOnClickListener { host.share(score) } }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.leftMargin = Ui.dp(context, 12f) })
+            // the narrowest phones keep the width for Play again; Ranks is one tab away from Home
+            if (columnWidth() >= Ui.dp(context, 320f)) small(Icon.TROPHY, "Ranks") { settleHeld(); host.leaveGameOver(false); boardScope = BoardScope.ALL; boardAssisted = used > 0; openAfterMenu = Screen.RANKS; host.toMenu() }
+            small(Icon.SHARE, "Share") { host.share(score) }
         }
-        c.addView(full(row))
-        return c
+        bar.addView(weighted(GlowButton(context, if (duel) "Rematch" else if (host.runIsDaily) "Back to Daily" else "Play again", GlowButton.Kind.PRIMARY, if (host.runIsDaily) Icon.CALENDAR else Icon.RESTART).also { it.setOnClickListener { settleHeld(); host.leaveGameOver(true); host.restart() } }, 2f, 0f))
+        return Page(null, c, bottom = bar, centred = true)
+    }
+
+    /** The offer to carry on a run that just ended: a video, the last continue for Star Shards, or Rubies. */
+    private fun continueCard(used: Int): LinearLayout {
+        val videoOk = host.videoContinueOffered()
+        val left = host.continuesLeft().coerceIn(0, 3)
+        val which = (used + 1).coerceIn(1, 3).toString() + " of 3"
+        val last = videoOk && left == 1 && host.canPayContinue()
+        val revive = card(14f, GlassDrawable.Border.ACTIVE).apply { gravity = Gravity.START }
+        revive.addView(Ui.text(context, "Continue this run?", 17f, bold = true).also { it.gravity = Gravity.START })
+        revive.addView(full(Ui.text(context, "Continue " + which + ". It moves this run to the assisted board, and each one costs more.", 14f, Ui.DIM, gravity = Gravity.START).also { it.setLineSpacing(0f, 1.2f) }, 6f))
+        val buttons = ArrayList<GlowButton>()
+        fun offerFailed(video: GlowButton) {
+            if (host.canPayContinueRubies()) { // the offer is still open for Rubies
+                video.visibility = View.GONE
+                buttons.forEach { it.isEnabled = true }
+                Toast.makeText(context, "The video was not finished. You can still continue with Rubies.", Toast.LENGTH_SHORT).show()
+                return
+            }
+            settleHeld()
+            buttons.forEach { it.visibility = View.GONE }
+            Toast.makeText(context, "The video was not finished, so the run ends here.", Toast.LENGTH_SHORT).show()
+        }
+        // every continue button waits RUBY_TAP_GUARD_MS (a sweep fills it) after the card appears, so a late tap from play can never spend anything
+        if (videoOk) {
+            val cont = GlowButton(context, "Continue", GlowButton.Kind.ACCENT, Icon.AD, "Watch a short video")
+            buttons.add(cont)
+            cont.setOnClickListener {
+                buttons.forEach { it.isEnabled = false }
+                host.watchAdToContinue { ok ->
+                    post {
+                        if (ok) heldRun = null // the run goes on; its card is built again if it ends again
+                        else offerFailed(cont)
+                    }
+                }
+            }
+            revive.addView(full(cont, 12f))
+        }
+        if (last) {
+            val pay = GlowButton(context, "Continue for " + host.continueShardCost + " shards", GlowButton.Kind.SECONDARY, Icon.GEM, "The last one")
+            buttons.add(pay)
+            pay.setOnClickListener {
+                buttons.forEach { it.isEnabled = false }
+                if (host.payToContinue()) heldRun = null
+                else {
+                    buttons.forEach { it.isEnabled = true }
+                    Toast.makeText(context, "Not enough Star Shards for that.", Toast.LENGTH_SHORT).show()
+                }
+            }
+            revive.addView(full(pay, 6f))
+        }
+        if (host.canPayContinueRubies()) {
+            val ruby = GlowButton(context, "Continue for " + host.continueRubyCost + " Rubies", if (videoOk) GlowButton.Kind.SECONDARY else GlowButton.Kind.ACCENT, Icon.RUBY, "You have " + host.rubies)
+            buttons.add(ruby)
+            ruby.setOnClickListener {
+                buttons.forEach { it.isEnabled = false }
+                if (host.payToContinueRubies()) heldRun = null
+                else {
+                    buttons.forEach { it.isEnabled = true }
+                    Toast.makeText(context, "Not enough Rubies for that.", Toast.LENGTH_SHORT).show()
+                }
+            }
+            revive.addView(full(ruby, if (videoOk) 6f else 12f))
+        }
+        buttons.forEach { it.armGuard(RUBY_TAP_GUARD_MS) }
+        return revive
     }
 
     private fun scoreBlock(label: String, score: Int, color: Int): LinearLayout = column().also {
-        it.addView(Ui.label(context, label, color, 11f))
-        it.addView(Ui.num(context, Ui.grouped(score), 40f, Ui.TEXT).also { t -> t.setPadding(0, Ui.dp(context, 6f), 0, 0) })
+        it.addView(Ui.label(context, label, color, 14f))
+        it.addView(Ui.num(context, Ui.grouped(score), 34f, Ui.TEXT).also { t -> t.setPadding(0, Ui.dp(context, 6f), 0, 0) })
     }
 
     private fun animateCount(view: TextView, to: Int) {
@@ -1779,6 +1871,8 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
     }
 
     companion object {
+        /** The tabs of the bottom bar, in order. Everything else is a page opened from one of them. */
+        private val TABS = listOf(Screen.MISSIONS, Screen.LOCKER, Screen.HOME, Screen.RANKS, Screen.SHOP)
         const val MENU = UiState.MENU
         const val PLAYING = UiState.PLAYING
         const val PAUSED = UiState.PAUSED

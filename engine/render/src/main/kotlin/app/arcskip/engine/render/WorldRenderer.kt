@@ -9,7 +9,6 @@ import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
-import android.graphics.Typeface
 import app.arcskip.adaptive.Corridor
 import app.arcskip.adaptive.Logical
 import app.arcskip.adaptive.ViewTransform
@@ -47,7 +46,7 @@ class WorldRenderer(private val sprites: Sprites) {
     @Volatile var legacyGhosts = false
 
     private val rim = RimPlanet()
-    private val labelText = Theme.tabular(Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; style = Paint.Style.FILL; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); letterSpacing = 0.16f })
+    private val labelText = Theme.tabular(Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; style = Paint.Style.FILL; typeface = Theme.strong; letterSpacing = 0.16f })
     private val pill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private var bestDash = android.graphics.DashPathEffect(floatArrayOf(10f, 8f), 0f)
     private var hiddenDash = android.graphics.DashPathEffect(floatArrayOf(3f, 5f), 0f)

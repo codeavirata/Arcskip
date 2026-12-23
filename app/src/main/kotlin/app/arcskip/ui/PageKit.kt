@@ -4,17 +4,14 @@ import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.DashPathEffect
-import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
-import android.graphics.Shader
-import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import app.arcskip.design.Theme
 
@@ -22,170 +19,183 @@ import app.arcskip.design.Theme
 val RUBY_RED: Int = android.graphics.Color.rgb(244, 63, 94)
 
 /**
- * The tab bar of a page. [Style.SOLID] is a row of buttons with the chosen one filled cyan (Ranks: Main board / Assisted); [Style.OUTLINE] a row
- * of buttons with the chosen one in a cyan hairline (periods, Shop sections); [Style.PILL] round pills with the chosen one filled (the world
- * numbers); [Style.UNDERLINE] a full-width strip of words between two hairlines with a cyan bar under the chosen one (the Locker). A tap always
- * calls [onSelect], also on the tab that is already chosen, so a Shop tab can scroll back to its section.
+ * A row of choices, one of them chosen. [Style.JOINED] is a track with the chosen segment lit inside it (periods, Shop sections, worlds);
+ * [Style.UNDERLINE] is a strip of words with a cyan bar under the chosen one, for the tabs under a page's title. Every choice is its own 48 dp view with its
+ * name and selected state, so a screen reader can walk them. A tap always calls [onSelect], also on the one already chosen, so a Shop tab can scroll back.
  */
-class SegBar(ctx: Context, private val labels: List<String>, selected: Int, private val style: Style, private val onSelect: (Int) -> Unit) : View(ctx) {
-    enum class Style { SOLID, OUTLINE, PILL, UNDERLINE, JOINED }
+class SegBar(ctx: Context, labels: List<String>, selected: Int, private val style: Style, private val onSelect: (Int) -> Unit) : LinearLayout(ctx) {
+    enum class Style { UNDERLINE, JOINED }
 
-    var selected: Int = selected
-        set(v) { field = v; invalidate() }
+    private val cells = labels.mapIndexed { i, l -> Cell(ctx, l).also { c -> c.setOnClickListener { select(i) } } }
+
+    init {
+        orientation = HORIZONTAL
+        if (style == Style.JOINED) {
+            background = Ui.swatch(ctx, Theme.SLATE, 18f)
+            val p = Ui.dp(ctx, 4f)
+            setPadding(p, 0, p, 0)
+        }
+        for (c in cells) addView(c, LayoutParams(0, Ui.dp(ctx, 48f), 1f))
+        cells.forEachIndexed { k, c -> c.isSelected = k == selected }
+    }
+
+    private fun select(i: Int) {
+        if (Ui.haptics) performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        cells.forEachIndexed { k, c -> c.isSelected = k == i; c.invalidate() }
+        onSelect(i)
+    }
+
+    private inner class Cell(ctx: Context, private val label: String) : View(ctx) {
+        private val d = ctx.resources.displayMetrics.density
+        private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Ui.MEDIUM }
+        private val box = RectF()
+
+        init { isClickable = true; isFocusable = true; contentDescription = label }
+
+        override fun setPressed(pressed: Boolean) { super.setPressed(pressed); invalidate() }
+
+        override fun onDraw(c: Canvas) {
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (style == Style.JOINED) {
+                if (isSelected || isPressed) {
+                    fill.color = Theme.mix(Theme.SLATE, Ui.ACCENT, if (isSelected) 0.32f else 0.14f)
+                    box.set(0f, 4f * d, w, h - 4f * d)
+                    c.drawRoundRect(box, 14f * d, 14f * d, fill)
+                }
+            } else if (isSelected) {
+                fill.color = Ui.ACCENT
+                val bw = minOf(w * 0.5f, 44f * d)
+                box.set((w - bw) / 2f, h - 4f * d, (w + bw) / 2f, h)
+                c.drawRoundRect(box, 2f * d, 2f * d, fill)
+            }
+            txt.textSize = 14.5f * d
+            txt.color = if (isSelected) Ui.TEXT else Ui.DIM
+            val tw = txt.measureText(label)
+            val room = w - 8f * d
+            if (tw > room && room > 0f) txt.textSize = txt.textSize * room / tw
+            c.drawText(label, w / 2f, h / 2f - (txt.descent() + txt.ascent()) / 2f, txt)
+        }
+    }
+}
+
+/**
+ * Progress as an orbit: a faint ring, the part flown in [tint] and the orb at its tip. It is how every goal in the menus is shown (missions, the
+ * next sector, the league, the result of a run). [open] leaves a gap at the bottom, for the large gauges that carry a score; put the words over it with [gauge].
+ */
+class ArcGauge(ctx: Context, frac: Float, private val tint: Int = Ui.ACCENT, private val sizeDp: Float = 56f, private val open: Boolean = false, private val icon: Icon? = null) : View(ctx) {
+    var frac: Float = frac.coerceIn(0f, 1f)
+        set(v) { field = v.coerceIn(0f, 1f); invalidate() }
 
     private val d = ctx.resources.displayMetrics.density
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
-    private val box = RectF()
-
-    init { isClickable = true }
-
-    override fun onMeasure(wSpec: Int, hSpec: Int) {
-        val h = when (style) { Style.SOLID -> 44f; Style.OUTLINE -> 40f; Style.PILL -> 40f; Style.UNDERLINE -> 46f; Style.JOINED -> 44f }
-        setMeasuredDimension(resolveSize(suggestedMinimumWidth, wSpec), (h * d).toInt())
-    }
-
-    override fun onTouchEvent(e: MotionEvent): Boolean {
-        if (e.actionMasked == MotionEvent.ACTION_UP) {
-            val i = ((e.x / width) * labels.size).toInt().coerceIn(0, labels.size - 1)
-            if (Ui.haptics) performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            selected = i
-            onSelect(i)
-            performClick()
-        }
-        return true
-    }
-
-    override fun performClick(): Boolean = super.performClick()
-
-    override fun onDraw(c: Canvas) {
-        val w = width.toFloat()
-        val h = height.toFloat()
-        val n = labels.size
-        val gap = if (style == Style.UNDERLINE || style == Style.JOINED) 0f else 8f * d
-        val cell = (w - gap * (n - 1)) / n
-        if (style == Style.UNDERLINE) {
-            fill.color = Theme.alpha(Theme.SLATE, 0.55f)
-            c.drawRect(0f, 0f, w, h, fill)
-            line.strokeWidth = 1f * d
-            line.color = Theme.HAIR_DEFAULT
-            c.drawLine(0f, d / 2f, w, d / 2f, line)
-            c.drawLine(0f, h - d / 2f, w, h - d / 2f, line)
-        }
-        if (style == Style.JOINED) {
-            // one box with a divider between the segments; the chosen one is lit inside it
-            box.set(0f, 0f, w, h)
-            fill.color = Theme.alpha(Theme.SLATE, 0.6f)
-            c.drawRoundRect(box, 10f * d, 10f * d, fill)
-            line.strokeWidth = 1f * d
-            line.color = Theme.HAIR_DEFAULT
-            for (i in 1 until n) if (i != selected && i - 1 != selected) c.drawLine(i * cell, 8f * d, i * cell, h - 8f * d, line)
-            box.set(0.5f * d, 0.5f * d, w - 0.5f * d, h - 0.5f * d)
-            c.drawRoundRect(box, 10f * d, 10f * d, line)
-        }
-        for (i in 0 until n) {
-            val l = i * (cell + gap)
-            val on = i == selected
-            val shown = labels[i].uppercase()
-            when (style) {
-                Style.SOLID, Style.OUTLINE, Style.PILL -> {
-                    val rad = if (style == Style.PILL) h / 2f else 10f * d
-                    box.set(l, 0f, l + cell, h)
-                    when {
-                        on && style != Style.OUTLINE -> { fill.color = Ui.ACCENT; c.drawRoundRect(box, rad, rad, fill) }
-                        on -> {
-                            fill.color = Theme.alpha(Ui.ACCENT, 0.14f); c.drawRoundRect(box, rad, rad, fill)
-                            line.strokeWidth = 1.5f * d; line.color = Ui.ACCENT
-                            box.inset(0.75f * d, 0.75f * d); c.drawRoundRect(box, rad, rad, line)
-                        }
-                        else -> {
-                            fill.color = Theme.alpha(Theme.SLATE, 0.82f); c.drawRoundRect(box, rad, rad, fill)
-                            line.strokeWidth = 1f * d; line.color = Theme.HAIR_DEFAULT
-                            box.inset(0.5f * d, 0.5f * d); c.drawRoundRect(box, rad, rad, line)
-                        }
-                    }
-                    txt.typeface = if (style == Style.PILL) Ui.NUMBERS else Ui.SEMI
-                    txt.letterSpacing = if (style == Style.PILL) 0.02f else 0.1f
-                    txt.textSize = (if (style == Style.PILL) 14f else 12f) * d
-                    txt.color = if (on && style != Style.OUTLINE) Ui.VOID else if (on) Ui.ACCENT else if (style == Style.PILL) Ui.TEXT else Ui.DIM
-                }
-                Style.JOINED -> {
-                    if (on) {
-                        box.set(l, 0f, l + cell, h)
-                        fill.color = Theme.alpha(Ui.ACCENT, 0.14f); c.drawRoundRect(box, 10f * d, 10f * d, fill)
-                        line.strokeWidth = 1.5f * d; line.color = Ui.ACCENT
-                        box.inset(0.75f * d, 0.75f * d); c.drawRoundRect(box, 10f * d, 10f * d, line)
-                    }
-                    txt.typeface = Ui.SEMI
-                    txt.letterSpacing = 0.1f
-                    txt.textSize = 12.5f * d
-                    txt.color = if (on) Ui.TEXT else Ui.DIM
-                }
-                Style.UNDERLINE -> {
-                    txt.typeface = Ui.SEMI
-                    txt.letterSpacing = 0.1f
-                    txt.textSize = 12.5f * d
-                    txt.color = if (on) Ui.ACCENT else Ui.DIM
-                    if (on) {
-                        val bw = cell * 0.6f
-                        fill.color = Ui.ACCENT
-                        box.set(l + (cell - bw) / 2f, h - 3f * d, l + (cell + bw) / 2f, h)
-                        c.drawRoundRect(box, 1.5f * d, 1.5f * d, fill)
-                    }
-                }
-            }
-            var tw = txt.measureText(shown)
-            val room = cell - 10f * d
-            if (tw > room && room > 0f) { txt.textSize = txt.textSize * room / tw; tw = txt.measureText(shown) }
-            c.drawText(shown, l + cell / 2f, h / 2f - (txt.descent() + txt.ascent()) / 2f - (if (style == Style.UNDERLINE) 1f * d else 0f), txt)
-        }
-    }
-}
-
-/** A currency count in a pill with a coloured hairline: Star Shards in cyan, Rubies in ruby red. Icon, then the number in monospace. */
-fun currencyPill(ctx: Context, icon: Icon, tint: Int, n: Long, what: String, textSp: Float = 13f, iconDp: Float = 14f): LinearLayout = LinearLayout(ctx).apply {
-    orientation = LinearLayout.HORIZONTAL
-    gravity = Gravity.CENTER_VERTICAL
-    contentDescription = "$what $n"
-    val h = Ui.dp(ctx, 10f)
-    setPadding(h, Ui.dp(ctx, 6f), h + Ui.dp(ctx, 2f), Ui.dp(ctx, 6f))
-    background = GradientDrawable().apply {
-        cornerRadius = Ui.dp(ctx, 30f).toFloat()
-        setColor(Theme.alpha(tint, 0.08f))
-        setStroke(maxOf(1, Ui.dp(ctx, 1.5f)), Theme.alpha(tint, 0.7f))
-    }
-    addView(IconView(ctx, icon, tint), LinearLayout.LayoutParams(Ui.dp(ctx, iconDp), Ui.dp(ctx, iconDp)))
-    addView(Ui.num(ctx, Ui.grouped(n.toInt()), textSp, Ui.TEXT).also { it.setPadding(Ui.dp(ctx, 6f), 0, 0, 0) })
-}
-
-/** A 4 dp progress bar on a faint track. With [gradient] the fill runs cyan to gold (the weekly league). */
-class Bar(ctx: Context, private val frac: Float, private val tint: Int = Ui.ACCENT, private val gradient: Boolean = false, private val heightDp: Float = 4f) : View(ctx) {
-    private val d = ctx.resources.displayMetrics.density
-    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val box = RectF()
 
     init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
 
     override fun onMeasure(wSpec: Int, hSpec: Int) {
-        setMeasuredDimension(resolveSize(suggestedMinimumWidth, wSpec), (heightDp * d).toInt())
+        val s = (sizeDp * d).toInt()
+        setMeasuredDimension(s, s)
     }
 
     override fun onDraw(c: Canvas) {
-        val w = width.toFloat()
-        val h = height.toFloat()
-        p.shader = null
-        p.color = Theme.alpha(Theme.INK, 0.10f)
-        box.set(0f, 0f, w, h)
-        c.drawRoundRect(box, h / 2f, h / 2f, p)
-        val f = frac.coerceIn(0f, 1f)
-        if (f <= 0f) return
-        val fw = maxOf(h, w * f)
-        if (gradient) p.shader = LinearGradient(0f, 0f, fw, 0f, Ui.ACCENT, Ui.GOLD, Shader.TileMode.CLAMP) else p.color = tint
-        box.set(0f, 0f, fw, h)
-        c.drawRoundRect(box, h / 2f, h / 2f, p)
-        p.shader = null
+        val big = sizeDp >= 120f
+        val stroke = (if (big) 10f else 5f) * d
+        val orb = (if (big) 9f else 4.5f) * d
+        val cx = width / 2f
+        val cy = height / 2f
+        val r = minOf(width, height) / 2f - orb * 1.9f
+        val from = if (open) 135f else -90f
+        val span = if (open) 270f else 360f
+        box.set(cx - r, cy - r, cx + r, cy + r)
+        line.strokeWidth = stroke
+        line.color = Theme.alpha(Theme.INK, 0.12f)
+        c.drawArc(box, from, span, false, line)
+        if (frac > 0f) {
+            line.color = tint
+            c.drawArc(box, from, span * frac, false, line)
+        }
+        if (frac < 1f || open) {
+            val a = Math.toRadians((from + span * frac).toDouble())
+            val ox = cx + r * Math.cos(a).toFloat()
+            val oy = cy + r * Math.sin(a).toFloat()
+            fill.color = Theme.alpha(tint, 0.35f)
+            c.drawCircle(ox, oy, orb * 1.75f, fill)
+            fill.color = Ui.BONE
+            c.drawCircle(ox, oy, orb, fill)
+        }
+        if (icon != null) IconView.drawAt(c, icon, cx, cy, minOf(22f * d, r), d, if (frac >= 1f) tint else Ui.TEXT, line)
     }
+}
+
+/** [gauge] with [middle] centred over it. */
+fun gauge(ctx: Context, gauge: ArcGauge, middle: View): FrameLayout = FrameLayout(ctx).apply {
+    addView(gauge, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+    addView(middle, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+}
+
+/** One destination of the bottom bar: an icon in a pill that lights when it is the page on show, and its name. [badge] is a count waiting there (0 for none). */
+class NavItem(ctx: Context, private val icon: Icon, private val label: String, private val badge: Int, private val low: Boolean) : View(ctx) {
+    private val d = ctx.resources.displayMetrics.density
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Ui.MEDIUM }
+    private val box = RectF()
+
+    init {
+        isClickable = true
+        isFocusable = true
+        contentDescription = if (badge > 0) "$label, $badge ready" else label
+    }
+
+    override fun onMeasure(wSpec: Int, hSpec: Int) = setMeasuredDimension(resolveSize(suggestedMinimumWidth, wSpec), ((if (low) 56f else 68f) * d).toInt())
+
+    override fun setPressed(pressed: Boolean) { super.setPressed(pressed); invalidate() }
+
+    override fun performClick(): Boolean {
+        if (Ui.haptics) performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        return super.performClick()
+    }
+
+    override fun onDraw(c: Canvas) {
+        val cx = width / 2f
+        val cy = (if (low) 20f else 25f) * d
+        if (isSelected || isPressed) {
+            fill.color = Theme.mix(Theme.SLATE, Ui.ACCENT, if (isSelected) 0.34f else 0.16f)
+            box.set(cx - 29f * d, cy - 16f * d, cx + 29f * d, cy + 16f * d)
+            c.drawRoundRect(box, 16f * d, 16f * d, fill)
+        }
+        IconView.drawAt(c, icon, cx, cy, 23f * d, d, if (isSelected) Ui.TEXT else Ui.DIM, line)
+        txt.textSize = 12f * d
+        txt.color = if (isSelected) Ui.TEXT else Ui.DIM
+        c.drawText(label, cx, height - (if (low) 6f else 9f) * d, txt)
+        if (badge > 0) {
+            fill.color = Ui.IGNITION
+            c.drawCircle(cx + 14f * d, cy - 9f * d, 8f * d, fill)
+            txt.textSize = 11f * d
+            txt.color = Ui.VOID
+            c.drawText(badge.toString(), cx + 14f * d, cy - 9f * d - (txt.descent() + txt.ascent()) / 2f, txt)
+        }
+    }
+}
+
+/** What the pilot can spend, Star Shards then Rubies, in one pill. The whole pill is the tap target; give it the way to the Shop. */
+fun walletPill(ctx: Context, shards: Long, rubies: Long): LinearLayout = LinearLayout(ctx).apply {
+    orientation = LinearLayout.HORIZONTAL
+    gravity = Gravity.CENTER_VERTICAL
+    contentDescription = "$shards Star Shards, $rubies Rubies. Open the Shop"
+    setPadding(Ui.dp(ctx, 14f), 0, Ui.dp(ctx, 16f), 0)
+    minimumHeight = Ui.dp(ctx, 48f)
+    background = Ui.swatch(ctx, Theme.SLATE, 24f)
+    fun count(icon: Icon, tint: Int, n: Long, left: Float) {
+        addView(IconView(ctx, icon, tint), LinearLayout.LayoutParams(Ui.dp(ctx, 18f), Ui.dp(ctx, 18f)).also { it.leftMargin = Ui.dp(ctx, left) })
+        addView(Ui.num(ctx, Ui.grouped(n.toInt()), 15f, Ui.TEXT).also { it.setPadding(Ui.dp(ctx, 6f), 0, 0, 0) })
+    }
+    count(Icon.GEM, Ui.ACCENT, shards, 0f)
+    count(Icon.RUBY, RUBY_RED, rubies, 14f)
+    Ui.pressable(this)
 }
 
 /** The loading state of a board: five skeleton lines that pulse. Replaces a spinner, so the page already has its final shape. */
@@ -405,33 +415,32 @@ class FounderCrownMini(ctx: Context) : View(ctx) {
     }
 }
 
-/** A sector's number on a rounded diamond: the badge of a row of the Sectors list. [tint] colours the outline and the number. */
-class DiamondBadge(ctx: Context, private val number: String, private val tint: Int, private val filled: Boolean = false) : View(ctx) {
+/** A sector's number on a small planet with a ring: the badge of a row of the Sectors list. [tint] colours the ring and the number. */
+class PlanetBadge(ctx: Context, private val number: String, private val tint: Int, private val filled: Boolean = false) : View(ctx) {
     private val d = ctx.resources.displayMetrics.density
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND }
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Ui.NUMBERS }
-    private val path = Path()
 
     init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
 
     override fun onMeasure(wSpec: Int, hSpec: Int) {
-        val s = (38f * d).toInt()
+        val s = (40f * d).toInt()
         setMeasuredDimension(s, s)
     }
 
     override fun onDraw(c: Canvas) {
         val cx = width / 2f
         val cy = height / 2f
-        val r = 16f * d
-        path.reset()
-        path.moveTo(cx, cy - r); path.lineTo(cx + r, cy); path.lineTo(cx, cy + r); path.lineTo(cx - r, cy); path.close()
-        if (filled) { fill.color = Theme.alpha(tint, 0.12f); c.drawPath(path, fill) }
-        line.strokeWidth = 1f * d
-        line.color = Theme.alpha(tint, 0.75f)
-        c.drawPath(path, line)
-        txt.textSize = 11.5f * d
-        txt.color = tint
+        fill.color = if (filled) Theme.mix(Theme.SLATE, tint, 0.28f) else Theme.SLATE_LIFT
+        c.drawCircle(cx, cy, 18f * d, fill)
+        if (filled) {
+            line.strokeWidth = 2f * d
+            line.color = tint
+            c.drawCircle(cx, cy, 18f * d, line)
+        }
+        txt.textSize = 14f * d
+        txt.color = if (filled) Ui.TEXT else tint
         c.drawText(number, cx, cy - (txt.descent() + txt.ascent()) / 2f, txt)
     }
 }

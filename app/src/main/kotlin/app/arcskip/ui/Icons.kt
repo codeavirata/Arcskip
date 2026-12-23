@@ -11,11 +11,11 @@ import app.arcskip.design.Theme
 
 enum class Icon {
     PLAY, GEAR, HELP, TROPHY, BAG, HOME, RESTART, BACK, CLOSE, DUEL, SHARE, HEART, AD, CHECK, EDIT, STAR, CALENDAR, TARGET, GEM, LOCK, RUBY,
-    MUSIC, MUSIC_OFF, SPEAKER, SPEAKER_OFF, CROWN, PAUSE, PRO, LOCKER, SKIP, CONTINUE, INFO,
+    MUSIC, MUSIC_OFF, SPEAKER, SPEAKER_OFF, CROWN, PAUSE, PRO, LOCKER, SKIP, CONTINUE, INFO, ORBIT,
 }
 
 /**
- * Icons drawn on a 24 x 24 grid from SVG path strings: outline only, a 1.5 stroke with round caps and joins, never filled and never an
+ * Icons drawn on a 24 x 24 grid from SVG path strings: outline only, a 2 dp stroke with round caps and joins, never filled and never an
  * emoji. They take the tint of the screen and cost no assets. Each path is parsed once and shared.
  */
 class IconView(ctx: Context, icon: Icon, tint: Int = Ui.TEXT) : View(ctx) {
@@ -94,6 +94,7 @@ class IconView(ctx: Context, icon: Icon, tint: Int = Ui.TEXT) : View(ctx) {
                 Icon.LOCKER -> AeroIcons.DATA[AeroIcons.LOCKER]
                 Icon.SKIP -> AeroIcons.DATA[AeroIcons.SKIP]
                 Icon.CONTINUE -> "M 5 12 H 17 M 12 6 L 18 12 L 12 18"
+                Icon.ORBIT -> circ(12f, 12f, 4.4f) + " M 16.2 7.2 C 19.2 5 21.4 4.4 22 5.4 C 23 7.1 19.4 11.8 14 15.2 C 8.6 18.6 3 20.4 2 18.6 C 1.4 17.5 2.7 15.2 5.4 12.6"
                 Icon.INFO -> AeroIcons.DATA[AeroIcons.INFO]
             }
         }
@@ -102,7 +103,7 @@ class IconView(ctx: Context, icon: Icon, tint: Int = Ui.TEXT) : View(ctx) {
 
         /**
          * Draw [icon] into the 24 x 24 box at the canvas origin. Shared with buttons that paint their own icon. [stroke] is the pen width in grid
-         * units: callers that scale the canvas pass 1.5 dp divided by their scale so the line stays a hairline at any size. [path] and [rect]
+         * units: callers that scale the canvas pass the stroke divided by their scale so the line keeps its weight at any size. [path] and [rect]
          * are kept in the signature for older callers and are not used.
          */
         @Suppress("UNUSED_PARAMETER")
@@ -116,7 +117,7 @@ class IconView(ctx: Context, icon: Icon, tint: Int = Ui.TEXT) : View(ctx) {
             c.drawPath(PATHS[icon.ordinal], p)
         }
 
-        /** Draw [icon] centred on ([cx], [cy]) at [sizePx] pixels square with a 1.5 dp stroke, for views that do not scale their canvas. */
+        /** Draw [icon] centred on ([cx], [cy]) at [sizePx] pixels square with the shared stroke, for views that do not scale their canvas. */
         fun drawAt(c: Canvas, icon: Icon, cx: Float, cy: Float, sizePx: Float, density: Float, tint: Int, p: Paint) {
             val s = sizePx / 24f
             c.save()

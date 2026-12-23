@@ -12,7 +12,7 @@ import app.arcskip.design.RimPlanet
 import app.arcskip.design.Theme
 
 /**
- * The picture on each How to play card: a 64 dp void tile with a hairline edge, and on it the idea of the step in motion (a ring shrinking, a
+ * The picture on each How to play card: an 84 dp void tile, and on it the idea of the step in motion (a ring shrinking, a
  * leap, a skip worth +3, the sweet-spot arc, the hazards), drawn on a 100 x 100 grid. One loop every 3.2 seconds while the view is on screen.
  */
 class HowToArt(ctx: Context, private val scene: Int) : View(ctx) {
@@ -34,7 +34,7 @@ class HowToArt(ctx: Context, private val scene: Int) : View(ctx) {
     init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
 
     override fun onMeasure(wSpec: Int, hSpec: Int) {
-        val s = (64f * d).toInt()
+        val s = (84f * d).toInt()
         setMeasuredDimension(s, s)
     }
 
@@ -78,7 +78,7 @@ class HowToArt(ctx: Context, private val scene: Int) : View(ctx) {
     override fun onDraw(c: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
-        val rad = 12f * d
+        val rad = 18f * d
         // the tile: void with a hairline
         fill.color = Ui.VOID
         tile.set(0f, 0f, w, h)
@@ -171,9 +171,5 @@ class HowToArt(ctx: Context, private val scene: Int) : View(ctx) {
             }
         }
         c.restore()
-        line.strokeWidth = 1f * d
-        line.color = Theme.HAIR_DEFAULT
-        tile.inset(0.5f * d, 0.5f * d)
-        c.drawRoundRect(tile, rad, rad, line)
     }
 }

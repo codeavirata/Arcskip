@@ -1,11 +1,7 @@
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.RadialGradient
-import android.graphics.Shader
 import android.view.View
 import android.view.WindowInsets
-import app.arcskip.design.Theme
 import app.arcskip.engine.render.UiState
 import app.arcskip.policy.FlightLog
 import app.arcskip.ui.*
@@ -14,13 +10,13 @@ import java.io.File
 import javax.imageio.ImageIO
 
 /**
- * Dev-only: lays out and draws a whole menu screen of app/.../ui at 390 x 844 dp with the working toolkit in engine/render/preview/toolkit, a
+ * Dev-only: lays out and draws a whole menu screen of app/.../ui at 390 x 844 dp (or the size given) with the working toolkit in tools/screen-preview/toolkit, a
  * Java2D canvas and sample data, and writes /tmp/screens/<name>.png (the first screen's worth) and <name>_full.png (the whole scroll length).
- * Fonts are the closest installed ones (Inter, DejaVu Sans Mono), animations stand still. A look at the layout, not a device screenshot.
+ * Fonts are the app's own, animations stand still. A look at the layout, not a device screenshot.
  */
 private const val DENSITY = 2f
-private const val W_DP = 390
-private const val H_DP = 844
+private var wDp = 390
+private var hDp = 844
 
 class FakeHost(val variant: String) : UiLayer.Host {
     private fun item(id: String, kind: String, name: String, price: Int, argb: Int, owned: Boolean = false, equipped: Boolean = false, founder: Boolean = false, rubies: Int = 0, style: Int = 0, pro: Boolean = false, loadout: String = "") =
@@ -131,6 +127,9 @@ class FakeHost(val variant: String) : UiLayer.Host {
     override fun testShards() {}
 }
 
+/** The two states of a run that are drawn by the layer and not by a menu page: name to (state, score). */
+private val STATES = mapOf("PAUSE" to (UiState.PAUSED to 47), "OVER" to (UiState.OVER to 47), "OVERBEST" to (UiState.OVER to 136), "OVERDUEL" to (UiState.OVER to 47))
+
 private class Insets : WindowInsets() {
     override fun getSystemWindowInsetTop() = (28 * DENSITY).toInt()
     override fun getSystemWindowInsetBottom() = (20 * DENSITY).toInt()
@@ -161,11 +160,8 @@ private fun render(layer: UiLayer, w: Int, h: Int, full: Boolean, out: File, war
     val img = BufferedImage(w, ph, BufferedImage.TYPE_INT_ARGB)
     val g2 = img.createGraphics()
     val c = Canvas(g2)
-    val bg = Paint(Paint.ANTI_ALIAS_FLAG)
-    bg.color = Theme.VOID_EDGE
-    c.drawRect(0f, 0f, w.toFloat(), ph.toFloat(), bg)
-    bg.shader = RadialGradient(w / 2f, ph * 0.3f, w * 1.2f, intArrayOf(Theme.VOID_CENTRE, Theme.VOID_EDGE), floatArrayOf(0f, 1f), Shader.TileMode.CLAMP)
-    c.drawRect(0f, 0f, w.toFloat(), ph.toFloat(), bg)
+    // the game's own sky, which is what shows behind the menus on a phone
+    app.arcskip.engine.render.Starfield().draw(c, w, ph, 1_000_000_000L, 0, DENSITY)
     // live stages (the Locker) fill their trail from the clock: step it so the picture shows a trail
     for (i in 0 until warm) { android.os.SystemClock.fakeMs += 16; val tmp = Canvas(BufferedImage(8, 8, BufferedImage.TYPE_INT_ARGB).createGraphics()); layer.draw(tmp) }
     layer.draw(c)
@@ -176,12 +172,15 @@ private fun render(layer: UiLayer, w: Int, h: Int, full: Boolean, out: File, war
 
 fun main(args: Array<String>) {
     System.setProperty("java.awt.headless", "true")
-    val screens = if (args.isNotEmpty() && args[0] != "all") args[0].split(",") else listOf("HOME", "HOWTO", "SETTINGS", "RANKS", "SHOP", "DAILY", "MISSIONS", "LOCKER", "SECTORS")
+    val screens = if (args.isNotEmpty() && args[0] != "all") args[0].split(",") else listOf("HOME", "HOWTO", "SETTINGS", "RANKS", "SHOP", "DAILY", "MISSIONS", "LOCKER", "SECTORS", "PAUSE", "OVER", "OVERBEST", "OVERDUEL")
     val variant = if (args.size > 1) args[1] else "default"
+    if (args.size > 2) { val (a, b) = args[2].split("x").map { it.toInt() }; wDp = a; hDp = b }
+    val sizeTag = if (args.size > 2) "_" + args[2] else ""
+    android.graphics.Typeface.installAppFonts()
     val ctx = Context()
     ctx.resources.displayMetrics.density = DENSITY
-    val w = (W_DP * DENSITY).toInt()
-    val h = (H_DP * DENSITY).toInt()
+    val w = (wDp * DENSITY).toInt()
+    val h = (hDp * DENSITY).toInt()
     for (name in screens) {
         val host = FakeHost(variant)
         val store = UiStore(ctx)
@@ -191,11 +190,20 @@ fun main(args: Array<String>) {
         val ins = UiLayer::class.java.getDeclaredMethod("applyInsets", WindowInsets::class.java).apply { isAccessible = true }
         ins.invoke(layer, Insets())
         layer.onGameState(UiState.MENU, 0, 0, 0, 0, false)
+        val state = STATES[name]
+        if (state != null) {
+            val tag = name.lowercase() + (if (variant == "default") "" else "_$variant") + sizeTag
+            layer.onGameState(UiState.PLAYING, 0, 0, 0, 0, false)
+            layer.onGameState(state.first, state.second, 4, if (name == "OVERDUEL") 1 else 0, 31, name == "OVERDUEL")
+            render(layer, w, h, false, File("/tmp/screens/$tag.png"))
+            render(layer, w, h, true, File("/tmp/screens/${tag}_full.png"))
+            continue
+        }
         val screenCls = Class.forName("app.arcskip.ui.UiLayer\$Screen")
         val target = screenCls.enumConstants.first { it.toString() == name }
         UiLayer::class.java.getDeclaredMethod("goto", screenCls).apply { isAccessible = true }.invoke(layer, target)
         if (variant.startsWith("set")) UiLayer::class.java.getDeclaredField("lockerIdx").apply { isAccessible = true }.setInt(layer, variant.substring(3).toInt())
-        val tag = name.lowercase() + (if (variant == "default") "" else "_$variant")
+        val tag = name.lowercase() + (if (variant == "default") "" else "_$variant") + sizeTag
         val warm = if (name == "LOCKER") 40 else 0
         UiLayer::class.java.getDeclaredMethod("goto", screenCls).apply { isAccessible = true }.invoke(layer, target)
         render(layer, w, h, false, File("/tmp/screens/$tag.png"), warm)

@@ -5,11 +5,12 @@ import android.graphics.Paint
 import android.graphics.Typeface
 
 /**
- * Design tokens for the "Minimalist Aerospace Instrument" look. Every colour, size and timing the renderer and the screens use lives
- * here, so no screen invents its own. Sizes are in dp; multiply by the plan's density (pixels per dp) to get pixels.
+ * Design tokens for the "Orbit" look. Every colour, size and timing the renderer and the screens use lives here, so no screen invents
+ * its own. Sizes are in dp; multiply by the plan's density (pixels per dp) to get pixels.
  *
- * Rules the tokens encode: hairline borders only (never thicker than [MAX_BORDER_DP]), one accent, gold reserved for prestige
- * (Legacy, Best, Skip), hazards in red / amber / indigo, and every number drawn with tabular figures ([tabular]).
+ * Rules the tokens encode: solid indigo surfaces separated by tone, not by outlines; [IGNITION] orange for the one main action of a
+ * screen and for Fever; [ACCENT] cyan for progress and for what is selected; gold reserved for prestige (Legacy, Best, Skip); hazards in
+ * red / amber / indigo; and every number drawn with tabular figures ([tabular]).
  */
 object Theme {
     // ---- the void ------------------------------------------------------------------------------------------------------
@@ -24,29 +25,29 @@ object Theme {
     const val ACCENT = 0xFF38BDF8.toInt()
     /** Prestige: Legacy, Best, Skip. */
     const val GOLD = 0xFFE5C17B.toInt()
+    /** The colour of launching: the main action of a screen, and Fever. [IGNITION_LIP] is the edge under a raised button. */
+    const val IGNITION = 0xFFFF7A3D.toInt()
+    const val IGNITION_LIP = 0xFFB2441A.toInt()
     const val HAZARD_RED = 0xFFEF4444.toInt()
     const val HAZARD_AMBER = 0xFFF59E0B.toInt()
     const val HAZARD_INDIGO = 0xFF818CF8.toInt()
 
     // ---- slate surfaces ------------------------------------------------------------------------------------------------
-    const val SLATE = 0xFF0F172A.toInt()
-    const val SLATE_LIFT = 0xFF1E293B.toInt()
-    const val GLASS_FALLBACK_TOP = 0xE60B111E.toInt()
-    const val GLASS_FALLBACK_BOTTOM = 0xD90F172A.toInt()
+    const val SLATE = 0xFF151A33.toInt()
+    const val SLATE_LIFT = 0xFF262D50.toInt()
     const val GLASS_ALPHA_MIN = 0.78f
-    const val GLASS_ALPHA_MAX = 0.86f
+    const val GLASS_ALPHA_MAX = 0.94f
     const val GLASS_BLUR_PX = 28f
 
     // ---- hairlines -----------------------------------------------------------------------------------------------------
     const val HAIR_DEFAULT = 0x1AFFFFFF
     const val HAIR_ACTIVE = 0x8C38BDF8.toInt()
     const val HAIR_GOLD = 0xA6E5C17B.toInt()
-    const val HIGHLIGHT = 0x14FFFFFF
     const val HAIR_DP = 1f
     const val MAX_BORDER_DP = 1.5f
-    const val CARD_RADIUS_DP = 16f
+    const val CARD_RADIUS_DP = 20f
     const val ICON_DP = 24f
-    const val ICON_STROKE_DP = 1.5f
+    const val ICON_STROKE_DP = 2f
 
     // ---- world ---------------------------------------------------------------------------------------------------------
     const val RIM_DP = 1.5f
@@ -88,11 +89,26 @@ object Theme {
         return Color.rgb(ch(Color.red(a), Color.red(b)), ch(Color.green(a), Color.green(b)), ch(Color.blue(a), Color.blue(b)))
     }
 
-    /** Numerals everywhere use one monospaced face with tabular figures, so scores and timers never jitter. */
-    val NUMERALS: Typeface = Typeface.create("monospace", Typeface.NORMAL)
+    /**
+     * The app's faces, set once at start-up by [installFonts]; the system faces stand in until then. [display] (Unbounded) is for scores, titles
+     * and main actions, [text] and [strong] (Figtree) for everything that is read. The digits of all three are tabular, so numbers never jitter.
+     */
+    @Volatile var display: Typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        private set
+    @Volatile var text: Typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+        private set
+    @Volatile var strong: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        private set
+
+    /** Call before any renderer or screen is built: they read the faces when they are constructed. */
+    fun installFonts(display: Typeface, text: Typeface, strong: Typeface) {
+        this.display = display
+        this.text = text
+        this.strong = strong
+    }
 
     fun tabular(p: Paint): Paint {
-        p.typeface = NUMERALS
+        p.typeface = display
         p.fontFeatureSettings = "tnum"
         return p
     }
