@@ -21,8 +21,9 @@ import javax.net.ssl.X509TrustManager
  * The app's side of the server-held Ruby wallet (cloudflare/leaderboard/src/wallet.js). The server owns the balance; the app keeps a
  * mirror for instant screens, queues what the player did (earned a reward, spent Rubies, paid a pack) and sends it signed.
  *
- *   POST /api/wallet/register  {"player"}                         -> {"key"}      once; the key is kept in the app's private storage
- *   POST /api/wallet/sync      {"player","ops":[...]}  + x-ts, x-nonce, x-sig
+ *   POST /api/wallet/register  {"player","key"}                   -> {"key"}      the phone proposes the key and keeps it before it asks, so a lost
+ *                                                                                 answer is repaired by asking again with the same key
+ *   POST /api/wallet/sync      {"player","v":2,"ops":[...]}  + x-ts, x-nonce, x-sig
  *                                                                 -> {"balance","applied":[ids],"rejected":[{"id","why"}],"play":bool,"founder":bool}
  *
  * x-sig = hex HMAC-SHA256(key, "POST\n/api/wallet/sync\n" + ts + "\n" + nonce + "\n" + sha256hex(body)). A captured request cannot be
@@ -43,7 +44,7 @@ class WalletOp(
     fun toJson(): String {
         val sb = StringBuilder("{\"id\":").append(Json.quote(id)).append(",\"k\":").append(Json.quote(kind))
         if (key != null) sb.append(",\"key\":").append(Json.quote(key))
-        if (kind == "spend") sb.append(",\"amt\":").append(amt)
+        if (kind == "spend" || kind == "open") sb.append(",\"amt\":").append(amt)
         if (why != null) sb.append(",\"why\":").append(Json.quote(why))
         if (product != null) sb.append(",\"product\":").append(Json.quote(product))
         if (token != null) sb.append(",\"token\":").append(Json.quote(token))
@@ -57,6 +58,9 @@ class WalletOp(
         fun claim(id: String, product: String, token: String) = WalletOp(id, "claim", product = product, token = token)
         /** "This player owns the Founder's Pack (Play purchase [token])": the server checks it with Google and marks the player a Founder on the board. */
         fun founder(id: String, product: String, token: String) = WalletOp(id, "founder", product = product, token = token)
+
+        /** The Rubies this phone holds when the server's balance takes over: credited once, so nothing bought or earned before that day is lost. */
+        fun open(balance: Long) = WalletOp("open", "open", amt = balance.coerceIn(0L, 1_000_000L).toInt())
 
         fun parse(m: Map<*, *>): WalletOp? {
             val id = m["id"] as? String ?: return null
@@ -77,11 +81,19 @@ interface WalletTransport {
 interface WalletStorage {
     var key: String?
     var pendingJson: String
+    /** The key this phone made up and offers at registration, kept until the server has taken it. */
+    var offeredKey: String?
+    /** True once the server took over the Rubies this phone held ([WalletOp.open]). Until then its balance must not replace the phone's. */
+    var opened: Boolean
 }
 
 sealed class WalletOutcome {
     /** The server answered. [balance] is its truth; [play] says whether it can verify Google Play purchases (if not, the app keeps its local Rubies). */
-    class Synced(val balance: Long, val play: Boolean, val applied: Set<String>, val rejected: Map<String, String>, val founder: Boolean = false) : WalletOutcome()
+    class Synced(
+        val balance: Long, val play: Boolean, val applied: Set<String>, val rejected: Map<String, String>, val founder: Boolean = false,
+        /** The phone may show [balance] as its own: the server is in charge, has taken over what the phone held, and nothing is waiting to be sent. */
+        val adopt: Boolean = false,
+    ) : WalletOutcome()
     object Offline : WalletOutcome()
     class Failed(val reason: String) : WalletOutcome()
 }
@@ -106,24 +118,50 @@ class WalletSync(
     /**
      * Sends everything queued plus [extra] (one-shot operations such as a purchase claim, which the caller retries itself) and returns what
      * the server said. Confirmed and finally refused operations leave the queue; a lost connection leaves them for next time.
+     *
+     * Until the server is in charge of the balance, packs are credited on the phone only and the server knows nothing about them. So the first
+     * time it says it is in charge, [localBalance] (the Rubies on this phone) is handed over, before its number may replace the phone's and
+     * before a purchase in [extra] is claimed (a pack credited first would be counted as part of what the phone already held).
      */
     @Synchronized
-    fun flush(extra: List<WalletOp> = emptyList()): WalletOutcome {
+    fun flush(extra: List<WalletOp> = emptyList(), localBalance: (() -> Long)? = null): WalletOutcome {
+        if (!storage.opened && localBalance != null) {
+            val first = send(emptyList())
+            if (first !is WalletOutcome.Synced) return first
+            if (first.play) {
+                if (load().isNotEmpty()) return first // a long queue goes out over several calls
+                val handed = send(listOf(WalletOp.open(localBalance())))
+                if (handed !is WalletOutcome.Synced) return handed
+                if (OPEN_ID !in handed.applied && handed.rejected[OPEN_ID] != "open closed") return handed
+                storage.opened = true
+                if (extra.isEmpty()) return handed.withAdoption()
+            } else if (extra.isEmpty()) return first
+        }
+        val out = send(extra)
+        return if (out is WalletOutcome.Synced) out.withAdoption() else out
+    }
+
+    private fun WalletOutcome.Synced.withAdoption(): WalletOutcome.Synced =
+        WalletOutcome.Synced(balance, play, applied, rejected, founder, adopt = play && storage.opened && load().isEmpty())
+
+    private fun send(extra: List<WalletOp>): WalletOutcome {
         var key = storage.key
         if (key == null) {
-            val r = transport.post("/api/wallet/register", emptyMap(), "{\"player\":" + Json.quote(playerId) + "}")
+            val offered = storage.offeredKey ?: Wallet.randomHex(32).also { storage.offeredKey = it }
+            val r = transport.post("/api/wallet/register", emptyMap(), "{\"player\":" + Json.quote(playerId) + ",\"key\":" + Json.quote(offered) + "}")
             if (r.code == 0) return WalletOutcome.Offline
             if (r.code == 409) return WalletOutcome.Failed("registered")
             if (r.code !in 200..299) return if (r.code >= 500 || r.code == 429) WalletOutcome.Offline else WalletOutcome.Failed("register " + r.code)
             key = try { Json.parseObject(r.body).root["key"] as? String } catch (e: Exception) { null }
             if (key == null || !Regex("[0-9a-f]{64}").matches(key)) return WalletOutcome.Failed("bad key")
             storage.key = key
+            storage.offeredKey = null
         }
         val queued = load()
         val send = ArrayList<WalletOp>(queued)
         for (e in extra) if (send.none { it.id == e.id }) send.add(e)
         val batch = send.take(MAX_OPS)
-        val body = "{\"player\":" + Json.quote(playerId) + ",\"ops\":[" + batch.joinToString(",") { it.toJson() } + "]}"
+        val body = "{\"player\":" + Json.quote(playerId) + ",\"v\":2,\"ops\":[" + batch.joinToString(",") { it.toJson() } + "]}"
         val ts = clock().toString()
         val n = nonce()
         val headers = mapOf("x-ts" to ts, "x-nonce" to n, "x-sig" to Wallet.sign(key, "POST", "/api/wallet/sync", ts, n, body), "Content-Type" to "application/json; charset=utf-8")
@@ -164,7 +202,10 @@ class WalletSync(
         storage.pendingJson = if (ops.isEmpty()) "" else "[" + ops.joinToString(",") { it.toJson() } + "]"
     }
 
-    companion object { const val MAX_OPS = 20 }
+    companion object {
+        const val MAX_OPS = 20
+        private const val OPEN_ID = "open"
+    }
 }
 
 object Wallet {

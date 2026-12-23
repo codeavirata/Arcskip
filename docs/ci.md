@@ -26,7 +26,7 @@ What has run on GitHub, and what has not:
 
 The first runs found six real problems, all fixed: the Android Gradle plugin was not declared once in the root build, AndroidX was
 switched off, androidx.core 1.19 and androidx.window 1.5 were too new for AGP 8.7.3 (now 1.15.0 and 1.3.0), and three wrong names in the
-SDK adapters (Play Billing's nested constants, a Play Integrity error code, a banner view call). The AppLovin, Play Games, Play Integrity
+SDK adapters (Play Billing's nested constants, a Play Integrity error code, a banner view call). The ads, Play Games, Play Integrity
 and Billing versions in `gradle/libs.versions.toml` all resolved.
 
 ## Download a build
@@ -64,13 +64,12 @@ An empty value switches that feature off in the build; it does not stop the buil
 | --- | --- | --- |
 | `ARCSKIP_BASE_URL` | `arcskip.baseUrl` | `https://` address of the ArcSkip server (uploads, sign-in) |
 | `ARCSKIP_LEADERBOARD_URL` | `arcskip.leaderboardUrl` | `https://` address of the leaderboard Worker (see `cloudflare/leaderboard/README.md`), no trailing slash; empty means the Ranks screen says it is not connected |
-| `ARCSKIP_MAX_SDK_KEY` | `arcskip.maxSdkKey` | AppLovin MAX SDK key; empty means no ads |
-| `ARCSKIP_MAX_REWARDED_UNIT`, `ARCSKIP_MAX_INTERSTITIAL_UNIT`, `ARCSKIP_MAX_BANNER_UNIT` | `arcskip.max*Unit` | MAX ad unit ids |
+| `ARCSKIP_ADMOB_REWARDED_UNIT`, `ARCSKIP_ADMOB_INTERSTITIAL_UNIT`, `ARCSKIP_ADMOB_BANNER_UNIT` | `arcskip.admob*Unit` | AdMob ad unit ids; leave them out to use ArcSkip's own, written in `app/build.gradle.kts` |
 | `ARCSKIP_PGS_APP_ID` | `arcskip.pgsAppId` | Play Games project id (a number). **Required for the Google Play build**; empty skips Play Games start-up |
 | `ARCSKIP_PGS_SERVER_CLIENT_ID` | `arcskip.pgsServerClientId` | OAuth web client id used for the server sign-in code |
 | `ARCSKIP_PGS_BOARD_ALL_TIME`, `ARCSKIP_PGS_BOARD_DAILY` | `arcskip.pgsBoard*` | Leaderboard ids |
 | `ARCSKIP_INTEGRITY_CLOUD_PROJECT` | `arcskip.integrityCloudProject` | Google Cloud project number for Play Integrity |
-| `ARCSKIP_ADMOB_APP_ID` | `arcskip.admobAppId` | AdMob app id (only if you add the AdMob adapter) |
+| `ARCSKIP_ADMOB_APP_ID` | `arcskip.admobAppId` | AdMob app id; leave it out like the unit ids. It must belong to the same AdMob app as the units |
 
 ## One-time Google Play setup
 

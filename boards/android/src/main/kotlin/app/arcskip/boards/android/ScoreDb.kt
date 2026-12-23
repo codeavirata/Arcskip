@@ -44,22 +44,22 @@ class ScoreDb(context: Context) : SQLiteOpenHelper(context.applicationContext, "
         return writableDatabase.insertWithOnConflict("scores", null, v, SQLiteDatabase.CONFLICT_IGNORE) != -1L
     }
 
-    override fun pendingBest(): SavedScore? =
-        readableDatabase.rawQuery("SELECT $COLUMNS FROM scores WHERE state = 0 ORDER BY score DESC, created ASC LIMIT 1", null).use { c ->
-            if (c.moveToFirst()) row(c) else null
+    override fun pending(): List<SavedScore> =
+        readableDatabase.rawQuery("SELECT $COLUMNS FROM scores WHERE state = 0 ORDER BY score DESC, created ASC", null).use { c ->
+            val out = ArrayList<SavedScore>()
+            while (c.moveToNext()) out.add(row(c))
+            out
         }
 
-    override fun sentBest(): Int =
-        readableDatabase.rawQuery("SELECT COALESCE(MAX(score), 0) FROM scores WHERE state = 1", null).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+    override fun sentBest(assisted: Boolean, sinceUtc: Long): Int {
+        val sql = "SELECT COALESCE(MAX(score), 0) FROM scores WHERE state = 1 AND revives " + (if (assisted) "> 0" else "= 0") + " AND created >= " + sinceUtc
+        return readableDatabase.rawQuery(sql, null).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+    }
 
     override fun setState(runId: String, state: ScoreState) {
         val v = ContentValues()
         v.put("state", state.code)
         writableDatabase.update("scores", v, "run_id = ?", arrayOf(runId))
-    }
-
-    override fun supersedePending(keepRunId: String) {
-        writableDatabase.execSQL("UPDATE scores SET state = 3 WHERE state = 0 AND run_id <> ?", arrayOf<Any?>(keepRunId))
     }
 
     override fun top(limit: Int, mode: String?): List<SavedScore> {

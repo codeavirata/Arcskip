@@ -5,7 +5,9 @@
 
     <application
         android:name=".ArcSkipApp"
-        android:allowBackup="false"
+        android:allowBackup="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
         android:enableOnBackInvokedCallback="true"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -14,7 +16,7 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.ArcSkip">
 
-        <!-- Play Games Services v2 needs the game's project id; the AdMob adapter inside MAX needs the AdMob app id. Both come from gradle properties. -->
+        <!-- Play Games Services v2 needs the game's project id; the ads SDK needs the AdMob app id. Both come from app/build.gradle.kts. -->
         <meta-data android:name="com.google.android.gms.games.APP_ID" android:value="${pgsAppId}" />
         <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="${admobAppId}" />
 

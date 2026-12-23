@@ -24,7 +24,6 @@ import app.arcskip.design.Theme
 import app.arcskip.engine.render.UiState
 import app.arcskip.policy.Economy
 import app.arcskip.policy.RUBY_TAP_GUARD_MS
-import app.arcskip.policy.RubyRewards
 import app.arcskip.policy.SectorBook
 import app.arcskip.sim.Tuning
 
@@ -66,6 +65,9 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         fun shopState(): ShopState
         fun buy(removeAds: Boolean, done: (String) -> Unit)
         fun restorePurchases(done: (String) -> Unit)
+        /** True where the player must be able to change the choice made in Google's ad consent message. */
+        val adPrivacyAvailable: Boolean
+        fun openAdPrivacy(done: (Boolean) -> Unit)
         val adPreviewAvailable: Boolean
         fun previewAd(kind: AdPreview)
         /** True when a banner ad takes the bottom of the menu screens, so the content leaves room for it. */
@@ -757,6 +759,12 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
             host.googleSignIn { g -> post { Toast.makeText(context, if (g != null) "Signed in as $g" else "Google Play Games sign-in did not finish.", Toast.LENGTH_SHORT).show(); if (g != null) goto(Screen.SETTINGS) } }
         })
 
+    /** Where the law gives the player a choice about ads (Google's consent message), Settings must offer to change it. */
+    private fun adPrivacyRow(): Array<ListRow> = if (!host.adPrivacyAvailable) emptyArray() else arrayOf(
+        NavRow(context, "Ad privacy", "Change your choice about personalised ads", null) {
+            host.openAdPrivacy { ok -> post { if (!ok) Toast.makeText(context, "The ad choices could not be opened right now.", Toast.LENGTH_SHORT).show() } }
+        })
+
     private fun group(title: String, vararg rows: ListRow): View {
         val box = column()
         box.addView(full(Ui.text(context, title, 14f, Ui.DIM, bold = true, gravity = Gravity.START).also { it.setPadding(Ui.dp(context, 18f), 0, 0, Ui.dp(context, 8f)) }))
@@ -796,6 +804,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
                 if (n > 0) Toast.makeText(context, "+$n Star Shards", Toast.LENGTH_SHORT).show()
             },
             NavRow(context, "Send feedback", "Stars and a note, private to the developer", null) { askFeedback() },
+            *adPrivacyRow(),
             NavRow(context, "Rate on Google Play", "Opens the store page. Rating there is always your choice and earns nothing", null) { host.openPlayListing() },
         ), 20f))
         if (host.adPreviewAvailable) {
@@ -1664,16 +1673,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
 
     /** Counts a finished run in the on-device record: runs, best score and streak, the Daily streak and the sector medals. A practice Daily run counts for nothing. */
     private fun recordRun(score: Int, streak: Int, daily: Boolean, practice: Boolean, continues: Int) {
-        if (streak > store.bestStreak) store.bestStreak = streak
-        store.runs = store.runs + 1
-        if (!daily && score > store.best) store.best = score
-        if (daily && practice) return
-        if (daily) store.noteDailyRun(dayNow())
-        val before = medals()
-        val after = book.apply(before, score, continues == 0, store.dailyStreakOn(dayNow()))
-        store.sectorMedals = book.encode(after)
-        val rewards = ArrayList(RubyRewards.forMedals(book, before, after))
-        if (daily) RubyRewards.forDailyStreak(store.dailyStreakOn(dayNow()))?.let { rewards.add(it) }
+        val rewards = RunBook.record(store, score, streak, daily, practice, continues, book)
         if (rewards.isNotEmpty()) host.grantRubies(rewards)
     }
 
@@ -1800,7 +1800,13 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         revive.addView(Ui.text(context, "Continue this run?", 17f, bold = true).also { it.gravity = Gravity.START })
         revive.addView(full(Ui.text(context, "Continue " + which + ". It moves this run to the assisted board, and each one costs more.", 14f, Ui.DIM, gravity = Gravity.START).also { it.setLineSpacing(0f, 1.2f) }, 6f))
         val buttons = ArrayList<GlowButton>()
-        fun offerFailed() {
+        fun offerFailed(video: GlowButton) {
+            if (host.canPayContinueRubies()) { // the offer is still open for Rubies
+                video.visibility = View.GONE
+                buttons.forEach { it.isEnabled = true }
+                Toast.makeText(context, "The video was not finished. You can still continue with Rubies.", Toast.LENGTH_SHORT).show()
+                return
+            }
             settleHeld()
             buttons.forEach { it.visibility = View.GONE }
             Toast.makeText(context, "The video was not finished, so the run ends here.", Toast.LENGTH_SHORT).show()
@@ -1814,7 +1820,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
                 host.watchAdToContinue { ok ->
                     post {
                         if (ok) heldRun = null // the run goes on; its card is built again if it ends again
-                        else offerFailed()
+                        else offerFailed(cont)
                     }
                 }
             }

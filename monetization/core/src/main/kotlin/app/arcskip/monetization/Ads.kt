@@ -20,8 +20,8 @@ import app.arcskip.policy.SkinTrial
 import app.arcskip.policy.SkinTrialPolicy
 
 /*
- * Ad mediation behind one interface. The shipped adapter (monetization/android) talks to AppLovin MAX with AdMob as
- * one of MAX's networks; AdMob-as-mediator would be a second implementation of AdProvider and nothing above changes.
+ * Ads behind one interface. The shipped adapter (monetization/android) talks to Google AdMob; another network would be
+ * a second implementation of AdProvider and nothing above changes.
  * This module cannot see the sim: it receives plain scores, end codes and tick counts from the app.
  */
 
@@ -138,6 +138,7 @@ class AdCoordinator(
     private val cfg = config.sanitized()
     private var state: AdGateState = store.load()
     private var reviveOffered = false
+    private var rubyOffered = false
     private var reviveFlowActive = false
     private var active: RewardSession? = null
 
@@ -159,10 +160,11 @@ class AdCoordinator(
     fun onRunDied(kind: RunKind, end: RunEnd, score: Int, personalBest: Int, rubyContinue: Boolean = false): ReviveOffer {
         val d = ReviveOfferPolicy.decide(cfg, kind, end, score, personalBest, state.revivesThisRun)
         val video = d.offer && provider.isRewardedReady(RewardedPlacement.REVIVE)
-        // A Ruby continue needs no video and no score threshold, and is not limited to the policy's count; only duels and the run cap stop it.
-        val ruby = rubyContinue && kind != RunKind.DUEL && end != RunEnd.CAP
+        // A Ruby continue needs no video and no score threshold; every other rule (three a run, never in a Daily or a duel, never after the cap) holds.
+        val ruby = rubyContinue && ReviveOfferPolicy.allowed(cfg, kind, end, state.revivesThisRun)
         val show = video || ruby
         reviveOffered = show
+        rubyOffered = ruby
         reviveFlowActive = show
         return ReviveOffer(show, d, video)
     }
@@ -172,6 +174,10 @@ class AdCoordinator(
         reviveFlowActive = false
     }
 
+    /** True while the open offer can be paid in Rubies. */
+    val rubyContinueOpen: Boolean get() = reviveOffered && rubyOffered
+
+    /** Shows the video. When it is not finished and the offer can also be paid in Rubies, the offer stays open for that; otherwise it closes. */
     fun requestRevive(onResult: (RewardResult) -> Unit) {
         if (!reviveOffered) return onResult(RewardResult.Unavailable("no revive on offer"))
         begin(RewardedPlacement.REVIVE, "revive") { r ->
@@ -179,8 +185,10 @@ class AdCoordinator(
                 state = AdGate.onReviveTaken(state)
                 persist()
             }
-            reviveOffered = false
-            reviveFlowActive = false
+            // the player may have left the card while the ad was closing: an offer that is gone stays gone
+            val keep = r !is RewardResult.Granted && rubyContinueOpen
+            reviveOffered = keep
+            reviveFlowActive = keep
             onResult(r)
         }
     }
@@ -284,7 +292,7 @@ class AdCoordinator(
     }
 }
 
-/** Custom data echoed in MAX's server callback; it must not contain '&'. */
+/** Custom data echoed in the ad network's server callback; it must not contain '&'. */
 object RewardCustomData {
     fun dailyAttempt(playerId: String, seedId: String): String = "daily|$seedId|${playerId.replace('&', '_').replace('|', '_')}"
 

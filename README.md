@@ -90,7 +90,7 @@ Provisional numbers: every value in `LayoutTuning` is a first guess to be tuned 
 | `integrity/core` | pure | Play Integrity client logic: request hash, token cache, retry, what to send when no token exists. |
 | `monetization/core` | pure, sees `policy` only | `AdProvider` contract, order-independent reward sessions, `AdCoordinator`, `PurchaseCoordinator` (grant, save, acknowledge), entitlement ledger. |
 | `boards/core` | pure, sees `wire` + `integrity/core` | `RunRecorder`, `UploadPlanner`, file-backed outbox, worker with backoff, `SessionManager`, `HttpUploadTransport`, `HttpLogin`. |
-| `monetization/android` | Android | `MaxAdProvider` (AppLovin MAX), `PlayBilling` (Play Billing Library 8), `BillingCodeAudit`. |
+| `monetization/android` | Android | `AdMobProvider` (Google AdMob, Next-Gen SDK), `AdConsent` (Google's consent message), `PlayBilling` (Play Billing Library 8), `BillingCodeAudit`. |
 | `integrity/android` | Android | `PlayIntegrityPort` (standard requests). |
 | `boards/android` | Android | `PlayGamesPort` (Play Games Services v2: sign-in, server auth code, score submit, receipt tags). |
 | `backend/validator` | pure | `ValidationService` (the server pipeline), exact re-run through `ReplayVerifier`, behavioural flags, shadow-ban book, Daily attempts, integrity decode. |
@@ -125,9 +125,9 @@ from a secret and would reject (and strike) such a run, so Daily runs are never 
 seed manifest (`GET /v1/manifest/{seed}`), which is not built yet. The profile (shards, missions, skins, attempts) is plain text from
 `ProfileCodec` in the app's private storage; there is no cloud copy.
 
-**Test mode.** A debug build with no ad network key (`ARCSKIP_MAX_SDK_KEY`) shows clearly labelled TEST ads (`PreviewAds.kt`), simulates
+**Test mode.** A debug build shows clearly labelled TEST ads (`PreviewAds.kt`), simulates
 purchases on the device (no money is charged) and shows sample leaderboard rows when no `ARCSKIP_LEADERBOARD_URL` is set. A release build
-never does any of this: with no keys it has no ads, and purchases always go through Google Play.
+never does any of this: its ads come from AdMob, and purchases always go through Google Play.
 
 **The public leaderboard is not the verified one.** The Worker checks plausibility (score against run length, a known sim version, rate
 limits, a name filter) and stores each player's best replay for a later validator job; it does not re-simulate. The verified path stays
@@ -155,10 +155,12 @@ Server for local development (in-memory, one process, `--dev-trust` accepts `dev
 
 ## Build properties (`gradle.properties` or `-P`)
 
-`arcskip.baseUrl`, `arcskip.maxSdkKey`, `arcskip.maxRewardedUnit`, `arcskip.maxInterstitialUnit`, `arcskip.maxBannerUnit`,
+`arcskip.baseUrl`, `arcskip.admobRewardedUnit`, `arcskip.admobInterstitialUnit`, `arcskip.admobBannerUnit`,
 `arcskip.pgsAppId`, `arcskip.pgsServerClientId`, `arcskip.pgsBoardAllTime`, `arcskip.pgsBoardDaily`,
 `arcskip.integrityCloudProject`, `arcskip.admobAppId`. They become `BuildConfig` fields and manifest placeholders; empty
-values build, but the matching service stays off.
+values build, but the matching service stays off. The AdMob ids are the exception: empty means ArcSkip's own ids, which are written in
+`app/build.gradle.kts` (they are public, every installed copy carries them). A debug build never loads real ads, because testing with them can
+get the AdMob account suspended; `-Parcskip.sampleAds=true` makes it load Google's sample ads through the real SDK.
 
 ## How a run reaches a board
 
@@ -180,12 +182,12 @@ values build, but the matching service stays off.
 | Verified here (JVM 21, Kotlin 2.0.21) | Not verified or not built |
 | --- | --- |
 | Every earlier suite, unchanged: sim 43 tests, loop 13, integration 12, layout 35, HUD 7, Split-Orbit 10, host 15; 10 golden vectors | Running on a device or emulator. Gradle and the Android build now run on GitHub Actions (the adapters compile against the real SDKs there), but no ad, purchase, sign-in or integrity call has ever executed |
-| Phase 4 suites: policy 14 tests / 117 checks, wire 8 / 62, integrity 5 / 30, monetization 16 / 140, boards 16 / 149, validator 24 / 411, boards backend 13 / 217, server 13 / 178 (109 tests, 1,304 checks) | No real ad, billing, Play Games or Play Integrity call has ever run. The first GitHub build confirmed the library versions resolve and found three wrong names in the adapters (fixed). Still unconfirmed at run time: MAX init, the PGS `submitScoreImmediate` signature, the behaviour of every SDK call |
+| Phase 4 suites: policy 14 tests / 117 checks, wire 8 / 62, integrity 5 / 30, monetization 16 / 140, boards 16 / 149, validator 24 / 411, boards backend 13 / 217, server 13 / 178 (109 tests, 1,304 checks) | No real ad, billing, Play Games or Play Integrity call has ever run. The first GitHub build confirmed the library versions resolve and found three wrong names in the adapters (fixed). Still unconfirmed at run time: AdMob start-up, the PGS `submitScoreImmediate` signature, the behaviour of every SDK call |
 | Server over real HTTP in tests, using the phone's own `HttpUploadTransport` and `HttpLogin` | Production storage (Postgres, Redis), the production Play Games auth-code exchanger, Google OAuth for the Integrity decode, and server-side purchase verification are not implemented |
 | 12 deliberate mutants of key behaviours, all caught by a suite | Behavioural heuristics are provisional and uncalibrated; deterministic and jittered bots are **not** flagged by them (only crude automation is). Only the exact re-run is strong |
 | Validation cost: 30 replays averaging 4,091 ticks (about 34 s of play) took a mean 0.82 ms, p95 2.05 ms, max 2.91 ms each on this sandbox's CPU; a test asserts a mean under 100 ms. Longer runs and a production CPU will differ | Duplicate-replay memory and sink redelivery are in memory only; late uploads miss the league cutoff (Sunday 23:59:00) |
 | | Free-play all-time board can be ground by choosing free seeds; Daily is the fair board |
-| | Billing 8.x is used; 9.x exists. Upgrade before 8.x is retired. The AdMob mediation adapter is not added (coordinates unconfirmed; `arcskip.admobAppId` needs a real id if you add it) |
+| | Billing 8.x is used; 9.x exists. Upgrade before 8.x is retired. |
 | | Background retries run only while the app is in the foreground (no WorkManager; Play Games needs an Activity) |
 
 Provisional numbers (policy limits, strike weights, grace days, behavioural thresholds, receipt lifetime) are first guesses

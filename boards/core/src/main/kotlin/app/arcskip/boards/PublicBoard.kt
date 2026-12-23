@@ -151,7 +151,7 @@ class PublicBoardClient(
          * The request body for a finished run. [replayJson] may be empty to leave it out. [late] marks a run that was played a while ago (it waited
          * on the phone for a connection): the server then counts it for the all-time board only, never for today's or this week's.
          */
-        fun scoreBody(playerId: String, name: String, score: Int, streak: Int, ticks: Int, sim: String, seedId: String, build: Int, replayJson: String, revives: Int = 0, late: Boolean = false): String {
+        fun scoreBody(playerId: String, name: String, score: Int, streak: Int, ticks: Int, sim: String, seedId: String, build: Int, replayJson: String, revives: Int = 0, late: Boolean = false, playedUtc: Long = 0L): String {
             val sb = StringBuilder(256 + replayJson.length)
             sb.append("{\"player\":").append(Json.quote(playerId))
             sb.append(",\"name\":").append(Json.quote(name))
@@ -162,7 +162,10 @@ class PublicBoardClient(
             sb.append(",\"seed\":").append(Json.quote(seedId))
             sb.append(",\"build\":").append(build)
             if (revives > 0) sb.append(",\"rev\":").append(revives.coerceAtMost(200))
-            if (late) sb.append(",\"late\":1")
+            if (late) {
+                sb.append(",\"late\":1")
+                if (playedUtc > 0) sb.append(",\"at\":").append(playedUtc)
+            }
             if (replayJson.isNotEmpty()) sb.append(",\"replay\":").append(Json.quote(replayJson))
             sb.append('}')
             return sb.toString()

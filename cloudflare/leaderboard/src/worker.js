@@ -17,6 +17,9 @@ const MAX_BODY = 96 * 1024;
 const MAX_SCORE = 100000;
 const RUN_CAP_TICKS = 324000;    // Tuning.RUN_CAP_TICKS
 const MIN_TICKS_PER_POINT = 5;   // a catch is worth at most 6 points (a skip in fever) and takes far longer than 30 ticks
+const MIN_TICKS_PER_POINT_LONG = 20; // over a whole run of 100 points or more: 6 a second. Our best bots reach 1.7.
+const REPLAY_FROM = 100;         // from this score on, a submission must carry a replay that agrees with it
+const MAX_POINTS_PER_TAP = 6;    // a skip in fever
 const SUBMITS_PER_HOUR_PLAYER = 120;
 const SUBMITS_PER_HOUR_IP = 600;
 const READS_PER_MINUTE_IP = 120;
@@ -80,9 +83,28 @@ export function checkSubmission(b, env) {
   if (!isInt(b.build, 0, 10_000_000)) return 'bad build';
   if (b.rev !== undefined && !isInt(b.rev, 0, 200)) return 'bad rev';
   if (b.late !== undefined && b.late !== 1) return 'bad late';
+  if (b.at !== undefined && !Number.isSafeInteger(b.at)) return 'bad at';
   if (b.replay !== undefined && (typeof b.replay !== 'string' || b.replay.length > 64 * 1024)) return 'bad replay';
-  if (b.ticks < b.score * MIN_TICKS_PER_POINT) return 'implausible';
+  if (b.ticks < b.score * (b.score >= REPLAY_FROM ? MIN_TICKS_PER_POINT_LONG : MIN_TICKS_PER_POINT)) return 'implausible';
+  if (b.score >= REPLAY_FROM && b.replay === undefined) return 'replay needed';
+  if (b.score >= REPLAY_FROM && !replayMatches(b)) return 'replay mismatch';
   return null;
+}
+
+/**
+ * Does the replay that came with a score tell the same story? It must be a real run's record: the same score, streak, length, seed, version and
+ * number of continues, and enough taps for the points. This stops a made-up number; a made-up run still needs the simulation to catch it.
+ */
+export function replayMatches(b) {
+  let r;
+  try { r = JSON.parse(b.replay); } catch { return false; }
+  const end = r && r.end;
+  if (typeof end !== 'object' || end === null || !Array.isArray(r.rev)) return false;
+  if (end.score !== b.score || end.tick !== b.ticks || end.streak !== b.streak || r.seed_id !== b.seed || r.sim !== b.sim || r.mode !== 'FREE') return false;
+  if (r.rev.length !== (b.rev || 0)) return false;
+  // Every planet is reached by one tap and is worth at most MAX_POINTS_PER_TAP. Long runs pack their taps as base64 text of one byte or more each.
+  const taps = Array.isArray(r.taps) ? r.taps.length : typeof r.taps === 'string' ? Math.floor((r.taps.length * 3) / 4) : 0;
+  return taps * MAX_POINTS_PER_TAP >= b.score && end.catches <= taps;
 }
 
 /** Returns an error string, or null when the feedback is acceptable. The comment is plain text of at most 600 characters (may be empty). */
@@ -148,10 +170,12 @@ async function submit(request, env, now) {
   const stmts = [];
   // A run that used a continue is ranked on its own board ('x' scopes); the main board holds only runs without one.
   const assisted = b.rev > 0;
-  // late: 1 marks a run played on the phone some time ago and sent now (it was offline). It counts for the all-time board only, so an old
-  // run cannot appear on today's or this week's board.
+  // late: 1 marks a run played on the phone some time ago and sent now (it was offline); at says when it was played. It counts for the day
+  // and the week only when they are still the ones it was played in, so an old run cannot appear on today's board. Without at: all-time only.
   const scopes = assisted ? ['xday', 'xweek', 'xall'] : ['day', 'week', 'all'];
-  for (const scope of (b.late === 1 ? scopes.filter((x) => x.endsWith('all')) : scopes)) {
+  const played = b.at !== undefined && b.at <= now && b.at > now - 8 * 86_400_000 ? b.at : null;
+  const open = (scope) => scope.endsWith('all') || b.late !== 1 || (played !== null && periodFor(scope, played) === periodFor(scope, now));
+  for (const scope of scopes.filter(open)) {
     stmts.push(
       db.prepare(
         `INSERT INTO best (scope, period, player, name, score, streak, ts, assisted) VALUES (?, ?, ?, ?, ?, ?, ?, ?)

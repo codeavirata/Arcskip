@@ -41,6 +41,8 @@ class FakeHost(val variant: String) : UiLayer.Host {
     override fun googleSignIn(done: (String?) -> Unit) { done(null) }
     override fun shopState() = ShopState(removeAds = variant == "owned", founders = variant == "owned", removeAdsPrice = "₹199", foundersPrice = "₹499", testMode = true)
     override fun buy(removeAds: Boolean, done: (String) -> Unit) {}
+    override val adPrivacyAvailable = false
+    override fun openAdPrivacy(done: (Boolean) -> Unit) {}
     override fun restorePurchases(done: (String) -> Unit) {}
     override val adPreviewAvailable = false
     override fun previewAd(kind: AdPreview) {}

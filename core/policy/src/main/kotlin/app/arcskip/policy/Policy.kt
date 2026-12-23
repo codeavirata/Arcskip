@@ -88,6 +88,10 @@ const val RUBY_TAP_GUARD_MS = 600L
 
 /** At most [PolicyConfig.maxRevives] per run; offered if score >= 15 or within 20% of the personal best; never after the run cap. */
 object ReviveOfferPolicy {
+    /** The rules that hold however a continue is paid (video, shards or Rubies): never in a duel or a Daily Seed, at most three a run, never after the run cap. */
+    fun allowed(cfg: PolicyConfig, kind: RunKind, end: RunEnd, revivesThisRun: Int): Boolean =
+        kind == RunKind.FREE && end != RunEnd.CAP && revivesThisRun < cfg.maxRevives
+
     fun decide(cfg: PolicyConfig, kind: RunKind, end: RunEnd, score: Int, personalBest: Int, revivesThisRun: Int): ReviveDecision {
         if (kind == RunKind.DUEL) return ReviveDecision(false, ReviveReason.DUEL)
         // the Daily Seed is the same run for everyone, so nobody gets a continue in it: a ranked score is one unassisted attempt
