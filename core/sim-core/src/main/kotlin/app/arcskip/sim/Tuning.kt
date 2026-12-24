@@ -9,7 +9,7 @@ import app.arcskip.sim.fx.perTickFx
  * Changing anything here (or any table or sim source) requires a new SIM_VERSION.
  */
 object Tuning {
-    const val SIM_VERSION = "s12"
+    const val SIM_VERSION = "s13"
     const val HZ = 120
     const val TICK_NS = 8_333_333L
     /** s8: 45 minutes, so the deep sectors (score in the thousands) are reachable by a perfect run. */
@@ -41,45 +41,47 @@ object Tuning {
         return a
     }
 
-    private fun startOf(t: Int): Int = if (t < 10) B_FROM[t] else 400 + 30 * (t - 9) + 7 * (t - 9) * (t - 9) / 10
+    private fun startOf(t: Int): Int = if (t < 10) B_FROM[t] else 200 + 30 * (t - 9) + 7 * (t - 9) * (t - 9) / 10
 
     // s9: planets sit closer together from sector 3 on. The tap window (the stretch of an orbit in which a release still captures the
     // next planet) is set by the gap between planets, and with the wide s8 gaps it fell from 340 ms in sector 1 to 50 ms by sector 11,
     // which no player can hit run after run. Now it falls from about 350 ms to about 130 ms in sector 30 and stays above 100 ms; the
     // sectors still get harder through smaller rings, faster orbits, shorter-lived rings and more hazards.
+    // s13: an easier, smoother climb. Rings are bigger and shrink later, orbits are slower and hazards rarer through world 1, and the sectors
+    // start sooner, so a good run can reach world 2 (sector 11 now starts at 230 points, it was 430). Later sectors still ease toward a limit.
     private val B_SPACING_MIN = intArrayOf(380, 360, 320, 300, 290, 290, 290, 290, 290, 290)
     private val B_SPACING_MAX = intArrayOf(460, 460, 440, 420, 410, 410, 410, 410, 410, 410)
     private val B_DX_CAP = intArrayOf(260, 285, 250, 255, 262, 263, 270, 281, 288, 294)
-    private val B_R0 = intArrayOf(150, 140, 130, 120, 112, 108, 104, 100, 96, 92)
-    private val B_RCORE = intArrayOf(56, 52, 48, 44, 40, 38, 36, 34, 32, 30)
-    private val B_VT = intArrayOf(440, 470, 500, 540, 580, 610, 640, 665, 690, 710)
-    private val B_TC = intArrayOf(60, 52, 45, 39, 36, 34, 32, 30, 28, 27)
-    private val B_HAZARD = intArrayOf(0, 40, 50, 50, 60, 65, 70, 75, 80, 85)
+    private val B_R0 = intArrayOf(160, 154, 148, 142, 137, 132, 128, 124, 121, 118)
+    private val B_RCORE = intArrayOf(56, 53, 50, 47, 44, 42, 40, 38, 36, 34)
+    private val B_VT = intArrayOf(400, 415, 430, 445, 460, 480, 500, 520, 540, 560)
+    private val B_TC = intArrayOf(60, 56, 52, 48, 45, 43, 41, 39, 37, 35)
+    private val B_HAZARD = intArrayOf(0, 20, 25, 30, 35, 40, 45, 48, 52, 55)
     private val B_REVERSE = intArrayOf(0, 30, 30, 35, 40, 45, 45, 50, 50, 50)
     private val B_DRIFT = intArrayOf(0, 0, 25, 20, 25, 25, 30, 30, 30, 30)
     private val B_PULSE = intArrayOf(0, 0, 0, 20, 25, 30, 30, 35, 35, 40)
-    private val B_DOUBLE = intArrayOf(0, 0, 0, 0, 0, 15, 25, 35, 45, 55)
-    private val B_FROM = intArrayOf(0, 10, 25, 50, 80, 120, 170, 230, 300, 400)
+    private val B_DOUBLE = intArrayOf(0, 0, 0, 0, 0, 10, 15, 20, 25, 30)
+    private val B_FROM = intArrayOf(0, 10, 25, 40, 60, 80, 105, 135, 165, 200)
 
-    /** Score at which each sector starts. Sector 50 starts at 2,720 points; a run is capped at 45 minutes. */
+    /** Score at which each sector starts. Sector 50 starts at 2,520 points; a run is capped at 45 minutes. */
     @JvmField val TIER_FROM = starts()
     @JvmField val SPACING_MIN = table(B_SPACING_MIN, 310)
     @JvmField val SPACING_MAX = table(B_SPACING_MAX, 430)
     /** s10: how far past the largest vertical spacing the centre-to-centre distance of two neighbours may go. */
     const val DIST_SLACK = 30
     @JvmField val DX_CAP = table(B_DX_CAP, 305)
-    @JvmField val R0_U = table(B_R0, 76)
-    @JvmField val RCORE_U = table(B_RCORE, 24)
-    @JvmField val VT_U = table(B_VT, 880)
+    @JvmField val R0_U = table(B_R0, 88)
+    @JvmField val RCORE_U = table(B_RCORE, 26)
+    @JvmField val VT_U = table(B_VT, 790)
     /** Collapse time in tenths of a second. */
-    @JvmField val TC_DECI = table(B_TC, 18)
+    @JvmField val TC_DECI = table(B_TC, 20)
     /** Percent chance of a hazard in the gap in front of a planet, per tier. */
     @JvmField val HAZARD_PCT = table(B_HAZARD, 90)
     @JvmField val REVERSE_PCT = table(B_REVERSE, 50)
     @JvmField val DRIFT_PCT = table(B_DRIFT, 40)
     @JvmField val PULSE_PCT = table(B_PULSE, 50)
     /** s6: percent chance of a second hazard in the same gap (levels 6 to 10). */
-    @JvmField val DOUBLE_PCT = table(B_DOUBLE, 70)
+    @JvmField val DOUBLE_PCT = table(B_DOUBLE, 65)
     /** s6: hazards and wells get faster and stronger beyond level 5, by this many percent per level. */
     const val HAZARD_RAMP_PCT = 8
 
@@ -107,8 +109,8 @@ object Tuning {
     /** A hazard in its first three sectors is drawn twice as often, so a new world introduces its own hazards at once. */
     const val POOL_NEW_TIERS = 2
 
-    /** Debris ring: 35 degrees either side of the gap centre (a 70 degree gap), half-thickness of the band, and how far outside the planet's ring it sits. */
-    const val RING_GAP_HALF: Long = 417_566_265L
+    /** Debris ring: 60 degrees either side of the gap centre (a 120 degree gap; s13, it was 70), half-thickness of the band, and how far outside the planet's ring it sits. */
+    const val RING_GAP_HALF: Long = 715_827_900L
     const val RING_BAND_U = 7
     const val RING_OUT_U = 50
     /** Solar flare: a cycle is 4096 steps; the telegraph (a ring closing on the planet) and the burst (a lethal ring spreading out) are parts of it. */
@@ -137,7 +139,7 @@ object Tuning {
     // ---- s11: late-game hazards (sectors 11 and up; sectors 1 to 10 are unchanged) ------------------------------------------------
     // Belts of rocks from sector 11, hide-and-seek planets from sector 21 (s12: pirates from sector 23, black holes from 41, cascades from 44). A gap holds either one of these special hazards or the ordinary hazards of s10, never both.
     /** Percent chance that the gap in front of a planet holds a special hazard instead of an ordinary one. */
-    fun specialPct(t: Int): Int = if (t < 10) 0 else minOf(44, 14 + 2 * (t - 10))
+    fun specialPct(t: Int): Int = if (t < 10) 0 else minOf(44, 10 + 2 * (t - 10))
     /** Percent chance that an eligible planet (every other one, from sector 21) hides and shows in a cycle. */
     fun hidePct(t: Int): Int = if (t < 20) 0 else minOf(40, 12 + 2 * (t - 20))
     const val HIDE_WARN = 2700
@@ -149,8 +151,8 @@ object Tuning {
     const val PIRATE_R_U = 30
     const val HOLE_RADIUS_U = 250
     const val HOLE_CORE_U = 30
-    const val BELT_R_MIN = 15
-    const val BELT_R_MAX = 23
+    const val BELT_R_MIN = 13
+    const val BELT_R_MAX = 19
 
     /** Distance between the orbit ring and the planet core at which the ring is considered collapsed. */
     const val DELTA_U = 4
@@ -199,8 +201,8 @@ object Tuning {
     @JvmField val DRIFT_Y_MAX = fx(1500)
 
     // ---- hazards ------------------------------------------------------------------------------------------
-    const val AST_R_MIN = 22
-    const val AST_R_MAX = 40
+    const val AST_R_MIN = 18
+    const val AST_R_MAX = 32
     const val PAIR_R_MAX = 32
     const val PAIR_ARM_U = 90
     const val NEAR_BAND_AST = 18

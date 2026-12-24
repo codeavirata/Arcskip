@@ -928,8 +928,8 @@ object SimUnitTests {
 
         h.test("levels: fifty tiers, the table only gets harder, and the last level is endless") {
             h.eq(Tuning.TIERS, 50, "fifty sectors")
-            h.eq(Tuning.tierOf(399), 8, "score 399 is sector 9")
-            h.eq(Tuning.tierOf(400), 9, "score 400 starts sector 10")
+            h.eq(Tuning.tierOf(199), 8, "score 199 is sector 9")
+            h.eq(Tuning.tierOf(200), 9, "score 200 starts sector 10")
             h.eq(Tuning.tierOf(Tuning.TIER_FROM[49] - 1), 48, "just below the last start is sector 49")
             h.eq(Tuning.tierOf(1_000_000), 49, "the last sector never ends")
             for (t in 1 until Tuning.TIERS) {
@@ -1146,7 +1146,7 @@ object SimUnitTests {
             h.eq(badSet, 0, "each rotor is complete")
         }
 
-        h.test("s12 debris ring: lethal on its band everywhere but the 70 degree gap, follows its planet") {
+        h.test("s12 debris ring: lethal on its band everywhere but the 120 degree gap, follows its planet") {
             fun setup(gapAngle: Int): Pair<Sim, Int> {
                 val s = newSim(); isolate(s, keepAhead = 1); s.planetGravity = false; s.magnus = false
                 val slot = (s.hostIdx + 1) and (Sim.PCAP - 1)
@@ -1161,10 +1161,10 @@ object SimUnitTests {
             s.step(false)
             orbAt(s, slot, gap, fx(220)); s.step(false)
             h.eq(s.state, Sim.FLYING, "through the middle of the gap")
-            orbAt(s, slot, 25 * Tuning.ONE_DEGREE_BRAD, fx(220)); s.step(false)
-            h.eq(s.state, Sim.FLYING, "25 degrees off the gap centre is still inside it")
             orbAt(s, slot, 50 * Tuning.ONE_DEGREE_BRAD, fx(220)); s.step(false)
-            h.eq(s.state, Sim.DEAD, "50 degrees off the gap centre hits the band")
+            h.eq(s.state, Sim.FLYING, "50 degrees off the gap centre is still inside it")
+            orbAt(s, slot, 75 * Tuning.ONE_DEGREE_BRAD, fx(220)); s.step(false)
+            h.eq(s.state, Sim.DEAD, "75 degrees off the gap centre hits the band")
             h.eq(s.killKind, Sim.H_RING, "killed by the ring")
             val (t, slot2) = setup(gap)
             t.step(false)

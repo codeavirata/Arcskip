@@ -97,7 +97,7 @@ fun main() {
         // debris ring round a planet: radius 210, shard half-size 7, the gap centred at 40 degrees
         s.planet(810f, 250f, 62f)
         s.add(Sim.H_RING, 810f, 250f, 7f, ext = 205f, angDeg = 40.0)
-        s.label("2 Debris Ring (70 degree gap)", 580, 40)
+        s.label("2 Debris Ring (120 degree gap)", 580, 40)
         // solar flare: the warning, then the burst
         s.planet(270f, 700f, 55f)
         s.add(Sim.H_FLARE, 270f, 700f, 100f, ext = 110f, cyc = 620)

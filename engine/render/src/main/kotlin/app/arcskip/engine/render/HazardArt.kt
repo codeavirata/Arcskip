@@ -180,17 +180,19 @@ class HazardArt(private val sprites: Sprites) {
         c.restore()
     }
 
-    /** A band of debris round the planet ahead, open in a 70 degree gap that turns. Lethal on the band, safe in the gap and inside. */
+    /** A band of debris round the planet ahead, open in a gap that turns ([Tuning.RING_GAP_HALF] either side of its middle). Lethal on the band, safe in the gap and inside. */
     private fun debrisRing(c: Canvas, i: Int, s: SimSnapshot, x: Float, y: Float, f: Float) {
         val big = s.hExt[i] * INV
         val half = s.hR[i] * INV
         val gapDeg = -rad(s.hAng[i]) * DEG
-        val start = gapDeg + 35f
+        val gapHalf = Tuning.RING_GAP_HALF / 4294967296f * 360f
+        val start = gapDeg + gapHalf
+        val sweep = 360f - 2f * gapHalf
         // the band: a hairline guide, then shards strung along it
-        arc(c, x, y, big, start, 290f, Theme.HAZARD_RED, 0.30f * f, 1f)
-        val n = 30
+        arc(c, x, y, big, start, sweep, Theme.HAZARD_RED, 0.30f * f, 1f)
+        val n = 25
         for (k in 0 until n) {
-            val ang = start + 290f * (k + 0.5f) / n
+            val ang = start + sweep * (k + 0.5f) / n
             val jit = ((k * 7 + 3) % 5 - 2) * 0.26f * half
             val rr = big + jit
             val ca = cosf(ang * RAD)
@@ -212,7 +214,7 @@ class HazardArt(private val sprites: Sprites) {
         }
         // the open ends of the band are marked, so the way in reads
         for (e in 0 until 2) {
-            val ang = (start + (if (e == 0) 0f else 290f)) * RAD
+            val ang = (start + (if (e == 0) 0f else sweep)) * RAD
             val ca = cosf(ang)
             val sa = sinf(ang)
             line.strokeWidth = dp(1.5f)

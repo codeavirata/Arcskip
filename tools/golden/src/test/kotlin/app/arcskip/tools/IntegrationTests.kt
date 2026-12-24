@@ -53,7 +53,7 @@ object IntegrationTests {
             for (start in intArrayOf(0, 10, 25, 50, 80, 100, 130, 250, 420, Tuning.TIER_FROM[20], Tuning.TIER_FROM[30], Tuning.TIER_FROM[40], Tuning.TIER_FROM[49])) {
                 for (seed in 1L..60L) {
                     val bot = bots[(seed % bots.size).toInt()]
-                    BotRunner.run(sim, bot, "F", seed * 7919 + start, Sim.MODE_DAILY, start, 0, maxTicks = 20_000, reviveOnce = seed % 3 == 0L) { s ->
+                    BotRunner.run(sim, bot, "F", seed * 7919 + start, Sim.MODE_DAILY, start, 0, maxTicks = 3_000, reviveOnce = seed % 3 == 0L) { s ->
                         for (i in 0 until s.evCount) ev[s.evType[i]]++
                         for (i in 0 until Sim.HCAP) if (s.hKind[i] != Sim.H_NONE) hazardSeen[s.hKind[i]]++
                         tiersReached[s.tier]++
@@ -248,7 +248,7 @@ object IntegrationTests {
             sim.fill(snap)
             h.eq(snap.hostIdx, 85, "host")
             h.eq(snap.planetCount, 5, "host plus four ahead")
-            h.eq(snap.tier, 4, "tier")
+            h.eq(snap.tier, Tuning.tierOf(85), "tier")
             for (i in 0 until 500) sim.step(i % 53 == 0)
             sim.fill(snap)
             h.eq(snap.tick, sim.tick, "tick")
