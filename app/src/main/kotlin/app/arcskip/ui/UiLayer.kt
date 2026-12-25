@@ -554,12 +554,23 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
 
     // ---- Home ----------------------------------------------------------------------------------------------------------------
 
+    /** Who is signed in to Google, or the way to sign in. Null where Play Games is not set up. */
+    private fun homePill(): View? {
+        if (!host.playGamesAvailable) return null
+        val p = host.googleProfile
+        return profilePill(context, p, googleBusy).also { it.setOnClickListener { if (p != null) goto(Screen.PILOT) else googleSignIn(Screen.PILOT) } }
+    }
+
     private fun buildHome(): Page {
         val c = column()
         // top row: what you can spend on the left; mute and settings on the right (help and the music switch are in Settings)
         val top = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        // a phone on its side has no row to spare for the Google profile, so it sits between the wallet and the buttons
+        val onSide = layerH() < Ui.dp(context, 480f)
         top.addView(wallet())
-        top.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
+        val middle = FrameLayout(context)
+        if (onSide && layerW() >= Ui.dp(context, 480f)) homePill()?.let { middle.addView(it, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER)) }
+        top.addView(middle, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         top.addView(muteButton(48f))
         top.addView(RoundButton(context, Icon.GEAR).also { it.contentDescription = "Settings"; it.setOnClickListener { goto(Screen.SETTINGS) } }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.leftMargin = Ui.dp(context, 8f) })
         c.addView(full(top))
@@ -571,7 +582,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         val daily = GlowButton(context, "Daily seed", GlowButton.Kind.SECONDARY, Icon.CALENDAR, dailyStatus(v)).also { it.heightDp = 58f; it.setOnClickListener { goto(Screen.DAILY) } }
 
         // a phone on its side has no height for the emblem: the ways to play come first, side by side, so Play never needs a scroll
-        if (layerH() < Ui.dp(context, 480f)) {
+        if (onSide) {
             daily.heightDp = 62f
             val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
             row.addView(weighted(play, 0f, 5f))
@@ -582,10 +593,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         }
 
         c.addView(Wordmark(context), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, if (compact) 56f else 84f)).also { it.topMargin = Ui.dp(context, if (compact) 0f else 12f) })
-        if (host.playGamesAvailable) {
-            val p = host.googleProfile
-            c.addView(profilePill(context, p, googleBusy).also { it.setOnClickListener { if (p != null) goto(Screen.PILOT) else googleSignIn(Screen.PILOT) } }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.gravity = Gravity.CENTER_HORIZONTAL; it.topMargin = Ui.dp(context, 4f) })
-        }
+        homePill()?.let { c.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { lp -> lp.gravity = Gravity.CENTER_HORIZONTAL; lp.topMargin = Ui.dp(context, 4f) }) }
         // the emblem takes whatever height is left, so a short screen only makes it smaller
         val art = HomeVideoArt.create(context)
         art.minimumHeight = Ui.dp(context, 120f)
