@@ -13,7 +13,8 @@ object PlayGames {
     @JvmStatic fun getPlayersClient(activity: Activity): PlayersClient = throw NotImplementedError()
 }
 // PlayersClient.getCurrentPlayer(): Task<Player>, Player.getDisplayName() (play-services-games-v2).
-class Player { val displayName: String? = null }
+// Player.getIconImageUri(): Uri? (null when the player has no picture).
+class Player { val displayName: String? = null; val iconImageUri: android.net.Uri? = null }
 interface PlayersClient { val currentPlayer: Task<Player> }
 class AuthenticationResult { val isAuthenticated: Boolean = false }
 interface GamesSignInClient {

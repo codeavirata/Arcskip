@@ -11,7 +11,7 @@ import app.arcskip.design.Theme
 
 enum class Icon {
     PLAY, GEAR, HELP, TROPHY, BAG, HOME, RESTART, BACK, CLOSE, DUEL, SHARE, HEART, AD, CHECK, EDIT, STAR, CALENDAR, TARGET, GEM, LOCK, RUBY,
-    MUSIC, MUSIC_OFF, SPEAKER, SPEAKER_OFF, CROWN, PAUSE, PRO, LOCKER, SKIP, CONTINUE, INFO, ORBIT,
+    MUSIC, MUSIC_OFF, SPEAKER, SPEAKER_OFF, CROWN, PAUSE, PRO, LOCKER, SKIP, CONTINUE, INFO, ORBIT, PILOT,
 }
 
 /**
@@ -95,6 +95,7 @@ class IconView(ctx: Context, icon: Icon, tint: Int = Ui.TEXT) : View(ctx) {
                 Icon.SKIP -> AeroIcons.DATA[AeroIcons.SKIP]
                 Icon.CONTINUE -> "M 5 12 H 17 M 12 6 L 18 12 L 12 18"
                 Icon.ORBIT -> circ(12f, 12f, 4.4f) + " M 16.2 7.2 C 19.2 5 21.4 4.4 22 5.4 C 23 7.1 19.4 11.8 14 15.2 C 8.6 18.6 3 20.4 2 18.6 C 1.4 17.5 2.7 15.2 5.4 12.6"
+                Icon.PILOT -> circ(12f, 8.2f, 4f) + " M 4.5 20 C 5.2 15.9 8.2 14.2 12 14.2 C 15.8 14.2 18.8 15.9 19.5 20"
                 Icon.INFO -> AeroIcons.DATA[AeroIcons.INFO]
             }
         }
