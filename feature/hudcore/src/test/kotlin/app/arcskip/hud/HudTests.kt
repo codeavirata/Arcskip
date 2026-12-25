@@ -134,6 +134,49 @@ object HudTests {
             h.check(Math.abs(a.count - b.count) <= 1, "counts agree: ${a.count} vs ${b.count}")
         }
 
+        h.test("ring glide: matches the sim in orbit, keeps shrinking in flight at the same pace, never passes the core") {
+            for (every in 1..4) { // ticks per frame: 120, 60, 40 and 30 Hz
+                val sim = Sim(); sim.reset(7L, Sim.MODE_FREE)
+                val s = SimSnapshot(); val g = RingGlide()
+                for (k in 0 until 120) { sim.step(false); if (k % every == 0) { sim.fill(s); h.eq(g.update(s), s.ringR.toFloat(), "orbit") } }
+                sim.fill(s); g.update(s)
+                val pace = g.perTick
+                h.check(Math.abs(pace - sim.hostKappa) < 1f, "measured pace $pace, sim ${sim.hostKappa}")
+                sim.step(true); sim.fill(s)
+                val simRing = s.ringR
+                h.eq(s.state, Sim.FLYING, "released")
+                var last = g.update(s)
+                var n = 0
+                val host = s.hostIdx
+                while (n < 40) {
+                    val clock = s.worldTicks
+                    repeat(every) { sim.step(false) }
+                    sim.fill(s)
+                    if (s.state != Sim.FLYING || s.hostIdx != host) break
+                    val now = g.update(s)
+                    h.eq(s.ringR, simRing, "the sim's own ring stays put")
+                    h.check(now >= s.ringCore && (now < last || s.worldTicks == clock), "still closing: $last to $now")
+                    h.check(Math.abs(last - now - pace * (s.worldTicks - clock)) < 2f, "same pace, slowed only when the world is")
+                    last = now; n++
+                }
+                h.check(n > 5, "flew $n frames")
+                s.worldTicks += 5000; g.update(s)
+                h.eq(g.ring, s.ringCore.toFloat(), "stops at the core")
+                val held = g.ring; g.update(s); h.eq(g.ring, held, "a still world clock holds it")
+            }
+        }
+
+        h.test("ring glide: a continue and a new host start from the full ring") {
+            val s = SimSnapshot(); val g = RingGlide()
+            s.ringCore = 100; s.ringR = 1000; g.update(s)
+            s.tick = 10; s.worldTicks = 10; s.ringR = 900; g.update(s)
+            s.state = Sim.FLYING; s.tick = 40; s.worldTicks = 40; g.update(s)
+            h.eq(g.ring, 600f, "30 ticks at 10 a tick")
+            s.state = Sim.DEAD; g.update(s); h.eq(g.ring, 600f, "held after a crash")
+            s.state = Sim.ORBITING; s.ringR = 1000; g.update(s); h.eq(g.ring, 1000f, "full after a continue")
+            s.hostIdx = 1; s.ringR = 800; s.tick = 50; s.worldTicks = 50; g.update(s); h.eq(g.ring, 800f, "new host")
+        }
+
         h.test("placeholder data source has three well-formed slots") {
             h.eq(PlaceholderHudData.missionCount, 3, "slots")
             for (i in 0 until 3) h.check(PlaceholderHudData.missionTarget(i) > 0 && PlaceholderHudData.missionTitle(i).isNotEmpty(), "slot $i")

@@ -14,6 +14,7 @@ import app.arcskip.adaptive.Logical
 import app.arcskip.adaptive.ViewTransform
 import app.arcskip.design.RimPlanet
 import app.arcskip.design.Theme
+import app.arcskip.hud.RingGlide
 import app.arcskip.sim.Sim
 import app.arcskip.sim.SimSnapshot
 
@@ -110,6 +111,8 @@ class WorldRenderer(private val sprites: Sprites) {
     private val capY = FloatArray(2)
     private val travelSum = FloatArray(2)
     private var curCi = 0
+    // the host ring as drawn: it goes on shrinking after the orb has left
+    private val glide = Array(2) { RingGlide() }
 
     private class Memo {
         var pn = 0
@@ -136,6 +139,7 @@ class WorldRenderer(private val sprites: Sprites) {
     private val gRing = Array(2) { FloatArray(GHOSTS) }
     private val gPal = Array(2) { IntArray(GHOSTS) }
     private val gDir = Array(2) { FloatArray(GHOSTS) }
+    private val gShrink = Array(2) { FloatArray(GHOSTS) } // how fast the ring still closes, logical units a second
     private val gAt = Array(2) { LongArray(GHOSTS) }
     private val gN = IntArray(2)
 
@@ -182,7 +186,8 @@ class WorldRenderer(private val sprites: Sprites) {
         matrix.setValues(m9)
         c.concat(matrix)
         curCi = ci
-        watch(ci, s, a, nowNs)
+        watch(ci, s, a, nowNs) // before the glide moves on: a lock retires the old host with the pace it had
+        glide[ci].update(s)
         stepCamera(ci)
         c.translate(camX[ci], camY[ci])
         art.begin(artHost, nowS, dpL, lx(lerp(s.prevOrbX, s.orbX, a)), ly(lerp(s.prevOrbY, s.orbY, a)))
@@ -255,7 +260,7 @@ class WorldRenderer(private val sprites: Sprites) {
             if (hide == 2) { drawHiddenPlanet(c, x, y, r(s.pRg[i]), f); continue }
             if (hide == 1) f *= (0.45f + 0.4f * Math.sin((nowS * 28f).toDouble()).toFloat()).coerceIn(0.1f, 1f)
             val core = r(s.pCore[i])
-            val ringR = if (isHost) r(s.ringR) else r(s.pRg[i])
+            val ringR = if (isHost) glide[curCi].ring * INV else r(s.pRg[i])
             val dir = if (s.pRev[i] > 0) -1f else 1f
 
             // the body: a dark slate sphere lit from the top left, with a 1.5dp rim; no atmosphere, no glow
@@ -270,13 +275,18 @@ class WorldRenderer(private val sprites: Sprites) {
                 stroke.strokeWidth = Theme.ORBIT_RING_DP * dpL
                 stroke.color = Theme.withAlpha(if (s.fever) Theme.GOLD else Theme.ACCENT, (if (s.fever) Theme.ORBIT_RING_FEVER_ALPHA else Theme.ORBIT_RING_ALPHA) * f)
                 c.drawCircle(x, y, ringR, stroke)
-                fill.color = Theme.withAlpha(Theme.SECONDARY, 0.6f * f)
-                for (k in 0 until PIPS) {
-                    val ang = (k.toFloat() / PIPS) * TWO_PI + dir * nowS * 0.55f
-                    c.drawCircle(x + Math.cos(ang.toDouble()).toFloat() * ringR, y + Math.sin(ang.toDouble()).toFloat() * ringR, 1.1f * dpL, fill)
-                }
+                drawPips(c, x, y, ringR, dir, f)
                 if (idx == ghostIdx && idx > 0) drawBestMarker(c, x, y, core, f)
             }
+        }
+    }
+
+    /** The small ticks that travel round a planet's ring in its direction. */
+    private fun drawPips(c: Canvas, x: Float, y: Float, ringR: Float, dir: Float, f: Float) {
+        fill.color = Theme.withAlpha(Theme.SECONDARY, 0.6f * f)
+        for (k in 0 until PIPS) {
+            val ang = (k.toFloat() / PIPS) * TWO_PI + dir * nowS * 0.55f
+            c.drawCircle(x + Math.cos(ang.toDouble()).toFloat() * ringR, y + Math.sin(ang.toDouble()).toFloat() * ringR, 1.1f * dpL, fill)
         }
     }
 
@@ -593,7 +603,7 @@ class WorldRenderer(private val sprites: Sprites) {
         // retire: keep the planets and hazards that vanish with this lock as fading ghosts
         for (k in 0 until m.pn) {
             if (m.pIdx[k] >= s.hostIdx) continue
-            addGhost(ci, if (m.pHost[k]) 1 else 0, m.pX[k], m.pY[k] + shift, m.pCore[k], m.pRing[k], ((m.pIdx[k] % Sprites.BODY_COUNT) + Sprites.BODY_COUNT) % Sprites.BODY_COUNT, if (m.pRev[k] > 0) -1f else 1f, nowNs)
+            addGhost(ci, if (m.pHost[k]) 1 else 0, m.pX[k], m.pY[k] + shift, m.pCore[k], m.pRing[k], ((m.pIdx[k] % Sprites.BODY_COUNT) + Sprites.BODY_COUNT) % Sprites.BODY_COUNT, if (m.pRev[k] > 0) -1f else 1f, if (m.pHost[k]) glide[ci].perTick * INV * HZ_F else 0f, nowNs)
         }
         for (k in 0 until m.hn) {
             val hy = m.hY[k] + shift
@@ -604,14 +614,14 @@ class WorldRenderer(private val sprites: Sprites) {
                 val dy = ly(lerp(s.hPrevY[i], s.hY[i], a)) - hy
                 if (dx * dx + dy * dy < 3600f) { alive = true; break }
             }
-            if (!alive) addGhost(ci, 2, m.hX[k], hy, m.hR[k], 0f, m.hKind[k], 1f, nowNs)
+            if (!alive) addGhost(ci, 2, m.hX[k], hy, m.hR[k], 0f, m.hKind[k], 1f, 0f, nowNs)
         }
     }
 
-    private fun addGhost(ci: Int, kind: Int, x: Float, y: Float, rad: Float, ring: Float, pal: Int, dir: Float, nowNs: Long) {
+    private fun addGhost(ci: Int, kind: Int, x: Float, y: Float, rad: Float, ring: Float, pal: Int, dir: Float, shrink: Float, nowNs: Long) {
         val n = gN[ci]
         val i = if (n < GHOSTS) { gN[ci] = n + 1; n } else 0
-        gKind[ci][i] = kind; gX[ci][i] = x; gY[ci][i] = y; gR[ci][i] = rad; gRing[ci][i] = ring; gPal[ci][i] = pal; gDir[ci][i] = dir; gAt[ci][i] = nowNs
+        gKind[ci][i] = kind; gX[ci][i] = x; gY[ci][i] = y; gR[ci][i] = rad; gRing[ci][i] = ring; gPal[ci][i] = pal; gDir[ci][i] = dir; gShrink[ci][i] = shrink; gAt[ci][i] = nowNs
     }
 
     /** A critically damped spring on both axes: y settles back to 0 after a re-base, x settles on a gentle follow of the new host. */
@@ -645,7 +655,7 @@ class WorldRenderer(private val sprites: Sprites) {
             m.pX[n] = lx(lerp(s.pPrevX[i], s.pX[i], a))
             m.pY[n] = ly(lerp(s.pPrevY[i], s.pY[i], a))
             m.pCore[n] = r(s.pCore[i])
-            m.pRing[n] = if (host) r(s.ringR) else r(s.pRg[i])
+            m.pRing[n] = if (host) glide[ci].ring * INV else r(s.pRg[i])
             m.pRev[n] = s.pRev[i]
             m.pHost[n] = host
             n++
@@ -678,7 +688,7 @@ class WorldRenderer(private val sprites: Sprites) {
             if (age >= GHOST_S) { // expired: swap with the last
                 val last = gN[ci] - 1
                 gKind[ci][k] = gKind[ci][last]; gX[ci][k] = gX[ci][last]; gY[ci][k] = gY[ci][last]; gR[ci][k] = gR[ci][last]
-                gRing[ci][k] = gRing[ci][last]; gPal[ci][k] = gPal[ci][last]; gDir[ci][k] = gDir[ci][last]; gAt[ci][k] = gAt[ci][last]
+                gRing[ci][k] = gRing[ci][last]; gPal[ci][k] = gPal[ci][last]; gDir[ci][k] = gDir[ci][last]; gShrink[ci][k] = gShrink[ci][last]; gAt[ci][k] = gAt[ci][last]
                 gN[ci] = last
                 continue
             }
@@ -700,7 +710,10 @@ class WorldRenderer(private val sprites: Sprites) {
                     stroke.pathEffect = null
                     stroke.strokeWidth = Theme.ORBIT_RING_DP * dpL
                     stroke.color = Theme.withAlpha(if (legacyGhosts) Theme.GOLD else Theme.ACCENT, f)
-                    c.drawCircle(x, y, gRing[ci][k], stroke)
+                    // still alive while it fades: the ring you left keeps closing, a planet you jumped over keeps its ticks turning
+                    val ring = maxOf(gRing[ci][k] - gShrink[ci][k] * age, minOf(gRing[ci][k], rad))
+                    c.drawCircle(x, y, ring, stroke)
+                    if (gKind[ci][k] == 0) drawPips(c, x, y, ring, gDir[ci][k], f)
                 }
             }
             k++

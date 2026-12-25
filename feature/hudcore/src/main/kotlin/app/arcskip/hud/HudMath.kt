@@ -12,11 +12,13 @@ import app.arcskip.sim.fx.angleDiffAbs
  */
 object HudMath {
     /** Life left in the host's ring: 1.0 when the orbit starts, 0.0 at collapse. */
-    fun ringLeft(s: SimSnapshot): Float {
+    fun ringLeft(s: SimSnapshot): Float = ringLeft(s, s.ringR.toFloat())
+
+    /** The same for a ring of radius [ring] (Q16), such as the one [RingGlide] shows. */
+    fun ringLeft(s: SimSnapshot, ring: Float): Float {
         val span = (s.ringR0 - s.ringCore).toLong()
         if (span <= 0L) return 0f
-        val left = (s.ringR - s.ringCore).toLong()
-        val f = left.toFloat() / span.toFloat()
+        val f = (ring - s.ringCore) / span.toFloat()
         return if (f < 0f) 0f else if (f > 1f) 1f else f
     }
 
