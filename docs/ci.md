@@ -73,8 +73,8 @@ An empty value switches that feature off in the build; it does not stop the buil
 
 ## Firebase
 
-Crash reports (Crashlytics) and usage statistics (Analytics) need `app/google-services.json`, from the Firebase console, Project settings, Your
-apps. Without the file the build still works, with both off; the build log does not warn. Debug builds never send anything. The release build
+Crash reports (Crashlytics) and usage statistics (Analytics) use `app/google-services.json`, from the Firebase console, Project settings, Your
+apps (project `arcskip`). It is committed: it holds public ids, not a secret. Without the file the build still works, with both off. Debug builds never send anything. The release build
 uploads its R8 mapping to Crashlytics by itself, which needs network access but no secret.
 
 ## One-time Google Play setup

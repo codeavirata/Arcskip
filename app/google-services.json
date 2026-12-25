@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "298022222526",
+    "project_id": "arcskip",
+    "storage_bucket": "arcskip.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:298022222526:android:3528361ebe87bb24797cef",
+        "android_client_info": {
+          "package_name": "app.arcskip"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC4PPXMX22_kL1pXVP7l-d3DRNJfqGRBHY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
