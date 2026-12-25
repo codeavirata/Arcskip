@@ -32,7 +32,7 @@ android {
         buildConfigField("String", "PGS_SERVER_CLIENT_ID", "\"${prop("arcskip.pgsServerClientId")}\"")
         buildConfigField("long", "INTEGRITY_CLOUD_PROJECT", "${prop("arcskip.integrityCloudProject").ifEmpty { "0" }}L")
         buildConfigField("String", "PGS_APP_ID", "\"${prop("arcskip.pgsAppId")}\"")
-        manifestPlaceholders["pgsAppId"] = prop("arcskip.pgsAppId")
+        resValue("string", "game_services_project_id", prop("arcskip.pgsAppId"))
         manifestPlaceholders["admobAppId"] = admobAppId
     }
     // The release keystore is never in the repository. CI writes it to a temporary file and passes its path and passwords through
