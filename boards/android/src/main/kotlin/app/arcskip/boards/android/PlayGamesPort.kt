@@ -1,9 +1,12 @@
 package app.arcskip.boards.android
 
 import android.app.Activity
+import android.graphics.drawable.Drawable
+import android.net.Uri
 import android.util.Log
 import app.arcskip.boards.AuthCodeSource
 import app.arcskip.boards.PgsPort
+import com.google.android.gms.common.images.ImageManager
 import com.google.android.gms.games.PlayGames
 import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.Tasks
@@ -65,37 +68,50 @@ object LeaderboardLauncher {
     }
 }
 
-/** The signed-in Play Games player's display name (verified: PlayGames.getPlayersClient(activity).currentPlayer -> Task<Player>, Player.getDisplayName()). */
+/** The signed-in Play Games player: the name they chose, and where their picture is (null when they have none). */
+class PlayGamesPlayer(val name: String, internal val picture: Uri?)
+
+/** Who is signed in to Play Games (verified: PlayGames.getPlayersClient(activity).currentPlayer -> Task<Player>, Player.getDisplayName(), Player.getIconImageUri()). */
 object PlayGamesProfile {
-    /** Calls [done] on the main thread with the display name, or null when nobody is signed in or the lookup fails. */
-    fun load(activity: Activity, done: (String?) -> Unit) {
+    private const val TAG = "ArcSkipPgs"
+
+    /** Calls [done] on the main thread with the player, or null when nobody is signed in or the lookup fails. */
+    fun load(activity: Activity, done: (PlayGamesPlayer?) -> Unit) {
         try {
             PlayGames.getGamesSignInClient(activity).isAuthenticated().addOnCompleteListener { auth ->
                 if (!auth.isSuccessful || auth.result?.isAuthenticated != true) { done(null); return@addOnCompleteListener }
                 PlayGames.getPlayersClient(activity).currentPlayer
-                    .addOnSuccessListener { p -> done(p.displayName?.takeIf { it.isNotBlank() }) }
-                    .addOnFailureListener { done(null) }
+                    .addOnSuccessListener { p -> done(p.displayName?.takeIf { it.isNotBlank() }?.let { PlayGamesPlayer(it, p.iconImageUri) }) }
+                    .addOnFailureListener { e -> Log.w(TAG, "player lookup failed: ${e.javaClass.simpleName}: ${e.message}"); done(null) }
             }
         } catch (e: Exception) {
-            Log.w("ArcSkipPgs", "profile lookup failed: ${e.javaClass.simpleName}")
+            Log.w(TAG, "profile lookup failed: ${e.javaClass.simpleName}")
             done(null)
         }
     }
 
+    /** Loads the player's picture (Google's image cache keeps it). Calls [done] on the main thread, only when there is one. */
+    fun picture(activity: Activity, player: PlayGamesPlayer, done: (Drawable) -> Unit) {
+        val uri = player.picture ?: return
+        ImageManager.create(activity).loadImage(ImageManager.OnImageLoadedListener { _, d, _ -> if (d != null) done(d) }, uri)
+    }
+
     /**
-     * Asks Google to sign the player in (its own consent sheet appears when needed), then reads the display name.
-     * Calls [done] on the main thread with the name, or null when the player declined or sign-in failed. (verified: GamesSignInClient.signIn() -> Task<AuthenticationResult>)
+     * Asks Google to sign the player in (its own consent sheet appears when needed), then reads who it is.
+     * Calls [done] on the main thread with the player, or null when they declined or sign-in failed. (verified: GamesSignInClient.signIn() -> Task<AuthenticationResult>)
+     * Google answers "not signed in" without a reason both when the player closes the sheet and when Play Console has no matching Android credential
+     * (package name and the SHA-1 this copy is signed with), so check the credentials there first when it never works.
      */
-    fun signIn(activity: Activity, done: (String?) -> Unit) {
+    fun signIn(activity: Activity, done: (PlayGamesPlayer?) -> Unit) {
         try {
             PlayGames.getGamesSignInClient(activity).signIn().addOnCompleteListener { r ->
                 if (!r.isSuccessful || r.result?.isAuthenticated != true) {
-                    Log.w("ArcSkipPgs", "sign-in not completed: ${r.exception?.javaClass?.simpleName ?: "declined"}")
+                    Log.w(TAG, "sign-in not completed: ${r.exception?.let { it.javaClass.simpleName + ": " + it.message } ?: "declined, or no matching credential in Play Console"}")
                     done(null)
                 } else load(activity, done)
             }
         } catch (e: Exception) {
-            Log.w("ArcSkipPgs", "sign-in failed: ${e.javaClass.simpleName}")
+            Log.w(TAG, "sign-in failed: ${e.javaClass.simpleName}")
             done(null)
         }
     }

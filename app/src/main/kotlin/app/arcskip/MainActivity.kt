@@ -23,6 +23,7 @@ import app.arcskip.engine.render.UiStateListener
 import app.arcskip.ui.AdPreview
 import app.arcskip.ui.BoardPage
 import app.arcskip.ui.BoardScope
+import app.arcskip.ui.GoogleProfile
 import app.arcskip.ui.ShopState
 import app.arcskip.ui.Ui
 import app.arcskip.ui.UiLayer
@@ -49,7 +50,28 @@ class MainActivity : Activity() {
         val prefs = getSharedPreferences("arcskip_pgs", MODE_PRIVATE)
         if (prefs.getBoolean("offered", false)) return
         prefs.edit().putBoolean("offered", true).apply()
-        app.arcskip.boards.android.PlayGamesProfile.signIn(this) { n -> if (n != null) store.adoptGoogleName(n) }
+        app.arcskip.boards.android.PlayGamesProfile.signIn(this) { p -> showGoogle(p) }
+    }
+
+    private var google: GoogleProfile? = null // the signed-in player, for the menus
+
+    /** Keeps what Google said about the player and shows it. A late null (offline, a cancelled sheet) never hides a player who is signed in. */
+    private fun showGoogle(p: app.arcskip.boards.android.PlayGamesPlayer?) {
+        if (p == null || isDestroyed) return
+        store.adoptGoogleName(p.name)
+        val old = google
+        google = GoogleProfile(p.name, if (old?.name == p.name) old.avatar else null)
+        ui.googleChanged()
+        app.arcskip.boards.android.PlayGamesProfile.picture(this, p) { d ->
+            if (isDestroyed) return@picture
+            google = GoogleProfile(p.name, d)
+            ui.googleChanged()
+        }
+    }
+
+    /** Google signs a returning player in by itself; this reads who it is. */
+    private fun loadGoogle() {
+        if (services.playGamesConfigured && google == null) app.arcskip.boards.android.PlayGamesProfile.load(this) { p -> showGoogle(p) }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -79,6 +101,7 @@ class MainActivity : Activity() {
         }
         setContentView(root)
         services.onActivityCreated(this, root)
+        loadGoogle()
         offerGoogleSignIn()
         game.requestFocus()
         observer = PostureObserver(this, game) { plan -> game.submitPlan(plan) }
@@ -192,18 +215,12 @@ class MainActivity : Activity() {
         override val playGamesBoardAvailable: Boolean get() = services.leaderboardAvailable
         override fun openPlayGames() = services.showLeaderboard(this@MainActivity)
         override fun coachFinished() { services.onCoachFinished() }
-        override fun googleSignIn(done: (String?) -> Unit) {
+        override val googleProfile: GoogleProfile? get() = google
+        override fun googleSignIn(done: (GoogleProfile?) -> Unit) {
             if (!services.playGamesConfigured) { done(null); return }
-            app.arcskip.boards.android.PlayGamesProfile.signIn(this@MainActivity) { n ->
-                if (n != null) store.adoptGoogleName(n)
-                done(n)
-            }
-        }
-        override fun googleName(done: (String?) -> Unit) {
-            if (!services.playGamesConfigured) { done(null); return }
-            app.arcskip.boards.android.PlayGamesProfile.load(this@MainActivity) { n ->
-                if (n != null) store.adoptGoogleName(n)
-                done(n)
+            app.arcskip.boards.android.PlayGamesProfile.signIn(this@MainActivity) { p ->
+                showGoogle(p)
+                done(if (p != null) google else null)
             }
         }
 

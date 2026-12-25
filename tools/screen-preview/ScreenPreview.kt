@@ -33,13 +33,18 @@ class FakeHost(val variant: String) : UiLayer.Host {
         val rows = listOf(BoardRow(1, "V_KESTREL", 2740, false), BoardRow(2, "F_ORION", 2720, false, founder = true), BoardRow(3, "AERO_PULSE", 2580, false), BoardRow(4, "ORBIT_HEX", 2410, false), BoardRow(7, "Pilot-9A58", 1090, true))
         done(if (variant == "empty") BoardPage(emptyList(), null, 0, notConnected = true) else BoardPage(rows, null, 30))
     }
-    override val playGamesAvailable = false
+    override val playGamesAvailable = variant != "banner"
     override val playGamesBoardAvailable = false
     override fun openPlayGames() {}
     override fun coachFinished() {}
     override fun startTutorial(done: () -> Unit) {}
-    override fun googleName(done: (String?) -> Unit) { done(null) }
-    override fun googleSignIn(done: (String?) -> Unit) { done(null) }
+    // "signed" has a player with a picture, "owned" one without; everyone else is signed out
+    override val googleProfile = when (variant) {
+        "signed" -> GoogleProfile("NovaPilot", android.graphics.drawable.PosterDrawable("/tmp/scrshim/poster.png"))
+        "owned" -> GoogleProfile("NovaPilot", null)
+        else -> null
+    }
+    override fun googleSignIn(done: (GoogleProfile?) -> Unit) { done(null) }
     override fun shopState() = ShopState(removeAds = variant == "owned", founders = variant == "owned", removeAdsPrice = "₹199", foundersPrice = "₹499", testMode = true)
     override fun buy(removeAds: Boolean, done: (String) -> Unit) {}
     override val adPrivacyAvailable = false

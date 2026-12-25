@@ -59,10 +59,10 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         fun coachFinished()
         /** Starts the playable four-stage tutorial over a fresh practice run (nothing recorded, no ads, no missions). [done] runs on the UI thread once, after "Calibration Complete". */
         fun startTutorial(done: () -> Unit)
-        /** The signed-in Google Play Games name, or null when nobody is signed in. Answers on the main thread. */
-        fun googleName(done: (String?) -> Unit)
-        /** Opens Google's sign-in for Play Games; answers the player's name, or null when they did not sign in. */
-        fun googleSignIn(done: (String?) -> Unit)
+        /** The signed-in Google Play Games player as last known, or null when nobody is signed in (or Google has not answered yet). */
+        val googleProfile: GoogleProfile?
+        /** Opens Google's sign-in for Play Games; answers the player on the main thread, or null when they did not sign in. */
+        fun googleSignIn(done: (GoogleProfile?) -> Unit)
 
         // Shop and ads
         fun shopState(): ShopState
@@ -203,6 +203,8 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
     private var insetB = 0
     private var shopNoteHidden = false // the test-mode note on the Shop page was dismissed
     private var pledgeOpen = false // the Fair Play Pledge at the foot of the Shop is unfolded
+    private var googleBusy = false // Google's sign-in is open
+    private var googleFailed = false // the last try to sign in did not finish; the card says so until the next try
     private var token = 0 // bumped on every screen change so a late network answer cannot draw onto the wrong screen
 
     init {
@@ -580,6 +582,10 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         }
 
         c.addView(Wordmark(context), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, if (compact) 56f else 84f)).also { it.topMargin = Ui.dp(context, if (compact) 0f else 12f) })
+        if (host.playGamesAvailable) {
+            val p = host.googleProfile
+            c.addView(profilePill(context, p, googleBusy).also { it.setOnClickListener { if (p != null) goto(Screen.PILOT) else googleSignIn(Screen.PILOT) } }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.gravity = Gravity.CENTER_HORIZONTAL; it.topMargin = Ui.dp(context, 4f) })
+        }
         // the emblem takes whatever height is left, so a short screen only makes it smaller
         val art = HomeVideoArt.create(context)
         art.minimumHeight = Ui.dp(context, 120f)
@@ -758,12 +764,6 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
 
     // ---- Settings -------------------------------------------------------------------------------------------------------
 
-    /** The Settings row that opens Google's Play Games sign-in; absent when Play Games is not configured in this build. */
-    private fun googleRow(): Array<ListRow> = if (!host.playGamesAvailable) emptyArray() else arrayOf(
-        NavRow(context, "Google Play Games", "Sign in to show your name and join leagues", null) {
-            host.googleSignIn { g -> post { Toast.makeText(context, if (g != null) "Signed in as $g" else "Google Play Games sign-in did not finish.", Toast.LENGTH_SHORT).show(); if (g != null) goto(Screen.SETTINGS) } }
-        })
-
     /** Where the law gives the player a choice about ads (Google's consent message), Settings must offer to change it. */
     private fun adPrivacyRow(): Array<ListRow> = if (!host.adPrivacyAvailable) emptyArray() else arrayOf(
         NavRow(context, "Ad privacy", "Change your choice about personalised ads", null) {
@@ -794,10 +794,10 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
                 host.setHand(on)
             },
         ))
+        googleCard()?.let { c.addView(full(it, 20f)) }
         c.addView(full(group(
             "Profile",
             NavRow(context, "Pilot name", "Shown on the leaderboards", host.playerName) { askName { goto(Screen.SETTINGS) } },
-            *googleRow(),
             NavRow(context, "Pilot card", if (host.founderSince() != null) "Founder since " + host.founderSince() else "Your record, Flight Log and Legacy crest", null, Ui.GOLD) { goto(Screen.PILOT) },
         ), 20f))
         c.addView(full(group(
@@ -929,11 +929,49 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         removeView(m)
     }
 
+    // ---- Google Play Games -------------------------------------------------------------------------------------------------
+
+    /** Who is signed in to Google Play Games, or the way to sign in; null when this build has no Play Games. */
+    private fun googleCard(): View? {
+        if (!host.playGamesAvailable) return null
+        val p = host.googleProfile
+        val asPilot = p?.name?.replace(Regex("[^A-Za-z0-9 _-]"), "")?.trim()?.take(16)?.trim().orEmpty()
+        val here = screen
+        return ProfileCard(
+            context, p, googleBusy, googleFailed,
+            openBoard = if (host.playGamesBoardAvailable) ({ host.openPlayGames() }) else null,
+            useName = if (asPilot.length >= 3 && asPilot != host.playerName) ({ host.playerName = asPilot; goto(here) }) else null,
+            signIn = { googleSignIn(here) },
+        )
+    }
+
+    /** Opens Google's sign-in. When it did not finish, [onFail] is shown, where the card says so. */
+    private fun googleSignIn(onFail: Screen) {
+        if (googleBusy) return
+        googleBusy = true
+        googleFailed = false
+        googleChanged()
+        host.googleSignIn { p ->
+            post {
+                googleBusy = false
+                googleFailed = p == null
+                if (p == null && kind == MENU && screen == Screen.HOME && onFail != Screen.HOME) goto(onFail) else googleChanged()
+            }
+        }
+    }
+
+    /** The signed-in player changed (or their picture arrived): the page on show is drawn again when it shows them. Never disturbs a run or an open sheet. */
+    fun googleChanged() {
+        if (host.googleProfile != null) googleFailed = false
+        if (kind == MENU && visibility == VISIBLE && modal == null && screen in GOOGLE_PAGES) { instant = true; goto(screen) }
+    }
+
     // ---- Ranks ----------------------------------------------------------------------------------------------------------
 
     private fun buildRanks(): Page {
         val c = column()
         val scopes = BoardScope.values()
+        googleCard()?.let { c.addView(full(it)); c.addView(Ui.gap(context, 12f)) }
         c.addView(full(buildLeagueCard()))
         c.addView(full(SegBar(context, scopes.map { it.title }, scopes.indexOf(boardScope), SegBar.Style.JOINED) { i -> boardScope = scopes[i]; goto(Screen.RANKS) }, 12f))
         if (boardAssisted) c.addView(full(Ui.text(context, "Runs with up to 3 continues. They never count on the main board.", 13f, Ui.DIM, gravity = Gravity.START), 12f))
@@ -946,26 +984,6 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
                 if (mine != token || screen != Screen.RANKS) return@post
                 list.removeAllViews()
                 fillBoard(list, page)
-            }
-        }
-        if (host.playGamesAvailable) {
-            val who = Ui.text(context, "", Ui.LABEL, Ui.DIM)
-            who.visibility = View.GONE
-            c.addView(full(who, 12f))
-            val btn = GlowButton(context, "Google Play Games", GlowButton.Kind.SECONDARY)
-            var signedIn = false
-            btn.setOnClickListener {
-                if (signedIn) host.openPlayGames()
-                else host.googleSignIn { g -> post { if (g != null) goto(Screen.RANKS) else Toast.makeText(context, "Google Play Games sign-in did not finish.", Toast.LENGTH_SHORT).show() } }
-            }
-            c.addView(full(btn, 4f))
-            host.googleName { g ->
-                if (mine != token || screen != Screen.RANKS || g == null) return@googleName
-                signedIn = true
-                who.text = "Signed in as $g"
-                who.visibility = View.VISIBLE
-                // Signed in with no Google board to open: the button would do nothing.
-                if (!host.playGamesBoardAvailable) btn.visibility = View.GONE
             }
         }
         val pilot = glassColumn(context).also { it.addView(full(NavRow(context, "Your pilot name", "Tap to change it", host.playerName) { askName { goto(Screen.RANKS) } }.also { r -> r.last = true })) }
@@ -1357,6 +1375,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         card.addView(full(statLine("Best combo", "x" + log.bestStreak, Ui.TEXT), 6f))
         if (since != null) card.addView(full(Ui.text(context, "Founder since " + since + ". Thank you for being here first.", 13f, Ui.GOLD, gravity = Gravity.START), 12f))
         c.addView(full(card))
+        googleCard()?.let { c.addView(full(it, 12f)) }
 
         // Legacy block: the certificate, or the way to get it
         if (since == null) {
@@ -1881,6 +1900,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
     companion object {
         /** The tabs of the bottom bar, in order. Everything else is a page opened from one of them. */
         private val TABS = listOf(Screen.MISSIONS, Screen.LOCKER, Screen.HOME, Screen.RANKS, Screen.SHOP)
+        private val GOOGLE_PAGES = listOf(Screen.HOME, Screen.RANKS, Screen.SETTINGS, Screen.PILOT) // the pages that show who is signed in
         const val MENU = UiState.MENU
         const val PLAYING = UiState.PLAYING
         const val PAUSED = UiState.PAUSED
