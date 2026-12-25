@@ -50,7 +50,10 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         // Ranks
         var playerName: String
         fun loadBoard(scope: BoardScope, assisted: Boolean, done: (BoardPage) -> Unit)
+        /** Google sign-in can be offered (Play Games has its project id). */
         val playGamesAvailable: Boolean
+        /** Google's own leaderboard screen can be opened (the board id is set as well). */
+        val playGamesBoardAvailable: Boolean
         fun openPlayGames()
         /** The guided first run was played through to its last step (not skipped): the place for its one-time reward. */
         fun coachFinished()
@@ -961,6 +964,8 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
                 signedIn = true
                 who.text = "Signed in as $g"
                 who.visibility = View.VISIBLE
+                // Signed in with no Google board to open: the button would do nothing.
+                if (!host.playGamesBoardAvailable) btn.visibility = View.GONE
             }
         }
         val pilot = glassColumn(context).also { it.addView(full(NavRow(context, "Your pilot name", "Tap to change it", host.playerName) { askName { goto(Screen.RANKS) } }.also { r -> r.last = true })) }

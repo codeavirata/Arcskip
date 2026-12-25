@@ -45,7 +45,7 @@ class MainActivity : Activity() {
 
     /** The first time the game opens with Play Games configured, Google's own sign-in sheet is offered once; after that the Ranks and Settings screens carry the button. */
     private fun offerGoogleSignIn() {
-        if (!services.leaderboardAvailable) return
+        if (!services.playGamesConfigured) return
         val prefs = getSharedPreferences("arcskip_pgs", MODE_PRIVATE)
         if (prefs.getBoolean("offered", false)) return
         prefs.edit().putBoolean("offered", true).apply()
@@ -188,18 +188,19 @@ class MainActivity : Activity() {
             get() = store.playerName
             set(v) { store.playerName = v; store.nameChosen = true }
         override fun loadBoard(scope: BoardScope, assisted: Boolean, done: (BoardPage) -> Unit) = services.loadBoard(scope, assisted, done)
-        override val playGamesAvailable: Boolean get() = services.leaderboardAvailable
+        override val playGamesAvailable: Boolean get() = services.playGamesConfigured
+        override val playGamesBoardAvailable: Boolean get() = services.leaderboardAvailable
         override fun openPlayGames() = services.showLeaderboard(this@MainActivity)
         override fun coachFinished() { services.onCoachFinished() }
         override fun googleSignIn(done: (String?) -> Unit) {
-            if (!services.leaderboardAvailable) { done(null); return }
+            if (!services.playGamesConfigured) { done(null); return }
             app.arcskip.boards.android.PlayGamesProfile.signIn(this@MainActivity) { n ->
                 if (n != null) store.adoptGoogleName(n)
                 done(n)
             }
         }
         override fun googleName(done: (String?) -> Unit) {
-            if (!services.leaderboardAvailable) { done(null); return }
+            if (!services.playGamesConfigured) { done(null); return }
             app.arcskip.boards.android.PlayGamesProfile.load(this@MainActivity) { n ->
                 if (n != null) store.adoptGoogleName(n)
                 done(n)

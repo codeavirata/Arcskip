@@ -34,6 +34,7 @@ class FakeHost(val variant: String) : UiLayer.Host {
         done(if (variant == "empty") BoardPage(emptyList(), null, 0, notConnected = true) else BoardPage(rows, null, 30))
     }
     override val playGamesAvailable = false
+    override val playGamesBoardAvailable = false
     override fun openPlayGames() {}
     override fun coachFinished() {}
     override fun startTutorial(done: () -> Unit) {}

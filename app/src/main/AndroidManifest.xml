@@ -16,8 +16,9 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.ArcSkip">
 
-        <!-- Play Games Services v2 needs the game's project id; the ads SDK needs the AdMob app id. Both come from app/build.gradle.kts. -->
-        <meta-data android:name="com.google.android.gms.games.APP_ID" android:value="${pgsAppId}" />
+        <!-- Play Games Services v2 needs the game's project id; the ads SDK needs the AdMob app id. Both come from app/build.gradle.kts.
+             The project id must be a string resource: written here directly, the 12-digit number is packed as a rounded float and Play Games cannot read it. -->
+        <meta-data android:name="com.google.android.gms.games.APP_ID" android:value="@string/game_services_project_id" />
         <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="${admobAppId}" />
 
         <!-- Fold, tablet and split-screen changes must never recreate the Activity: the run is live state. -->

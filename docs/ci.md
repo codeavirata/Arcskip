@@ -67,7 +67,7 @@ An empty value switches that feature off in the build; it does not stop the buil
 | `ARCSKIP_ADMOB_REWARDED_UNIT`, `ARCSKIP_ADMOB_INTERSTITIAL_UNIT`, `ARCSKIP_ADMOB_BANNER_UNIT` | `arcskip.admob*Unit` | AdMob ad unit ids; leave them out to use ArcSkip's own, written in `app/build.gradle.kts` |
 | `ARCSKIP_PGS_APP_ID` | `arcskip.pgsAppId` | Play Games project id (a number). **Required for the Google Play build**; empty skips Play Games start-up |
 | `ARCSKIP_PGS_SERVER_CLIENT_ID` | `arcskip.pgsServerClientId` | OAuth web client id used for the server sign-in code |
-| `ARCSKIP_PGS_BOARD_ALL_TIME`, `ARCSKIP_PGS_BOARD_DAILY` | `arcskip.pgsBoard*` | Leaderboard ids |
+| `ARCSKIP_PGS_BOARD_ALL_TIME`, `ARCSKIP_PGS_BOARD_DAILY` | `arcskip.pgsBoard*` | Leaderboard ids. Google sign-in works without them; only Google's own leaderboard screen needs them |
 | `ARCSKIP_INTEGRITY_CLOUD_PROJECT` | `arcskip.integrityCloudProject` | Google Cloud project number for Play Integrity |
 | `ARCSKIP_ADMOB_APP_ID` | `arcskip.admobAppId` | AdMob app id; leave it out like the unit ids. It must belong to the same AdMob app as the units |
 

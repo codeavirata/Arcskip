@@ -663,8 +663,11 @@ class Services(private val app: Application) {
     }
 
     // ---- screens ---------------------------------------------------------------------------------------------
-    /** The Ranks button needs Play Games to be configured (its app id and the all-time board id). */
-    val leaderboardAvailable: Boolean get() = BuildConfig.PGS_APP_ID.isNotEmpty() && BuildConfig.PGS_BOARD_ALL_TIME.isNotEmpty()
+    /** Signing in needs only the Play Games project id; it works without any leaderboard. */
+    val playGamesConfigured: Boolean get() = BuildConfig.PGS_APP_ID.isNotEmpty()
+
+    /** Google's own leaderboard screen also needs the all-time board id. */
+    val leaderboardAvailable: Boolean get() = playGamesConfigured && BuildConfig.PGS_BOARD_ALL_TIME.isNotEmpty()
 
     /** Opens Google's own leaderboard screen for the all-time board. */
     fun showLeaderboard(a: Activity) {
