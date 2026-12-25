@@ -44,6 +44,19 @@ interface InterstitialEvents {
     fun onFailed(reason: String)
 }
 
+/**
+ * The banner's fixed place at the bottom of the menu screens, in dp: a standard 320 x 50 banner, a gap that no touch lands in between it and the
+ * buttons above (AdMob asks for one, against accidental clicks), and a little room under it so rounded screen corners cut nothing off.
+ */
+object BannerSlot {
+    const val WIDTH_DP = 320
+    const val HEIGHT_DP = 50
+    const val GAP_DP = 14
+    const val EDGE_DP = 8
+    /** What a menu screen leaves free. It is kept from the start, so an ad that arrives late moves nothing. */
+    const val SPACE_DP = GAP_DP + HEIGHT_DP + EDGE_DP
+}
+
 interface AdProvider {
     fun isRewardedReady(p: RewardedPlacement): Boolean
     /** [customData] is echoed in the network's server-to-server callback (no '&' allowed). False if the show could not start. */

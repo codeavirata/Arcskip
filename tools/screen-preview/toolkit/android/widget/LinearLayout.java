@@ -51,7 +51,7 @@ public class LinearLayout extends ViewGroup {
                     int cw, ch;
                     if (vert) {
                         cw = childSpec(ws, pw + ml(c) + mr(c), p.width);
-                        ch = mainFixed ? MeasureSpec.makeMeasureSpec(share, MeasureSpec.EXACTLY) : MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
+                        ch = mainFixed ? MeasureSpec.makeMeasureSpec(share, MeasureSpec.EXACTLY) : MeasureSpec.makeMeasureSpec(Math.max(0, MeasureSpec.getSize(hs) - ph - mt(c) - mb(c)), MeasureSpec.UNSPECIFIED);
                     } else {
                         ch = childSpec(hs, ph + mt(c) + mb(c), p.height);
                         cw = mainFixed ? MeasureSpec.makeMeasureSpec(share, MeasureSpec.EXACTLY) : MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);

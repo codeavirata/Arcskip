@@ -24,7 +24,7 @@ public class ScrollView extends FrameLayout {
         int ch = 0;
         if (c != null && c.getVisibility() != GONE) {
             ViewGroup.LayoutParams p = c.getLayoutParams();
-            c.measure(childSpec(ws, pw + ml(c) + mr(c), p.width), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+            c.measure(childSpec(ws, pw + ml(c) + mr(c), p.width), MeasureSpec.makeMeasureSpec(Math.max(0, MeasureSpec.getSize(hs) - ph - mt(c) - mb(c)), MeasureSpec.UNSPECIFIED));
             ch = c.getMeasuredHeight() + mt(c) + mb(c);
         }
         int W = resolve((c == null ? 0 : c.getMeasuredWidth() + ml(c) + mr(c)) + pw, ws);

@@ -79,8 +79,8 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         fun previewAd(kind: AdPreview)
         /** True when a banner ad takes the bottom of the menu screens, so the content leaves room for it. */
         val bannerSpace: Boolean
-        /** How tall that room is, in dp: the banner's height plus a little air (64 for a phone's 50 dp banner). */
-        val bannerSpaceDp: Float get() = 64f
+        /** How tall that room is, in dp: the banner, the gap above it and the edge below it. */
+        val bannerSpaceDp: Float
 
         /** A solo run just ended: true when the Continue (watch an ad, keep playing) button should be offered. [previousBest] is the best before this run. */
         fun reviveAvailable(score: Int, previousBest: Int): Boolean
@@ -395,6 +395,9 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
     private fun layerW(): Int = if (width > 0) width else resources.displayMetrics.widthPixels
     private fun layerH(): Int = if (height > 0) height else resources.displayMetrics.heightPixels
 
+    /** What the banner takes from the bottom of a menu screen, in pixels; 0 with no banner. */
+    private fun bannerRoom(): Int = if (host.bannerSpace) Ui.dp(context, host.bannerSpaceDp) else 0
+
     /** The width of a page's column: the window less 16 dp a side, never wider than 480 dp, so a tablet or an unfolded phone gets a centred column. */
     private fun columnWidth(): Int = minOf(layerW() - insetL - insetR - Ui.dp(context, 32f), Ui.dp(context, 480f))
 
@@ -473,14 +476,16 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         pageNav = if (tab) navBar() else null
         pageNav?.let { pageHost.addView(it, rowLp()) }
         // room for the banner, when one is on
-        if (menu && host.bannerSpace) pageHost.addView(View(context), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, host.bannerSpaceDp)))
+        // a plain dark strip that takes touches and does nothing with them, so a tap that misses a tab does not land anywhere
+        val strip = if (menu && host.bannerSpace) View(context).apply { setBackgroundColor(Theme.VOID_EDGE); isClickable = true } else null
+        strip?.let { pageHost.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, host.bannerSpaceDp))) }
         applyPageInsets()
         pageHost.visibility = VISIBLE
         visibility = VISIBLE
         // the page comes in; the tab bar stays where it is, so only what changed moves
         for (i in 0 until pageHost.childCount) {
             val v = pageHost.getChildAt(i)
-            if (still || again || (sameBar && v === pageNav)) continue
+            if (still || again || v === strip || (sameBar && v === pageNav)) continue
             v.alpha = 0f
             v.translationY = Ui.dp(context, 10f).toFloat()
             v.animate().alpha(1f).translationY(0f).setDuration(200).start()
@@ -581,7 +586,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         val daily = GlowButton(context, "Daily seed", GlowButton.Kind.SECONDARY, Icon.CALENDAR, dailyStatus(v)).also { it.heightDp = 58f; it.setOnClickListener { goto(Screen.DAILY) } }
 
         // a phone on its side has no height for the emblem: the ways to play come first, side by side, so Play never needs a scroll
-        if (layerH() < Ui.dp(context, 480f)) {
+        if (layerH() - bannerRoom() < Ui.dp(context, 480f)) {
             daily.heightDp = 62f
             val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
             row.addView(weighted(play, 0f, 5f))
@@ -1030,7 +1035,7 @@ class UiLayer(ctx: Context, private val host: Host, private val store: UiStore) 
         }
         // where the window is shorter than the sheet (split screen), it scrolls
         val sv = ScrollView(context).apply { isVerticalScrollBarEnabled = false; overScrollMode = OVER_SCROLL_NEVER; addView(sheet, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)) }
-        layer.addView(sv, FrameLayout.LayoutParams(columnWidth(), FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).also { it.topMargin = insetT + Ui.dp(context, 12f); it.bottomMargin = insetB + Ui.dp(context, 12f) })
+        layer.addView(sv, FrameLayout.LayoutParams(columnWidth(), FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).also { it.topMargin = insetT + Ui.dp(context, 12f); it.bottomMargin = maxOf(insetB, bannerRoom()) + Ui.dp(context, 12f) }) // the banner lies over this layer: the sheet stays clear of it
         addView(layer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         modal = layer
         signInSheet = layer
