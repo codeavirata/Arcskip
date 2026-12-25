@@ -1,0 +1,19 @@
+tap 'Settings' at 975 222
+tap 'Reward' at 877 1961
+tap 'Continue' at 540 2203
+tap 'Full' at 539 1961
+NOT FOUND 'Close'
+tap 'Continue' at 540 2203
+tap '+500 test shards' at 540 2116
+tap 'Ranks' at 756 2143
+tap 'Shop' at 972 2143
+tap 'Daily seed' at 540 1946
+tap 'Missions' at 108 2143
+tap 'Locker' at 324 2143
+tap 'Unlock' at 833 1162
+tap 'Play' at 540 1749
+NOT FOUND 'Play again'
+NOT FOUND 'Not now'
+tap 'Daily seed' at 540 1946
+tap 'Play today's seed' at 540 1957
+NOT FOUND 'Back to Daily'
