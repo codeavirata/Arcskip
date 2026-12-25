@@ -1,6 +1,5 @@
 plugins {
     alias(libs.plugins.android.library)
-    alias(libs.plugins.kotlin.android)
 }
 
 // Android glue for the adaptive layer: Jetpack WindowManager, insets and input. Like adaptive/layout it must never
@@ -8,13 +7,12 @@ plugins {
 // tools/check-adaptive-deps.sh enforces that.
 android {
     namespace = "app.arcskip.adaptive.posture"
-    compileSdk = 35
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
     defaultConfig { minSdk = 26 }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
 }
 
 dependencies {

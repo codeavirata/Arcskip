@@ -21,6 +21,13 @@
         <meta-data android:name="com.google.android.gms.games.APP_ID" android:value="@string/game_services_project_id" />
         <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="${admobAppId}" />
 
+        <!-- Firebase stays silent until Telemetry.kt switches it on: never in a debug build, and analytics only where the player's consent allows it.
+             The advertising ID is for ads only, so analytics never reads it and never feeds ad personalisation. -->
+        <meta-data android:name="firebase_crashlytics_collection_enabled" android:value="false" />
+        <meta-data android:name="firebase_analytics_collection_enabled" android:value="false" />
+        <meta-data android:name="google_analytics_adid_collection_enabled" android:value="false" />
+        <meta-data android:name="google_analytics_default_allow_ad_personalization_signals" android:value="false" />
+
         <!-- Fold, tablet and split-screen changes must never recreate the Activity: the run is live state. -->
         <activity
             android:name=".MainActivity"
