@@ -61,62 +61,61 @@ class AvatarView(ctx: Context, private val profile: GoogleProfile?, private val 
     }
 }
 
-/** The small pill on Home that says who is playing: picture and name, or the way to sign in. */
-fun profilePill(ctx: Context, p: GoogleProfile?, busy: Boolean): LinearLayout = LinearLayout(ctx).apply {
+/** The player plate at the top of Home: picture, pilot name and what they can spend. The whole plate opens the Pilot card, where signing in is. */
+fun pilotPlate(ctx: Context, name: String, p: GoogleProfile?, shards: Long, rubies: Long): LinearLayout = LinearLayout(ctx).apply {
     orientation = LinearLayout.HORIZONTAL
     gravity = Gravity.CENTER_VERTICAL
-    minimumHeight = Ui.dp(ctx, 48f)
-    setPadding(Ui.dp(ctx, 6f), 0, Ui.dp(ctx, 18f), 0)
-    background = Ui.swatch(ctx, Theme.SLATE, 24f)
-    addView(AvatarView(ctx, p, 36f))
-    val words = p?.name?.let { if (it.length > 18) it.take(17).trim() + "…" else it } ?: if (busy) "Opening Google…" else "Sign in with Google"
-    addView(Ui.text(ctx, words, 15f, Ui.TEXT, bold = true, gravity = Gravity.START).also {
-        it.maxLines = 1
-        it.ellipsize = android.text.TextUtils.TruncateAt.END
-        it.setPadding(Ui.dp(ctx, 10f), 0, 0, 0)
-    })
-    contentDescription = if (p != null) "Signed in as ${p.name}. Open the Pilot card" else words
+    minimumHeight = Ui.dp(ctx, 56f)
+    setPadding(Ui.dp(ctx, 6f), Ui.dp(ctx, 6f), Ui.dp(ctx, 18f), Ui.dp(ctx, 6f))
+    background = Ui.swatch(ctx, Theme.SLATE, 28f)
+    addView(AvatarView(ctx, p, 44f))
+    val words = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+    words.addView(Ui.text(ctx, name, 15f, Ui.TEXT, bold = true, gravity = Gravity.START).also { it.maxLines = 1; it.ellipsize = android.text.TextUtils.TruncateAt.END })
+    val purse = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, Ui.dp(ctx, 4f), 0, 0) }
+    fun count(icon: Icon, tint: Int, n: Long, left: Float) {
+        purse.addView(IconView(ctx, icon, tint), LinearLayout.LayoutParams(Ui.dp(ctx, 15f), Ui.dp(ctx, 15f)).also { it.leftMargin = Ui.dp(ctx, left) })
+        purse.addView(Ui.num(ctx, Ui.grouped(n.toInt()), 13f, Ui.TEXT).also { it.maxLines = 1; it.setPadding(Ui.dp(ctx, 4f), 0, 0, 0) })
+    }
+    count(Icon.GEM, Ui.ACCENT, shards, 0f)
+    count(Icon.RUBY, RUBY_RED, rubies, 10f)
+    words.addView(purse)
+    addView(words, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.leftMargin = Ui.dp(ctx, 10f) })
+    contentDescription = "Pilot card, $name, $shards Star Shards, $rubies Rubies"
     isClickable = true
     isFocusable = true
     Ui.pressable(this)
 }
 
-/** The Google Play Games card of Ranks, Settings and the Pilot card: who is signed in, or what signing in gives and the button for it. */
-class ProfileCard(
-    ctx: Context,
-    p: GoogleProfile?,
-    busy: Boolean,
-    failed: Boolean,
-    /** Opens Google's own board; null when this build has none. */
-    openBoard: (() -> Unit)?,
-    /** Takes the Google name as the pilot name; null when it already is. */
-    useName: (() -> Unit)?,
-    signIn: () -> Unit,
-) : LinearLayout(ctx) {
+/** The white key that signs in to Play Games, with Google's game controller on it. White, so it never competes with the orange action of a page. */
+fun playGamesButton(ctx: Context, label: String, busy: Boolean, onTap: () -> Unit): GlowButton = GlowButton(ctx, if (busy) "Opening…" else label, GlowButton.Kind.PLATFORM).also {
+    it.badge = try { ctx.getDrawable(app.arcskip.R.drawable.play_games_controller) } catch (t: Throwable) { null }
+    it.dimmed = busy
+    it.setOnClickListener { if (!busy) onTap() }
+}
+
+/** One line about the Play Games account: signed out, what that means and a small key to change it (Ranks, Settings); signed in, who it is (Settings). */
+class AccountRow(ctx: Context, p: GoogleProfile?, pilotName: String, busy: Boolean, failed: Boolean, signIn: () -> Unit, open: () -> Unit) : LinearLayout(ctx) {
     init {
-        orientation = VERTICAL
+        orientation = HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
         background = Ui.glass(ctx)
-        val pad = Ui.dp(ctx, 16f)
-        setPadding(pad, pad, pad, pad)
-        val row = LinearLayout(ctx).apply { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        row.addView(AvatarView(ctx, p, 56f))
+        minimumHeight = Ui.dp(ctx, 72f)
+        setPadding(Ui.dp(ctx, 14f), Ui.dp(ctx, 12f), Ui.dp(ctx, 14f), Ui.dp(ctx, 12f))
+        addView(AvatarView(ctx, p, 44f))
         val words = LinearLayout(ctx).apply { orientation = VERTICAL }
-        fun line(v: View, top: Float) = words.addView(v, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.topMargin = Ui.dp(ctx, top) })
-        line(Ui.text(ctx, "Google Play Games", 13f, Ui.DIM, gravity = Gravity.START), 0f)
-        line(Ui.text(ctx, p?.name ?: "Fly under your own name", 17f, bold = true, gravity = Gravity.START).also { it.maxLines = 1; it.ellipsize = android.text.TextUtils.TruncateAt.END }, 3f)
-        if (p == null) line(Ui.text(ctx, "Sign in to show your Google name and picture.", 13f, Ui.DIM, gravity = Gravity.START).also { it.setLineSpacing(0f, 1.15f) }, 4f)
-        else line(Ui.text(ctx, "Signed in", 13f, Ui.ACCENT, bold = true, gravity = Gravity.START), 4f)
-        row.addView(words, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).also { it.leftMargin = Ui.dp(ctx, 14f) })
-        if (p != null) row.addView(IconView(ctx, Icon.CHECK, Ui.ACCENT), LayoutParams(Ui.dp(ctx, 24f), Ui.dp(ctx, 24f)).also { it.leftMargin = Ui.dp(ctx, 8f) })
-        addView(row)
-        fun below(v: View, top: Float) = addView(v, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.topMargin = Ui.dp(ctx, top) })
-        if (p == null) {
-            if (failed && !busy) below(Ui.text(ctx, "Google did not finish the sign-in. Check your connection, then try again.", 13f, Ui.AMBER, gravity = Gravity.START).also { it.setLineSpacing(0f, 1.2f) }, 14f)
-            val label = if (busy) "Opening Google…" else if (failed) "Try again" else "Sign in with Google"
-            below(GlowButton(ctx, label, GlowButton.Kind.PRIMARY).also { it.dimmed = busy; it.setOnClickListener { if (!busy) signIn() } }, 14f)
-        } else {
-            if (openBoard != null) below(GlowButton(ctx, "Google leaderboard", GlowButton.Kind.SECONDARY, Icon.TROPHY).also { it.setOnClickListener { openBoard() } }, 14f)
-            if (useName != null) below(GlowButton(ctx, "Use as my pilot name", GlowButton.Kind.SECONDARY).also { it.setOnClickListener { useName() } }, if (openBoard != null) 10f else 14f)
+        words.addView(Ui.text(ctx, p?.name ?: "Not signed in", 16f, bold = true, gravity = Gravity.START).also { it.maxLines = 1; it.ellipsize = android.text.TextUtils.TruncateAt.END })
+        val wrong = p == null && failed && !busy
+        val hint = if (p != null) "Signed in with Play Games" else if (wrong) "That did not finish. Try again." else "You fly as $pilotName"
+        words.addView(Ui.text(ctx, hint, 13f, if (wrong) Ui.AMBER else Ui.DIM, gravity = Gravity.START).also { it.setLineSpacing(0f, 1.15f); it.setPadding(0, Ui.dp(ctx, 4f), 0, 0) })
+        addView(words, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).also { it.leftMargin = Ui.dp(ctx, 12f); it.rightMargin = Ui.dp(ctx, 10f) })
+        if (p == null) addView(playGamesButton(ctx, "Sign in", busy, signIn).also { it.heightDp = 48f }, LayoutParams(Ui.dp(ctx, 116f), ViewGroup.LayoutParams.WRAP_CONTENT))
+        else {
+            addView(IconView(ctx, Icon.BACK, Ui.FAINT).also { it.rotation = 180f }, LayoutParams(Ui.dp(ctx, 20f), Ui.dp(ctx, 20f)))
+            contentDescription = "Signed in with Play Games as ${p.name}. Open the Pilot card"
+            isClickable = true
+            isFocusable = true
+            Ui.pressable(this)
+            setOnClickListener { open() }
         }
     }
 }

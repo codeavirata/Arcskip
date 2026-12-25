@@ -51,6 +51,11 @@ class UiStore(ctx: Context) {
         get() = p.getBoolean("coach_done", false)
         set(v) { p.edit().putBoolean("coach_done", v).apply() }
 
+    /** True once the game offered Play Games sign-in after a run; it asks once and never again. */
+    var signInOffered: Boolean
+        get() = p.getBoolean("signin_offered", false)
+        set(v) { p.edit().putBoolean("signin_offered", v).apply() }
+
     /** One digit per sector: 0 none, 1 bronze, 2 silver, 3 gold (see SectorBook). */
     var sectorMedals: String?
         get() = p.getString("sector_medals", null)

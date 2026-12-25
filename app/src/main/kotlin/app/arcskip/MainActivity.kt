@@ -44,15 +44,6 @@ class MainActivity : Activity() {
     private var focused = false
     private var backCallback: OnBackInvokedCallback? = null
 
-    /** The first time the game opens with Play Games configured, Google's own sign-in sheet is offered once; after that the Ranks and Settings screens carry the button. */
-    private fun offerGoogleSignIn() {
-        if (!services.playGamesConfigured) return
-        val prefs = getSharedPreferences("arcskip_pgs", MODE_PRIVATE)
-        if (prefs.getBoolean("offered", false)) return
-        prefs.edit().putBoolean("offered", true).apply()
-        app.arcskip.boards.android.PlayGamesProfile.signIn(this) { p -> showGoogle(p) }
-    }
-
     private var google: GoogleProfile? = null // the signed-in player, for the menus
 
     /** Keeps what Google said about the player and shows it. A late null (offline, a cancelled sheet) never hides a player who is signed in. */
@@ -69,9 +60,17 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Google signs a returning player in by itself; this reads who it is. */
+    private var googleSignedOut = false // Google answered at launch that nobody is signed in
+
+    /** Google signs a returning player in by itself; this reads who it is. When it is nobody, the menus may offer it once, after a run. */
     private fun loadGoogle() {
-        if (services.playGamesConfigured && google == null) app.arcskip.boards.android.PlayGamesProfile.load(this) { p -> showGoogle(p) }
+        if (!services.playGamesConfigured || google != null) return
+        app.arcskip.boards.android.PlayGamesProfile.load(this) { p ->
+            if (isDestroyed) return@load
+            showGoogle(p)
+            googleSignedOut = p == null
+            ui.googleAnswered()
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -102,7 +101,6 @@ class MainActivity : Activity() {
         setContentView(root)
         services.onActivityCreated(this, root)
         loadGoogle()
-        offerGoogleSignIn()
         game.requestFocus()
         observer = PostureObserver(this, game) { plan -> game.submitPlan(plan) }
         observer.hand = readHand()
@@ -216,6 +214,7 @@ class MainActivity : Activity() {
         override fun openPlayGames() = services.showLeaderboard(this@MainActivity)
         override fun coachFinished() { services.onCoachFinished() }
         override val googleProfile: GoogleProfile? get() = google
+        override val googleSignedOut: Boolean get() = this@MainActivity.googleSignedOut
         override fun googleSignIn(done: (GoogleProfile?) -> Unit) {
             if (!services.playGamesConfigured) { done(null); return }
             app.arcskip.boards.android.PlayGamesProfile.signIn(this@MainActivity) { p ->

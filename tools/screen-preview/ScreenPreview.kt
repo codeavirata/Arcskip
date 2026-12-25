@@ -28,9 +28,9 @@ class FakeHost(val variant: String) : UiLayer.Host {
     override fun toMenu() {}
     override fun setHand(left: Boolean) {}
     override val duelAvailable = false
-    override var playerName = "Pilot-9A58"
+    override var playerName = if (variant == "signed") "NovaPilot" else "Pilot-9A58"
     override fun loadBoard(scope: BoardScope, assisted: Boolean, done: (BoardPage) -> Unit) {
-        val rows = listOf(BoardRow(1, "V_KESTREL", 2740, false), BoardRow(2, "F_ORION", 2720, false, founder = true), BoardRow(3, "AERO_PULSE", 2580, false), BoardRow(4, "ORBIT_HEX", 2410, false), BoardRow(7, "Pilot-9A58", 1090, true))
+        val rows = listOf(BoardRow(1, "V_KESTREL", 2740, false), BoardRow(2, "F_ORION", 2720, false, founder = true), BoardRow(3, "AERO_PULSE", 2580, false), BoardRow(4, "ORBIT_HEX", 2410, false), BoardRow(7, playerName, 1090, true))
         done(if (variant == "empty") BoardPage(emptyList(), null, 0, notConnected = true) else BoardPage(rows, null, 30))
     }
     override val playGamesAvailable = variant != "banner"
@@ -44,6 +44,7 @@ class FakeHost(val variant: String) : UiLayer.Host {
         "owned" -> GoogleProfile("NovaPilot", null)
         else -> null
     }
+    override val googleSignedOut = false
     override fun googleSignIn(done: (GoogleProfile?) -> Unit) { done(null) }
     override fun shopState() = ShopState(removeAds = variant == "owned", founders = variant == "owned", removeAdsPrice = "₹199", foundersPrice = "₹499", testMode = true)
     override fun buy(removeAds: Boolean, done: (String) -> Unit) {}
@@ -207,6 +208,13 @@ fun main(args: Array<String>) {
             continue
         }
         val screenCls = Class.forName("app.arcskip.ui.UiLayer\$Screen")
+        if (name == "OFFER" || name == "OFFERFAILED") { // the sign-in offer over Home
+            store.best = 1090
+            UiLayer::class.java.getDeclaredMethod("goto", screenCls).apply { isAccessible = true }.invoke(layer, screenCls.enumConstants.first { it.toString() == "HOME" })
+            UiLayer::class.java.getDeclaredMethod("showSignInSheet", Boolean::class.javaPrimitiveType).apply { isAccessible = true }.invoke(layer, name == "OFFERFAILED")
+            render(layer, w, h, false, File("/tmp/screens/${name.lowercase()}$sizeTag.png"))
+            continue
+        }
         val target = screenCls.enumConstants.first { it.toString() == name }
         UiLayer::class.java.getDeclaredMethod("goto", screenCls).apply { isAccessible = true }.invoke(layer, target)
         if (variant.startsWith("set")) UiLayer::class.java.getDeclaredField("lockerIdx").apply { isAccessible = true }.setInt(layer, variant.substring(3).toInt())

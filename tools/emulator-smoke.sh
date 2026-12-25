@@ -87,6 +87,7 @@ adb shell input keyevent KEYCODE_BACK; sleep 1.5
 adb shell input keyevent KEYCODE_BACK; sleep 2; shot 15-back-to-menu
 adb shell input keyevent KEYCODE_HOME; sleep 2
 adb shell am start -n "$pkg/.MainActivity" > /dev/null 2>&1; sleep 5; shot 16-returned
+tapd "Not now" || true; sleep 1 # the sign-in offer comes up once, back in the menu after the first run
 
 # a Daily Seed run (uses the free attempt), then practise
 tapd "Daily seed" || { back; tapd "Daily seed"; } ; sleep 1.5
