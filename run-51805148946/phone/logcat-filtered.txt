@@ -1,0 +1,234 @@
+12-25 15:15:25.647  1089  1819 E OpenGLRenderer: Unable to match the desired swap behavior.
+12-25 15:15:25.656  1089  1819 E OpenGLRenderer: Unable to match the desired swap behavior.
+12-25 15:15:25.735  1089  1089 I Choreographer: Skipped 43 frames!  The application may be doing too much work on its main thread.
+12-25 15:15:26.885   518  1625 W ProcessStats: Tracking association SourceState{ac054cb com.google.android.gm/10140 BFgs #789} whose proc state 4 is better than process ProcessState{bf91ea9 com.google.android.gms/10131 pkg=com.google.android.gms} proc state 6 (4655 skipped)
+12-25 15:15:27.180  1089  1819 E OpenGLRenderer: Unable to match the desired swap behavior.
+12-25 15:15:27.475  1705  1705 I Choreographer: Skipped 73 frames!  The application may be doing too much work on its main thread.
+12-25 15:15:28.061   830   830 I Choreographer: Skipped 227 frames!  The application may be doing too much work on its main thread.
+12-25 15:15:28.296   830  1600 I OpenGLRenderer: Davey! duration=3915ms; Flags=0, FrameTimelineVsyncId=4138, IntendedVsync=36345044779, Vsync=40128377961, InputEventId=0, HandleInputStart=40193917118, AnimationStart=40193917702, PerformTraversalsStart=40193918088, DrawStart=40251543879, FrameDeadline=36361711445, FrameInterval=40135836830, FrameStartTime=16666666, SyncQueued=40251643654, SyncStart=40252481094, IssueDrawCommandsStart=40252777862, SwapBuffers=40253972822, FrameCompleted=40261793625, DequeueBufferDuration=3867, QueueBufferDuration=83932, GpuCompleted=40261793625, SwapBuffersCompleted=40255273592, DisplayPresentTime=0, CommandSubmissionCompleted=40253972822, 
+12-25 15:15:28.333   830  1600 I OpenGLRenderer: Davey! duration=3954ms; Flags=0, FrameTimelineVsyncId=4138, IntendedVsync=36345044779, Vsync=40128377961, InputEventId=0, HandleInputStart=40193917118, AnimationStart=40193917702, PerformTraversalsStart=40193918088, DrawStart=40273394790, FrameDeadline=37161716863, FrameInterval=40135836830, FrameStartTime=16666666, SyncQueued=40274280898, SyncStart=40358396585, IssueDrawCommandsStart=40358467474, SwapBuffers=40374331095, FrameCompleted=40383657996, DequeueBufferDuration=1547986, QueueBufferDuration=5339206, GpuCompleted=40382066225, SwapBuffersCompleted=40383657996, DisplayPresentTime=0, CommandSubmissionCompleted=40374331095, 
+12-25 15:15:28.536  3059  3059 W OpenGLRenderer: Unknown dataspace 0
+12-25 15:15:28.598  3059  3059 I Choreographer: Skipped 77 frames!  The application may be doing too much work on its main thread.
+12-25 15:15:28.690  3059  3232 W OpenGLRenderer: Failed to initialize 101010-2 format, error = EGL_SUCCESS
+12-25 15:15:28.904  3059  3232 E OpenGLRenderer: Unable to match the desired swap behavior.
+12-25 15:15:28.983  3059  3116 I OpenGLRenderer: Davey! duration=1599ms; Flags=1, FrameTimelineVsyncId=4923, IntendedVsync=39378377991, Vsync=40661711273, InputEventId=0, HandleInputStart=40672866967, AnimationStart=40672870487, PerformTraversalsStart=40672964978, DrawStart=40826903887, FrameDeadline=39395044657, FrameInterval=40672597848, FrameStartTime=16666666, SyncQueued=40827569476, SyncStart=40827794350, IssueDrawCommandsStart=40828224060, SwapBuffers=40857956418, FrameCompleted=40978497899, DequeueBufferDuration=2434717, QueueBufferDuration=306063, GpuCompleted=40978497899, SwapBuffersCompleted=40962720979, DisplayPresentTime=0, CommandSubmissionCompleted=40857956418, 
+12-25 15:15:29.437  1705  1705 I Choreographer: Skipped 116 frames!  The application may be doing too much work on its main thread.
+12-25 15:15:29.553  3059  3059 I Choreographer: Skipped 55 frames!  The application may be doing too much work on its main thread.
+12-25 15:15:29.801  3059  3092 I OpenGLRenderer: Davey! duration=1000ms; Flags=0, FrameTimelineVsyncId=5225, IntendedVsync=40695044605, Vsync=41611711235, InputEventId=0, HandleInputStart=41661919542, AnimationStart=41661923330, PerformTraversalsStart=41661924919, DrawStart=41663363190, FrameDeadline=41011711259, FrameInterval=41628139322, FrameStartTime=16666666, SyncQueued=41663394441, SyncStart=41842697938, IssueDrawCommandsStart=41842722983, SwapBuffers=41843888921, FrameCompleted=41874661396, DequeueBufferDuration=16024591, QueueBufferDuration=5661604, GpuCompleted=41858589172, SwapBuffersCompleted=41874661396, DisplayPresentTime=0, CommandSubmissionCompleted=41843888921, 
+12-25 15:15:30.357  1705  1705 I Choreographer: Skipped 54 frames!  The application may be doing too much work on its main thread.
+12-25 15:15:31.266  3059  3092 I OpenGLRenderer: Davey! duration=1262ms; Flags=0, FrameTimelineVsyncId=5455, IntendedVsync=41995050102, Vsync=42345050067, InputEventId=0, HandleInputStart=42357592006, AnimationStart=42357594250, PerformTraversalsStart=42357891904, DrawStart=42437563408, FrameDeadline=42011716768, FrameInterval=42357482884, FrameStartTime=16666666, SyncQueued=42580726301, SyncStart=42635450914, IssueDrawCommandsStart=42635594073, SwapBuffers=43244487268, FrameCompleted=43311859343, DequeueBufferDuration=4519, QueueBufferDuration=473527, GpuCompleted=43311859343, SwapBuffersCompleted=43296972596, DisplayPresentTime=0, CommandSubmissionCompleted=43244487268, 
+12-25 15:15:31.274  3059  3059 I Choreographer: Skipped 54 frames!  The application may be doing too much work on its main thread.
+12-25 15:15:31.570  3059  3357 I OpenGLRenderer: Davey! duration=1108ms; Flags=0, FrameTimelineVsyncId=5556, IntendedVsync=42445044535, Vsync=43345044499, InputEventId=0, HandleInputStart=43352634670, AnimationStart=43352637479, PerformTraversalsStart=43352639396, DrawStart=43358503174, FrameDeadline=43345050027, FrameInterval=43349004900, FrameStartTime=16666666, SyncQueued=43359454561, SyncStart=43410401450, IssueDrawCommandsStart=43410852051, SwapBuffers=43559098870, FrameCompleted=43604673558, DequeueBufferDuration=3357, QueueBufferDuration=168714, GpuCompleted=43604582458, SwapBuffersCompleted=43604673558, DisplayPresentTime=0, CommandSubmissionCompleted=43559098870, 
+12-25 15:15:32.172   830   830 I Choreographer: Skipped 240 frames!  The application may be doing too much work on its main thread.
+12-25 15:15:32.337   830  3087 I OpenGLRenderer: Davey! duration=4131ms; Flags=0, FrameTimelineVsyncId=5117, IntendedVsync=40245044623, Vsync=44245044463, InputEventId=0, HandleInputStart=44304111941, AnimationStart=44304113535, PerformTraversalsStart=44304326821, DrawStart=44321468196, FrameDeadline=40311711287, FrameInterval=44246739880, FrameStartTime=16666666, SyncQueued=44321476248, SyncStart=44323370988, IssueDrawCommandsStart=44323427135, SwapBuffers=44344612566, FrameCompleted=44378556148, DequeueBufferDuration=3457, QueueBufferDuration=167966, GpuCompleted=44378556148, SwapBuffersCompleted=44374204491, DisplayPresentTime=0, CommandSubmissionCompleted=44344612566, 
+12-25 15:15:32.496   830  1387 I OpenGLRenderer: Davey! duration=4308ms; Flags=0, FrameTimelineVsyncId=5117, IntendedVsync=40245044623, Vsync=44245044463, InputEventId=0, HandleInputStart=44304111941, AnimationStart=44304113535, PerformTraversalsStart=44304326821, DrawStart=44391520828, FrameDeadline=40411711283, FrameInterval=44246739880, FrameStartTime=16666666, SyncQueued=44391990583, SyncStart=44408433220, IssueDrawCommandsStart=44408669344, SwapBuffers=44416716419, FrameCompleted=44570261089, DequeueBufferDuration=11750179, QueueBufferDuration=29246945, GpuCompleted=44561520652, SwapBuffersCompleted=44570261089, DisplayPresentTime=0, CommandSubmissionCompleted=44416716419, 
+12-25 15:15:35.093   830   830 I Choreographer: Skipped 170 frames!  The application may be doing too much work on its main thread.
+12-25 15:15:35.212   830  1387 I OpenGLRenderer: Davey! duration=2885ms; Flags=0, FrameTimelineVsyncId=5739, IntendedVsync=44328377793, Vsync=47161711013, InputEventId=0, HandleInputStart=47196917697, AnimationStart=47196918699, PerformTraversalsStart=47200582071, DrawStart=47205813480, FrameDeadline=44578377783, FrameInterval=47167824608, FrameStartTime=16666666, SyncQueued=47206009694, SyncStart=47206019728, IssueDrawCommandsStart=47206125694, SwapBuffers=47211877136, FrameCompleted=47213909670, DequeueBufferDuration=2324, QueueBufferDuration=129533, GpuCompleted=47213827586, SwapBuffersCompleted=47213909670, DisplayPresentTime=0, CommandSubmissionCompleted=47211877136, 
+12-25 15:15:35.875   830   830 I Choreographer: Skipped 44 frames!  The application may be doing too much work on its main thread.
+12-25 15:15:36.528   830   855 I OpenGLRenderer: Davey! duration=1379ms; Flags=0, FrameTimelineVsyncId=6180, IntendedVsync=47211711011, Vsync=47945044315, InputEventId=0, HandleInputStart=48056041173, AnimationStart=48056042442, PerformTraversalsStart=48065952806, DrawStart=48417142157, FrameDeadline=47245044343, FrameInterval=47950305497, FrameStartTime=16666666, SyncQueued=48417279542, SyncStart=48421129470, IssueDrawCommandsStart=48421361087, SwapBuffers=48562582411, FrameCompleted=48595252908, DequeueBufferDuration=3260, QueueBufferDuration=442307, GpuCompleted=48595252908, SwapBuffersCompleted=48579371276, DisplayPresentTime=0, CommandSubmissionCompleted=48562582411, 
+12-25 15:15:36.562   830   830 I Choreographer: Skipped 34 frames!  The application may be doing too much work on its main thread.
+12-25 15:15:37.060   518   951 W ProcessStats: Tracking association SourceState{1b0dba8 com.google.android.gms.persistent/10131 BTop #1285} whose proc state 2 is better than process ProcessState{bf91ea9 com.google.android.gms/10131 pkg=com.google.android.gms} proc state 6 (6102 skipped)
+12-25 15:15:37.989   830   830 I Choreographer: Skipped 82 frames!  The application may be doing too much work on its main thread.
+12-25 15:15:38.112   830  1600 I OpenGLRenderer: Davey! duration=1466ms; Flags=0, FrameTimelineVsyncId=6391, IntendedVsync=48695044285, Vsync=50061710897, InputEventId=0, HandleInputStart=50063596624, AnimationStart=50063597675, PerformTraversalsStart=50063640294, DrawStart=50064469331, FrameDeadline=48711710951, FrameInterval=50063464266, FrameStartTime=16666666, SyncQueued=50064627230, SyncStart=50064661827, IssueDrawCommandsStart=50064718403, SwapBuffers=50102694208, FrameCompleted=50161820487, DequeueBufferDuration=2712, QueueBufferDuration=114503, GpuCompleted=50161820487, SwapBuffersCompleted=50109041685, DisplayPresentTime=0, CommandSubmissionCompleted=50102694208, 
+12-25 15:15:38.234  3560  3560 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-25 15:15:38.293  3560  3560 I AndroidRuntime: Using default boot image
+12-25 15:15:38.293  3560  3560 I AndroidRuntime: Leaving lock profiling enabled
+12-25 15:15:38.751  3560  3560 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-25 15:15:38.994   830   830 I Choreographer: Skipped 59 frames!  The application may be doing too much work on its main thread.
+12-25 15:15:39.630   830  1381 I OpenGLRenderer: Davey! duration=1603ms; Flags=0, FrameTimelineVsyncId=6576, IntendedVsync=50078377563, Vsync=51061710857, InputEventId=0, HandleInputStart=51397112188, AnimationStart=51397113213, PerformTraversalsStart=51408871813, DrawStart=51655891247, FrameDeadline=50195044225, FrameInterval=51068651134, FrameStartTime=16666666, SyncQueued=51655964294, SyncStart=51655976033, IssueDrawCommandsStart=51656236981, SwapBuffers=51669341329, FrameCompleted=51682312394, DequeueBufferDuration=2807, QueueBufferDuration=192572, GpuCompleted=51682091424, SwapBuffersCompleted=51682312394, DisplayPresentTime=0, CommandSubmissionCompleted=51669341329, 
+12-25 15:15:40.626   830   830 I Choreographer: Skipped 77 frames!  The application may be doing too much work on its main thread.
+12-25 15:15:41.327  1089  1819 W OpenGLRenderer: Failed to initialize 101010-2 format, error = EGL_SUCCESS
+12-25 15:15:41.334  1089  1819 E OpenGLRenderer: Unable to match the desired swap behavior.
+12-25 15:15:41.517  3560  3560 D AndroidRuntime: Shutting down VM
+12-25 15:15:42.849   830   897 E OpenGLRenderer: Unable to match the desired swap behavior.
+12-25 15:15:43.101  3714  3714 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-25 15:15:43.110  3714  3714 I AndroidRuntime: Using default boot image
+12-25 15:15:43.110  3714  3714 I AndroidRuntime: Leaving lock profiling enabled
+12-25 15:15:43.398  3714  3714 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-25 15:15:44.944   830   830 I Choreographer: Skipped 47 frames!  The application may be doing too much work on its main thread.
+12-25 15:15:45.465  3714  3714 D AndroidRuntime: Shutting down VM
+12-25 15:15:45.465  3714  3714 E AndroidRuntime: FATAL EXCEPTION: main
+12-25 15:15:45.465  3714  3714 E AndroidRuntime: PID: 3714
+12-25 15:15:45.465  3714  3714 E AndroidRuntime: java.lang.NullPointerException: Attempt to invoke virtual method 'java.lang.CharSequence android.view.accessibility.AccessibilityNodeInfo.getContentDescription()' on a null object reference
+12-25 15:15:45.465  3714  3714 E AndroidRuntime: 	at com.android.uiautomator.core.AccessibilityNodeInfoDumper.childNafCheck(AccessibilityNodeInfoDumper.java:296)
+12-25 15:15:45.465  3714  3714 E AndroidRuntime: 	at com.android.uiautomator.core.AccessibilityNodeInfoDumper.childNafCheck(AccessibilityNodeInfoDumper.java:300)
+12-25 15:15:45.465  3714  3714 E AndroidRuntime: 	at com.android.uiautomator.core.AccessibilityNodeInfoDumper.nafCheck(AccessibilityNodeInfoDumper.java:276)
+12-25 15:15:45.465  3714  3714 E AndroidRuntime: 	at com.android.uiautomator.core.AccessibilityNodeInfoDumper.dumpNodeRec(AccessibilityNodeInfoDumper.java:200)
+12-25 15:15:45.465  3714  3714 E AndroidRuntime: 	at com.android.uiautomator.core.AccessibilityNodeInfoDumper.dumpNodeRec(AccessibilityNodeInfoDumper.java:225)
+12-25 15:15:45.465  3714  3714 E AndroidRuntime: 	at com.android.uiautomator.core.AccessibilityNodeInfoDumper.dumpNodeRec(AccessibilityNodeInfoDumper.java:225)
+12-25 15:15:45.465  3714  3714 E AndroidRuntime: 	at com.android.uiautomator.core.AccessibilityNodeInfoDumper.dumpNodeRec(AccessibilityNodeInfoDumper.java:225)
+12-25 15:15:45.465  3714  3714 E AndroidRuntime: 	at com.android.uiautomator.core.AccessibilityNodeInfoDumper.dumpNodeRec(AccessibilityNodeInfoDumper.java:225)
+12-25 15:15:45.465  3714  3714 E AndroidRuntime: 	at com.android.uiautomator.core.AccessibilityNodeInfoDumper.dumpWindowToFile(AccessibilityNodeInfoDumper.java:96)
+12-25 15:15:45.465  3714  3714 E AndroidRuntime: 	at com.android.commands.uiautomator.DumpCommand.run(DumpCommand.java:111)
+12-25 15:15:45.465  3714  3714 E AndroidRuntime: 	at com.android.commands.uiautomator.Launcher.main(Launcher.java:83)
+12-25 15:15:45.465  3714  3714 E AndroidRuntime: 	at com.android.internal.os.RuntimeInit.nativeFinishInit(Native Method)
+12-25 15:15:45.465  3714  3714 E AndroidRuntime: 	at com.android.internal.os.RuntimeInit.main(RuntimeInit.java:359)
+12-25 15:15:45.465  3714  3714 E AndroidRuntime: Error reporting crash
+12-25 15:15:45.465  3714  3714 E AndroidRuntime: java.lang.RuntimeException: Bad file descriptor
+12-25 15:15:45.465  3714  3714 E AndroidRuntime: 	at android.os.BinderProxy.transactNative(Native Method)
+12-25 15:15:45.465  3714  3714 E AndroidRuntime: 	at android.os.BinderProxy.transact(BinderProxy.java:584)
+12-25 15:15:45.465  3714  3714 E AndroidRuntime: 	at android.os.IServiceManager$Stub$Proxy.checkService(IServiceManager.java:443)
+12-25 15:15:45.465  3714  3714 E AndroidRuntime: 	at android.os.ServiceManagerProxy.getService(ServiceManagerNative.java:63)
+12-25 15:15:45.465  3714  3714 E AndroidRuntime: 	at android.os.ServiceManager.rawGetService(ServiceManager.java:378)
+12-25 15:15:45.465  3714  3714 E AndroidRuntime: 	at android.os.ServiceManager.getService(ServiceManager.java:147)
+12-25 15:15:45.465  3714  3714 E AndroidRuntime: 	at android.app.ActivityManager$3.create(ActivityManager.java:5214)
+12-25 15:15:45.465  3714  3714 E AndroidRuntime: 	at android.app.ActivityManager$3.create(ActivityManager.java:5211)
+12-25 15:15:45.465  3714  3714 E AndroidRuntime: 	at android.util.Singleton.get(Singleton.java:43)
+12-25 15:15:45.465  3714  3714 E AndroidRuntime: 	at android.app.ActivityManager.getService(ActivityManager.java:5202)
+12-25 15:15:45.465  3714  3714 E AndroidRuntime: 	at com.android.internal.os.RuntimeInit$KillApplicationHandler.uncaughtException(RuntimeInit.java:160)
+12-25 15:15:45.465  3714  3714 E AndroidRuntime: 	at java.lang.ThreadGroup.uncaughtException(ThreadGroup.java:1071)
+12-25 15:15:45.465  3714  3714 E AndroidRuntime: 	at java.lang.ThreadGroup.uncaughtException(ThreadGroup.java:1066)
+12-25 15:15:45.465  3714  3714 E AndroidRuntime: 	at java.lang.Thread.dispatchUncaughtException(Thread.java:2306)
+12-25 15:15:47.166   518   974 W ProcessStats: Tracking association SourceState{c0f5a89 com.google.android.gms.persistent/10131 BTop #1628} whose proc state 2 is better than process ProcessState{bf91ea9 com.google.android.gms/10131 pkg=com.google.android.gms} proc state 6 (5102 skipped)
+12-25 15:15:47.503  1455  3798 I NnApiDriverManager: Registering application with GPU 'Android Emulator OpenGL ES Translator (Google SwiftShader)' by 'Google (Google Inc.)' [CONTEXT service_id=301 ]
+12-25 15:15:54.080  4045  4045 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-25 15:15:54.247  4045  4045 I AndroidRuntime: Using default boot image
+12-25 15:15:54.247  4045  4045 I AndroidRuntime: Leaving lock profiling enabled
+12-25 15:15:55.165  4045  4045 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-25 15:15:56.821  4045  4045 D AndroidRuntime: Shutting down VM
+12-25 15:15:57.227   518  2773 W ProcessStats: Tracking association SourceState{8d1797d com.google.android.gms.persistent/10131 BFgs #1975} whose proc state 4 is better than process ProcessState{bf91ea9 com.google.android.gms/10131 pkg=com.google.android.gms} proc state 6 (3462 skipped)
+12-25 15:16:07.255   518  2429 W ProcessStats: Tracking association SourceState{bb53790 com.google.android.gms/10131 BFgs #2256} whose proc state 4 is better than process ProcessState{bc27a4b com.google.android.gms.unstable/10131 pkg=com.google.android.gms} proc state 9 (2751 skipped)
+12-25 15:16:11.178  4482  4482 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-25 15:16:11.261  4482  4482 I AndroidRuntime: Using default boot image
+12-25 15:16:11.262  4482  4482 I AndroidRuntime: Leaving lock profiling enabled
+12-25 15:16:11.880  1455  4439 I NnApiDriverManager: Registering application with GPU 'Android Emulator OpenGL ES Translator (Google SwiftShader)' by 'Google (Google Inc.)' [CONTEXT service_id=301 ]
+12-25 15:16:11.968  4482  4482 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-25 15:16:13.157  4482  4482 D AndroidRuntime: Shutting down VM
+12-25 15:16:14.484  4536  4536 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-25 15:16:14.507  4536  4536 I AndroidRuntime: Using default boot image
+12-25 15:16:14.507  4536  4536 I AndroidRuntime: Leaving lock profiling enabled
+12-25 15:16:15.031  4536  4536 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-25 15:16:17.049  4536  4536 D AndroidRuntime: Shutting down VM
+12-25 15:16:17.292   518   819 W ProcessStats: Tracking association SourceState{8d1797d com.google.android.gms.persistent/10131 BFgs #2628} whose proc state 4 is better than process ProcessState{bf91ea9 com.google.android.gms/10131 pkg=com.google.android.gms} proc state 6 (3470 skipped)
+12-25 15:16:20.451  4746  4746 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-25 15:16:20.479  4746  4746 I AndroidRuntime: Using default boot image
+12-25 15:16:20.479  4746  4746 I AndroidRuntime: Leaving lock profiling enabled
+12-25 15:16:20.914  4746  4746 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-25 15:16:23.247  4746  4746 D AndroidRuntime: Shutting down VM
+12-25 15:16:25.167  1455  3409 I NnApiDriverManager: Registering application with GPU 'Android Emulator OpenGL ES Translator (Google SwiftShader)' by 'Google (Google Inc.)' [CONTEXT service_id=301 ]
+12-25 15:16:27.328   518  1822 W ProcessStats: Tracking association SourceState{bd7af72 com.google.android.gms/10131 Fgs #2993} whose proc state 3 is better than process ProcessState{35da89d com.google.android.gms.persistent/10131 pkg=com.google.android.gms} proc state 4 (4470 skipped)
+12-25 15:16:32.983  4901  4901 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-25 15:16:32.993  4901  4901 I AndroidRuntime: Using default boot image
+12-25 15:16:32.994  4901  4901 I AndroidRuntime: Leaving lock profiling enabled
+12-25 15:16:33.637  4901  4901 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-25 15:16:35.205  4901  4901 D AndroidRuntime: Shutting down VM
+12-25 15:16:37.015  4987  4987 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-25 15:16:37.022  4987  4987 I AndroidRuntime: Using default boot image
+12-25 15:16:37.022  4987  4987 I AndroidRuntime: Leaving lock profiling enabled
+12-25 15:16:37.385  4987  4987 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-25 15:16:37.539   518   549 W ProcessStats: Tracking association SourceState{c2cee25 android.process.acore/10087 BFgs #3337} whose proc state 4 is better than process ProcessState{bf91ea9 com.google.android.gms/10131 pkg=com.google.android.gms} proc state 6 (3012 skipped)
+12-25 15:16:39.203  4987  4987 D AndroidRuntime: Shutting down VM
+12-25 15:16:42.322  5059  5059 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-25 15:16:42.327  5059  5059 I AndroidRuntime: Using default boot image
+12-25 15:16:42.327  5059  5059 I AndroidRuntime: Leaving lock profiling enabled
+12-25 15:16:43.242  5059  5059 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-25 15:16:44.913  5059  5059 D AndroidRuntime: Shutting down VM
+12-25 15:16:47.596   518   550 W ProcessStats: Tracking association SourceState{ea23d45 android.process.acore/10087 BFgs #3925} whose proc state 4 is better than process ProcessState{da2847 com.google.android.contacts/10154 pkg=com.google.android.contacts} proc state 13 (6325 skipped)
+12-25 15:16:49.724  5119  5119 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-25 15:16:49.742  5119  5119 I AndroidRuntime: Using default boot image
+12-25 15:16:49.758  5119  5119 I AndroidRuntime: Leaving lock profiling enabled
+12-25 15:16:50.704  5119  5119 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-25 15:16:51.287  1705  1705 I Choreographer: Skipped 31 frames!  The application may be doing too much work on its main thread.
+12-25 15:16:51.442  1089  1089 I Choreographer: Skipped 202 frames!  The application may be doing too much work on its main thread.
+12-25 15:16:51.482  1089  3660 I OpenGLRenderer: Davey! duration=3452ms; Flags=1, FrameTimelineVsyncId=16679, IntendedVsync=120061708097, Vsync=120111708095, InputEventId=0, HandleInputStart=120119272676, AnimationStart=120119273097, PerformTraversalsStart=120119273327, DrawStart=120330136994, FrameDeadline=120078374763, FrameInterval=120119267196, FrameStartTime=16666666, SyncQueued=120331081066, SyncStart=120332620092, IssueDrawCommandsStart=120403403914, SwapBuffers=123328471212, FrameCompleted=123515759211, DequeueBufferDuration=3466, QueueBufferDuration=457727, GpuCompleted=123515759211, SwapBuffersCompleted=123509443052, DisplayPresentTime=0, CommandSubmissionCompleted=123328471212, 
+12-25 15:16:51.812  3059  3232 W OpenGLRenderer: dequeueBuffer failed, error = -19; switching to fallback
+12-25 15:16:52.353   518  5153 W OpenGLRenderer: Failed to initialize 101010-2 format, error = EGL_SUCCESS
+12-25 15:16:56.962  5119  5119 D AndroidRuntime: Shutting down VM
+12-25 15:16:57.611   518  2773 W ProcessStats: Tracking association SourceState{501b8f8 com.google.android.gms.persistent/10131 BTop #4396} whose proc state 2 is better than process ProcessState{bc27a4b com.google.android.gms.unstable/10131 pkg=com.google.android.gms} proc state 14 (7478 skipped)
+12-25 15:17:00.751  3080  4044 I DialerOmtpVvmCarrierConfigHelper: com.android.voicemail.impl.OmtpVvmCarrierConfigHelper.isCarrierAppInstalled:637 carrier app not installed in this device [CONTEXT ratelimit_period="1 MINUTES [skipped: 4]" ]
+12-25 15:17:00.762  3080  5321 I DialerRestVoicemailEnabledFn: com.android.dialer.voicemail.service.impl.vvmclients.rest.RestVoicemailEnabledFn.isEnabled:51 disabled by flag [CONTEXT ratelimit_period="1 MINUTES [skipped: 35]" ]
+12-25 15:17:00.762  3080  5321 I DialerCvvmEnabledFn: com.android.dialer.voicemail.service.impl.vvmclients.omtp.protocol.cvvm.CvvmEnabledFn.isEnabled:37 disabled by flag [CONTEXT ratelimit_period="1 MINUTES [skipped: 17]" ]
+12-25 15:17:02.770  1705  2236 I ContentCaptureHelper: Setting logging level to DEBUG
+12-25 15:17:04.044  5403  5403 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-25 15:17:04.055  5403  5403 I AndroidRuntime: Using default boot image
+12-25 15:17:04.055  5403  5403 I AndroidRuntime: Leaving lock profiling enabled
+12-25 15:17:04.248  5403  5403 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-25 15:17:05.350  5403  5403 D AndroidRuntime: Shutting down VM
+12-25 15:17:06.713   469  5482 W Codec2Client: query -- param skipped: index = 1107298332.
+12-25 15:17:06.714   469  5482 W Codec2Client: query -- param skipped: index = 1342179345.
+12-25 15:17:06.714   469  5482 W Codec2Client: query -- param skipped: index = 2415921170.
+12-25 15:17:07.612   518   785 W ProcessStats: Tracking association SourceState{9ae386a com.google.android.gms.persistent/10131 BTop #6153} whose proc state 2 is better than process ProcessState{bf91ea9 com.google.android.gms/10131 pkg=com.google.android.gms} proc state 8 (28289 skipped)
+12-25 15:17:11.073  4572  4935 I BugleTransport: RCS Configuration is empty. Enabled transport is Dual Reg [CONTEXT ratelimit_period="5 SECONDS" skipped=3 ]
+12-25 15:17:12.585  5820  5820 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-25 15:17:12.590  5820  5820 I AndroidRuntime: Using default boot image
+12-25 15:17:12.590  5820  5820 I AndroidRuntime: Leaving lock profiling enabled
+12-25 15:17:12.765  5820  5820 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-25 15:17:13.806  5820  5820 D AndroidRuntime: Shutting down VM
+12-25 15:17:17.926   518   549 W ProcessStats: Tracking association SourceState{b67f148 com.google.android.googlequicksearchbox:search/10132 BTop #8017} whose proc state 2 is better than process ProcessState{4da9d7f com.google.android.googlequicksearchbox:interactor/10132 pkg=com.google.android.googlequicksearchbox} proc state 4 (18088 skipped)
+12-25 15:17:18.772  5984  5984 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-25 15:17:18.775  5984  5984 I AndroidRuntime: Using default boot image
+12-25 15:17:18.775  5984  5984 I AndroidRuntime: Leaving lock profiling enabled
+12-25 15:17:18.866  5984  5984 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-25 15:17:19.919  5984  5984 D AndroidRuntime: Shutting down VM
+12-25 15:17:24.916  6051  6051 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-25 15:17:24.919  6051  6051 I AndroidRuntime: Using default boot image
+12-25 15:17:24.920  6051  6051 I AndroidRuntime: Leaving lock profiling enabled
+12-25 15:17:25.008  6051  6051 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-25 15:17:26.067  6051  6051 D AndroidRuntime: Shutting down VM
+12-25 15:17:27.977   518  1824 W ProcessStats: Tracking association SourceState{360bf39 com.google.android.gms.persistent/10131 BFgs #9096} whose proc state 4 is better than process ProcessState{85f55ea com.google.process.gservices/10131 pkg=com.google.android.gsf} proc state 6 (4258 skipped)
+12-25 15:17:29.959  6171  6171 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-25 15:17:29.965  6171  6171 I AndroidRuntime: Using default boot image
+12-25 15:17:29.965  6171  6171 I AndroidRuntime: Leaving lock profiling enabled
+12-25 15:17:30.087  6171  6171 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-25 15:17:31.146  6171  6171 D AndroidRuntime: Shutting down VM
+12-25 15:17:35.122  1089  1089 I Choreographer: Skipped 32 frames!  The application may be doing too much work on its main thread.
+12-25 15:17:37.676  6225  6225 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-25 15:17:37.680  6225  6225 I AndroidRuntime: Using default boot image
+12-25 15:17:37.680  6225  6225 I AndroidRuntime: Leaving lock profiling enabled
+12-25 15:17:37.757  6225  6225 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-25 15:17:38.800  6225  6225 D AndroidRuntime: Shutting down VM
+12-25 15:17:38.818   518  1831 W ProcessStats: Tracking association SourceState{c49c6b7 com.google.android.googlequicksearchbox:search/10132 BFgs #9742} whose proc state 4 is better than process ProcessState{85f55ea com.google.process.gservices/10131 pkg=com.google.android.gsf} proc state 6 (2491 skipped)
+12-25 15:17:49.083   518  1179 W ProcessStats: Tracking association SourceState{b67f148 com.google.android.googlequicksearchbox:search/10132 BTop #9895} whose proc state 2 is better than process ProcessState{4da9d7f com.google.android.googlequicksearchbox:interactor/10132 pkg=com.google.android.googlequicksearchbox} proc state 4 (468 skipped)
+12-25 15:18:00.812   518  1625 W ProcessStats: Tracking association SourceState{b67f148 com.google.android.googlequicksearchbox:search/10132 BTop #9932} whose proc state 2 is better than process ProcessState{4da9d7f com.google.android.googlequicksearchbox:interactor/10132 pkg=com.google.android.googlequicksearchbox} proc state 4 (35 skipped)
+12-25 15:18:05.822  3080  4044 I DialerOmtpVvmCarrierConfigHelper: com.android.voicemail.impl.OmtpVvmCarrierConfigHelper.isCarrierAppInstalled:637 carrier app not installed in this device [CONTEXT ratelimit_period="1 MINUTES [skipped: 4]" ]
+12-25 15:18:05.826  3080  5321 I DialerRestVoicemailEnabledFn: com.android.dialer.voicemail.service.impl.vvmclients.rest.RestVoicemailEnabledFn.isEnabled:51 disabled by flag [CONTEXT ratelimit_period="1 MINUTES [skipped: 23]" ]
+12-25 15:18:05.826  3080  5321 I DialerCvvmEnabledFn: com.android.dialer.voicemail.service.impl.vvmclients.omtp.protocol.cvvm.CvvmEnabledFn.isEnabled:37 disabled by flag [CONTEXT ratelimit_period="1 MINUTES [skipped: 11]" ]
+12-25 15:18:11.866   518  2812 W ProcessStats: Tracking association SourceState{b67f148 com.google.android.googlequicksearchbox:search/10132 BTop #10016} whose proc state 2 is better than process ProcessState{4da9d7f com.google.android.googlequicksearchbox:interactor/10132 pkg=com.google.android.googlequicksearchbox} proc state 4 (241 skipped)
+12-25 15:18:24.412   518  2812 W ProcessStats: Tracking association SourceState{61bc771 com.google.android.apps.nexuslauncher/10169 BTop #10038} whose proc state 2 is better than process ProcessState{43c0ca5 com.google.android.googlequicksearchbox:search/10132 pkg=com.google.android.googlequicksearchbox} proc state 5 (45 skipped)
+12-25 15:18:36.437   518   603 W ProcessStats: Tracking association SourceState{38c428d com.google.android.apps.messaging/10130 ImpBg #10058} whose proc state 6 is better than process ProcessState{50d7c42 android.process.acore/10087 pkg=com.android.providers.contacts (sub)} proc state 8 (7 skipped)
+12-25 15:18:54.284   518  2875 W ProcessStats: Tracking association SourceState{61bc771 com.google.android.apps.nexuslauncher/10169 BTop #10108} whose proc state 2 is better than process ProcessState{43c0ca5 com.google.android.googlequicksearchbox:search/10132 pkg=com.google.android.googlequicksearchbox} proc state 5 (22 skipped)
+12-25 15:18:55.063  6436  6436 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-25 15:18:55.067  6436  6436 I AndroidRuntime: Using default boot image
+12-25 15:18:55.067  6436  6436 I AndroidRuntime: Leaving lock profiling enabled
+12-25 15:18:55.171  6436  6436 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-25 15:18:56.201  6436  6436 D AndroidRuntime: Shutting down VM
+12-25 15:19:05.114   518   543 W ProcessStats: Tracking association SourceState{b67f148 com.google.android.googlequicksearchbox:search/10132 BTop #10117} whose proc state 2 is better than process ProcessState{4da9d7f com.google.android.googlequicksearchbox:interactor/10132 pkg=com.google.android.googlequicksearchbox} proc state 4 (19 skipped)
+12-25 15:19:07.561  3059  3232 W OpenGLRenderer: Failed to initialize 101010-2 format, error = EGL_SUCCESS
+12-25 15:19:07.878  3059  3232 E OpenGLRenderer: Unable to match the desired swap behavior.
+12-25 15:19:08.095  1089  1089 I ContentCaptureHelper: Setting logging level to DEBUG
+12-25 15:19:09.258  3059  3059 I Choreographer: Skipped 41 frames!  The application may be doing too much work on its main thread.
+12-25 15:19:10.958  3080  4044 I DialerOmtpVvmCarrierConfigHelper: com.android.voicemail.impl.OmtpVvmCarrierConfigHelper.isCarrierAppInstalled:637 carrier app not installed in this device [CONTEXT ratelimit_period="1 MINUTES [skipped: 4]" ]
+12-25 15:19:10.975  3080  6518 I DialerRestVoicemailEnabledFn: com.android.dialer.voicemail.service.impl.vvmclients.rest.RestVoicemailEnabledFn.isEnabled:51 disabled by flag [CONTEXT ratelimit_period="1 MINUTES [skipped: 23]" ]
+12-25 15:19:10.975  3080  6518 I DialerCvvmEnabledFn: com.android.dialer.voicemail.service.impl.vvmclients.omtp.protocol.cvvm.CvvmEnabledFn.isEnabled:37 disabled by flag [CONTEXT ratelimit_period="1 MINUTES [skipped: 11]" ]
+12-25 15:19:13.970  6525  6525 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-25 15:19:13.981  6525  6525 I AndroidRuntime: Using default boot image
+12-25 15:19:13.981  6525  6525 I AndroidRuntime: Leaving lock profiling enabled
+12-25 15:19:14.204  6525  6525 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-25 15:19:15.418  6525  6525 D AndroidRuntime: Shutting down VM
+12-25 15:19:15.457   518  2594 W ProcessStats: Tracking association SourceState{76099a0 com.google.android.googlequicksearchbox:interactor/10132 BFgs #10169} whose proc state 4 is better than process ProcessState{43c0ca5 com.google.android.googlequicksearchbox:search/10132 pkg=com.google.android.googlequicksearchbox} proc state 14 (44 skipped)
+12-25 15:19:17.926  6545  6545 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-25 15:19:17.931  6545  6545 I AndroidRuntime: Using default boot image
+12-25 15:19:17.931  6545  6545 I AndroidRuntime: Leaving lock profiling enabled
+12-25 15:19:18.201  6545  6545 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-25 15:19:19.600  6545  6545 D AndroidRuntime: Shutting down VM
+12-25 15:19:22.561  6588  6588 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-25 15:19:22.573  6588  6588 I AndroidRuntime: Using default boot image
+12-25 15:19:22.573  6588  6588 I AndroidRuntime: Leaving lock profiling enabled
+12-25 15:19:22.863  6588  6588 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-25 15:19:24.061  6588  6588 D AndroidRuntime: Shutting down VM
+12-25 15:19:26.836   518  1851 W ProcessStats: Tracking association SourceState{5724dee com.google.android.dialer/10128 ImpBg #10255} whose proc state 6 is better than process ProcessState{bf91ea9 com.google.android.gms/10131 pkg=com.google.android.gms} proc state 14 (86 skipped)
+12-25 15:19:31.911  3059  6502 I Arcskip : run ended: score=0 ticks=721 why=COLL bytes=167
+12-25 15:19:37.864   518   885 W ProcessStats: Tracking association SourceState{b67f148 com.google.android.googlequicksearchbox:search/10132 BTop #10265} whose proc state 2 is better than process ProcessState{4da9d7f com.google.android.googlequicksearchbox:interactor/10132 pkg=com.google.android.googlequicksearchbox} proc state 4 (1 skipped)
+12-25 15:19:38.760  3059  3232 W OpenGLRenderer: dequeueBuffer failed, error = -19; switching to fallback
+12-25 15:19:49.267   518  1824 W ProcessStats: Tracking association SourceState{b67f148 com.google.android.googlequicksearchbox:search/10132 BTop #10328} whose proc state 2 is better than process ProcessState{4da9d7f com.google.android.googlequicksearchbox:interactor/10132 pkg=com.google.android.googlequicksearchbox} proc state 4 (103 skipped)
+12-25 15:20:07.514   518   550 W ProcessStats: Tracking association SourceState{b67f148 com.google.android.googlequicksearchbox:search/10132 BTop #10351} whose proc state 2 is better than process ProcessState{4da9d7f com.google.android.googlequicksearchbox:interactor/10132 pkg=com.google.android.googlequicksearchbox} proc state 4 (32 skipped)
+12-25 15:20:16.088  3080  4044 I DialerOmtpVvmCarrierConfigHelper: com.android.voicemail.impl.OmtpVvmCarrierConfigHelper.isCarrierAppInstalled:637 carrier app not installed in this device [CONTEXT ratelimit_period="1 MINUTES [skipped: 4]" ]
+12-25 15:20:16.092  3080  6677 I DialerRestVoicemailEnabledFn: com.android.dialer.voicemail.service.impl.vvmclients.rest.RestVoicemailEnabledFn.isEnabled:51 disabled by flag [CONTEXT ratelimit_period="1 MINUTES [skipped: 23]" ]
+12-25 15:20:16.092  3080  6677 I DialerCvvmEnabledFn: com.android.dialer.voicemail.service.impl.vvmclients.omtp.protocol.cvvm.CvvmEnabledFn.isEnabled:37 disabled by flag [CONTEXT ratelimit_period="1 MINUTES [skipped: 11]" ]
+12-25 15:20:17.517   518   603 W ProcessStats: Tracking association SourceState{b67f148 com.google.android.googlequicksearchbox:search/10132 BTop #10605} whose proc state 2 is better than process ProcessState{4da9d7f com.google.android.googlequicksearchbox:interactor/10132 pkg=com.google.android.googlequicksearchbox} proc state 4 (34 skipped)
+12-25 15:20:23.675  6683  6683 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-25 15:20:23.679  6683  6683 I AndroidRuntime: Using default boot image
+12-25 15:20:23.679  6683  6683 I AndroidRuntime: Leaving lock profiling enabled
+12-25 15:20:23.761  6683  6683 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-25 15:20:24.790  6683  6683 D AndroidRuntime: Shutting down VM
+12-25 15:20:28.376  3080  3080 I DialerCallerIdFeedbackEnabledFn: com.android.dialer.calleridfeedback.impl.CallerIdFeedbackEnabledFn.isEnabled:41 Caller ID feedback enabled [CONTEXT ratelimit_period="1 MINUTES [skipped: 1]" ]
