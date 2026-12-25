@@ -14,6 +14,7 @@ import app.arcskip.design.GlassPainter
 import app.arcskip.design.Theme
 import app.arcskip.hud.HudDataSource
 import app.arcskip.hud.HudMath
+import app.arcskip.hud.RingGlide
 import app.arcskip.hud.MultiplierHistory
 import app.arcskip.hud.PlaceholderHudData
 import app.arcskip.sim.Sim
@@ -209,6 +210,8 @@ class HudRenderer(private val data: HudDataSource = PlaceholderHudData) {
 
     // ---- tabletop deck -----------------------------------------------------------------------------------------------
 
+    private val glide = RingGlide() // so the gauge follows the ring on screen, which goes on shrinking in flight
+
     private fun drawTelemetry(c: Canvas, r: IRect, s: SimSnapshot) {
         glass.card(c, r.left.toFloat(), r.top.toFloat(), r.right.toFloat(), r.bottom.toFloat(), dp)
         val pad = 16f * dp
@@ -218,7 +221,7 @@ class HudRenderer(private val data: HudDataSource = PlaceholderHudData) {
         // 1) ring life
         var y = r.top + pad
         lab(c, "Ring", left, y + 11f * dp, 13f, Theme.SECONDARY, Paint.Align.LEFT)
-        gauge(c, left + 60f * dp, y + 4f * dp, right, y + 9f * dp, HudMath.ringLeft(s), Theme.ACCENT)
+        gauge(c, left + 60f * dp, y + 4f * dp, right, y + 9f * dp, HudMath.ringLeft(s, glide.update(s)), Theme.ACCENT)
         // 2) sweet spot: the gold band is the arc, the marker is the orb
         y += rowH
         lab(c, "Sweet", left, y + 11f * dp, 13f, Theme.SECONDARY, Paint.Align.LEFT)
