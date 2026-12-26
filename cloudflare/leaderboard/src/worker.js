@@ -12,6 +12,7 @@
 // The best replay of each player is stored in `runs` so a validator can re-check the top of the board in a batch job.
 
 import { walletHandle, playVerify, FOUNDERS_PRODUCT } from './wallet.js';
+import { importTables } from './import.js';
 
 const MAX_BODY = 96 * 1024;
 const MAX_SCORE = 100000;
@@ -226,7 +227,24 @@ async function leaderboard(url, request, env, now) {
   return reply(200, { entries, me, total, scope: base, board: boardName, period }, { 'cache-control': 'private, max-age=10' });
 }
 
+/** The address Cloudflare shows for a request that a Worker in another account or zone made. Outside clients cannot arrive from it. */
+const WORKER_CLIENT_IP = '2a06:98c0:3600::103';
+
+/**
+ * Older builds of the game call the old address, whose Worker (cloudflare/old-address) passes the call on to this one. Without this, all those
+ * players would share one address and one rate limit. The player's own address in x-player-ip is believed only when Cloudflare itself says the
+ * call came from a Worker of the zone named in FORWARDED_BY.
+ */
+export function withPlayerIp(request, env) {
+  const ip = request.headers.get('x-player-ip');
+  if (!ip || !env.FORWARDED_BY || request.headers.get('cf-connecting-ip') !== WORKER_CLIENT_IP || request.headers.get('cf-worker') !== env.FORWARDED_BY) return request;
+  const r = new Request(request);
+  r.headers.set('cf-connecting-ip', ip);
+  return r;
+}
+
 export async function handle(request, env, now = Date.now()) {
+  request = withPlayerIp(request, env);
   const url = new URL(request.url);
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: JSON_HEADERS });
   try {
@@ -235,6 +253,7 @@ export async function handle(request, env, now = Date.now()) {
     if (url.pathname === '/api/score' && request.method === 'POST') return await submit(request, env, now);
     if (url.pathname === '/api/feedback' && request.method === 'POST') return await feedback(request, env, now);
     if (url.pathname.startsWith('/api/wallet/')) return await walletHandle(request, env, now);
+    if (url.pathname === '/api/_import' && request.method === 'POST') return await importTables(request, env);
     return reply(404, { error: 'not found' });
   } catch (e) {
     return reply(500, { error: 'server error' });
