@@ -12,7 +12,6 @@
 // The best replay of each player is stored in `runs` so a validator can re-check the top of the board in a batch job.
 
 import { walletHandle, playVerify, FOUNDERS_PRODUCT } from './wallet.js';
-import { importTables } from './import.js';
 
 const MAX_BODY = 96 * 1024;
 const MAX_SCORE = 100000;
@@ -253,7 +252,6 @@ export async function handle(request, env, now = Date.now()) {
     if (url.pathname === '/api/score' && request.method === 'POST') return await submit(request, env, now);
     if (url.pathname === '/api/feedback' && request.method === 'POST') return await feedback(request, env, now);
     if (url.pathname.startsWith('/api/wallet/')) return await walletHandle(request, env, now);
-    if (url.pathname === '/api/_import' && request.method === 'POST') return await importTables(request, env);
     return reply(404, { error: 'not found' });
   } catch (e) {
     return reply(500, { error: 'server error' });
