@@ -54,7 +54,7 @@ nav a:not(.name):hover{color:var(--blue)}
 .score output{display:block;font:600 64px/1 Unbounded,sans-serif;font-variant-numeric:tabular-nums}
 .score span{display:inline-block;margin-top:12px;color:var(--soft);font-size:15px}
 .score span.fever{background:var(--fire);color:#0b0502;font-weight:700;border-radius:99px;padding:5px 16px}
-.hint{position:absolute;left:68%;bottom:22px;translate:-50% 0;width:max-content;max-width:92%;text-align:center;background:var(--slate);border-radius:99px;padding:11px 22px;pointer-events:none}
+.hint{position:absolute;left:68%;bottom:22px;translate:-50% 0;width:max-content;max-width:min(92%,440px);text-align:center;text-wrap:balance;background:var(--slate);border-radius:24px;padding:11px 22px;pointer-events:none}
 .orbs{background:var(--slate);padding-block:22px}
 .orbs .wrap{display:flex;align-items:center;gap:14px 28px}
 .orbs p{flex:none;max-width:200px}

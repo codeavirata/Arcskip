@@ -1,6 +1,6 @@
 // ArcSkip browser demo: a small version of the game's sim (core/sim-core), using its s13 numbers for sectors 1 to 5.
 // Units are the game's own: a corridor 1080 wide, y up, 120 steps a second. It leaves out the Sweet Spot, drifting
-// planets and every hazard but the asteroid. Nothing is sent anywhere; only the best score is kept, in this browser.
+// planets and every hazard but the asteroid. Nothing is sent anywhere; only the best score and today's run count are kept, in this browser.
 'use strict';
 
 const HZ = 120, DT = 1 / HZ, TAU = Math.PI * 2;
@@ -12,6 +12,9 @@ const SECTORS = [ // one entry per sector
   { from: 40, min: 300, max: 420, dx: 255, r: 142, core: 47, speed: 445, time: 4.8, hazard: 30, reverse: 35 },
   { from: 60, min: 290, max: 410, dx: 262, r: 137, core: 44, speed: 460, time: 4.5, hazard: 35, reverse: 40 },
 ];
+// The demo's limits. Change these two numbers to make it longer or shorter, and the question about the demo in index.html to match.
+const DEMO_SCORE = 40;  // a run ends here: the end of sector 3
+const DEMO_RUNS = 5;    // runs a visitor gets each day, counted in their own browser
 const GUIDED_THROWS = 4; // the first throws of a run show where to let go
 
 // ---- the run ------------------------------------------------------------------------------------------------------
@@ -115,14 +118,16 @@ function goodArc() {
 }
 
 function leap() {
+  if (run.state === 'ready' && runsLeft() === 0) return;
   if (run.state === 'over') {
-    if (performance.now() - run.overAt < 400) return; // a late tap meant for the run that just ended
+    if (runsLeft() === 0 || performance.now() - run.overAt < 400) return; // a late tap meant for the run that just ended
     camY = 0;
     newRun();
     refreshText();
     return;
   }
   if (run.state === 'fly') return;
+  if (run.state === 'ready') useRun();
   Object.assign(run, throwFrom(run.planets[run.host], run.angle, run.ring));
   run.state = 'fly';
   run.flight = 0;
@@ -150,6 +155,7 @@ function land(i) {
   while (run.planets.length < i + 5) addPlanet();
   run.rocks = run.rocks.filter(k => k.gap >= i);
   placeOnRing();
+  if (run.score >= DEMO_SCORE) return end('You finished the demo!' + (runsLeft() ? ' The full game has 50 sectors.' : ''));
   refreshText();
 }
 
@@ -193,13 +199,28 @@ const scoreText = document.getElementById('score'), statusText = document.getEle
 let best = 0;
 try { best = Number(localStorage.getItem('arcskip-demo-best')) || 0; } catch { /* private mode */ }
 
+// Runs used today, as "<local date> <count>". A new day starts again at zero.
+let used = '';
+try { used = localStorage.getItem('arcskip-demo-runs') || ''; } catch { /* private mode */ }
+function runsLeft() {
+  const [day, count] = used.split(' ');
+  return day === new Date().toDateString().replaceAll(' ', '-') ? Math.max(0, DEMO_RUNS - (Number(count) || 0)) : DEMO_RUNS;
+}
+function useRun() {
+  used = new Date().toDateString().replaceAll(' ', '-') + ' ' + (DEMO_RUNS - runsLeft() + 1);
+  try { localStorage.setItem('arcskip-demo-runs', used); } catch { /* private mode */ }
+}
+const runsText = n => n + (n === 1 ? ' demo run' : ' demo runs') + ' left today.';
+const NO_RUNS = 'That was your last demo run today. The full game is coming to Google Play.';
+
 function refreshText() {
   scoreText.textContent = run.score;
-  statusText.textContent = run.fever ? 'Fever ×2' : 'Sector ' + (sectorOf(run.score) + 1);
+  statusText.textContent = run.fever ? 'Fever ×2' : 'Sector ' + (sectorOf(run.score) + 1) + (run.state === 'ready' && best ? ', best ' + best : '');
   statusText.className = run.fever ? 'fever' : '';
   hint.hidden = run.state === 'fly' || run.state === 'orbit';
-  if (run.state === 'ready') hint.textContent = best ? 'Your best is ' + best + '. Tap to leap' : 'Tap to leap';
-  if (run.state === 'over') hint.textContent = run.why + ' Tap to fly again';
+  const left = runsLeft();
+  if (run.state === 'ready') hint.textContent = left ? 'Tap to leap. ' + runsText(left) : 'No demo runs left today. The full game is coming to Google Play.';
+  if (run.state === 'over') hint.textContent = run.why + ' ' + (left ? 'Tap to fly again. ' + runsText(left) : NO_RUNS);
 }
 
 // ---- orbs ------------------------------------------------------------------------------------------------------------
