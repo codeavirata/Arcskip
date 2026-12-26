@@ -15,8 +15,8 @@ push to `main`, so a merge is a release. The two Google secrets (below) live onl
 The first address, `arcskip-leaderboard.gandhar-amitsingh.workers.dev`, is built into older copies of the game and passes calls on to this one:
 see `../old-address`.
 
-The game's build takes the address from the GitHub setting `ARCSKIP_LEADERBOARD_URL` (Settings, Secrets and variables, Actions; no trailing
-slash, no `/api`). Check the server with `curl https://arcskip.codeavirata.in/api/health`.
+The game's builds take the address from `P_LEADERBOARD_URL` in `.github/workflows/build-apk.yml` and `build-google-play.yml`.
+Check the server with `curl https://arcskip.codeavirata.in/api/health`.
 
 To set it up from nothing in another account: `wrangler d1 create arcskip-leaderboard`, put the id in `wrangler.jsonc`,
 `wrangler d1 execute arcskip-leaderboard --remote --file=schema.sql`, `wrangler deploy`.
