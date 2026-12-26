@@ -85,6 +85,10 @@ Founder still sees their own line gold on their own device.
    Put the leaf's pin **and** the issuing CA's pin (comma separated) in the GitHub variable `ARCSKIP_LEADERBOARD_PINS`, then rebuild. Keep the CA
    pin as the backup: a routine certificate renewal then does not lock installed apps out. If you leave it empty the app uses system trust only.
 
+If Google gives no verdict on a purchase (401 or 403 when the service account may not see orders, 429, 5xx, a bad key, an outage), the claim is
+answered `try later`, not `not paid`: the phone keeps the purchase and claims it again. The Worker's log then says which status Google gave.
+Google refunds a purchase that is not acknowledged within three days, so look into it quickly.
+
 Until step 2 is done the Worker answers `play: false`, the app keeps its Rubies locally exactly as before, and a purchase is credited on the
 phone. The moment the Worker can verify purchases the phone starts taking the server's balance.
 

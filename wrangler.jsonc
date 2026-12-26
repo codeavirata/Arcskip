@@ -1,0 +1,10 @@
+// The website (docs/) as a Cloudflare Worker with static files. Used by the Cloudflare build that runs "npx wrangler deploy" on main.
+// docs/.assetsignore keeps the developer notes in docs/ off the site. The leaderboard Worker is separate (cloudflare/leaderboard).
+{
+  "name": "arcskip",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./docs",
+    "not_found_handling": "404-page"
+  }
+}

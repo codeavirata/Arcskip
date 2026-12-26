@@ -139,6 +139,36 @@ test('Google answers are read strictly: only a purchased state counts', async ()
   assert.ok(calls.some((u) => u.includes('/applications/app.arcskip/purchases/products/rubies_50/tokens/tok')));
 });
 
+test('no verdict from Google is "later", never "not paid"', async () => {
+  const { generateKeyPairSync } = await import('node:crypto');
+  const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const env = { PLAY_SA_EMAIL: 'a@b.iam.gserviceaccount.com', PLAY_PACKAGE: 'app.arcskip', PLAY_SA_KEY: privateKey.export({ type: 'pkcs8', format: 'pem' }) };
+  const google = (signIn, check) => async (url) => (String(url).startsWith('https://oauth2.googleapis.com/token')
+    ? new Response(JSON.stringify({ access_token: 'at' }), { status: signIn })
+    : new Response('{}', { status: check }));
+  const ask = (fetchFn, over = {}) => playVerify({ ...env, ...over }, 'rubies_50', 'tok', fetchFn);
+  for (const status of [400, 404, 410]) assert.deepEqual(await ask(google(200, status)), { ok: false }, 'a bad token: ' + status);
+  for (const status of [401, 403, 429, 500, 503]) assert.deepEqual(await ask(google(200, status)), { ok: false, later: true }, 'no verdict: ' + status);
+  assert.deepEqual(await ask(google(401, 200)), { ok: false, later: true }, 'Google sign-in refused');
+  assert.deepEqual(await ask(async () => { throw new TypeError('network'); }), { ok: false, later: true }, 'unreachable');
+  assert.deepEqual(await ask(google(200, 200), { PLAY_SA_KEY: '{"private_key":"whole file"}' }), { ok: false, later: true }, 'a malformed key');
+});
+
+test('a claim Google could not check stays open and is credited on the next try', async () => {
+  let verdict = { ok: false, later: true };
+  const e = mkEnv({ __verify: async () => verdict });
+  const { body: { key } } = await register(e);
+  const claim = { id: 'play:1', k: 'claim', product: 'rubies_50', token: 'tok-aaaaaaaaaaaa' };
+  const founder = { id: 'founder:1', k: 'founder', product: 'founders_pack', token: 'tok-bbbbbbbbbbbb' };
+  const first = await sync(e, key, [claim, founder, { id: 'coach', k: 'earn', key: 'coach' }]);
+  assert.deepEqual(first.body.rejected, [{ id: 'play:1', why: 'try later' }, { id: 'founder:1', why: 'try later' }]);
+  assert.deepEqual(first.body.applied, ['coach'], 'the rest of the batch still goes through');
+  verdict = { ok: true, orderId: 'GPA.1' };
+  const second = await sync(e, key, [claim]);
+  assert.deepEqual(second.body.applied, ['play:1']);
+  assert.ok(second.body.balance > first.body.balance);
+});
+
 // ---- Founder's Pack -----------------------------------------------------------------------------------------------------------------
 
 const boardOf = async (e, q = 'scope=all') => (await (await handle(new Request('https://x/api/leaderboard?' + q, { headers: { 'cf-connecting-ip': '9.9.9.9' } }), e, T)).json());

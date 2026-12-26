@@ -84,14 +84,31 @@ export function rewardAmount(key, registeredAt, now) {
   return null;
 }
 
-/** Google Play check of one purchase, through the Android Publisher API with a service account. Returns {ok, orderId} or {ok:false}. */
+/**
+ * Google Play check of one purchase, through the Android Publisher API with a service account. Returns {ok, orderId} or {ok:false}.
+ * `later` is set when Google gave no verdict on the purchase (no permission, bad key, rate limit, outage), so it must not be called unpaid.
+ */
 export async function playVerify(env, product, token, fetchFn = fetch) {
   if (!env.PLAY_SA_EMAIL || !env.PLAY_SA_KEY || !env.PLAY_PACKAGE) return { ok: false, off: true };
+  try {
+    return await askGoogle(env, product, token, fetchFn);
+  } catch (e) {
+    console.error('play check failed: ' + (e && e.name)); // the name only: a message could quote the key
+    return { ok: false, later: true };
+  }
+}
+
+async function askGoogle(env, product, token, fetchFn) {
   const access = await serviceToken(env, fetchFn);
-  if (!access) return { ok: false };
+  if (!access) return { ok: false, later: true };
   const url = `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${encodeURIComponent(env.PLAY_PACKAGE)}/purchases/products/${encodeURIComponent(product)}/tokens/${encodeURIComponent(token)}`;
   const r = await fetchFn(url, { headers: { authorization: 'Bearer ' + access } });
-  if (!r.ok) return { ok: false };
+  if (!r.ok) {
+    // 400, 404 and 410 are about the token itself: Google does not know it as a purchase of this app
+    if (r.status === 400 || r.status === 404 || r.status === 410) return { ok: false };
+    console.error('play check: Google answered ' + r.status);
+    return { ok: false, later: true };
+  }
   const p = await r.json();
   // purchaseState 0 = purchased (1 cancelled, 2 pending); a refunded order shows as cancelled
   if (p.purchaseState !== 0 || typeof p.orderId !== 'string') return { ok: false, revoked: p.purchaseState === 1 };
@@ -123,7 +140,10 @@ async function serviceToken(env, fetchFn) {
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: 'grant_type=' + encodeURIComponent('urn:ietf:params:oauth:grant-type:jwt-bearer') + '&assertion=' + head + '.' + claims + '.' + sig,
   });
-  if (!r.ok) return null;
+  if (!r.ok) {
+    console.error('play check: Google sign-in answered ' + r.status);
+    return null;
+  }
   return (await r.json()).access_token || null;
 }
 
@@ -229,6 +249,8 @@ async function sync(request, env, now) {
         const verifier = env.__verify || ((p, t) => playVerify(env, p, t));
         const v = await verifier(op.product, op.token);
         if (v.off) { rejected.push({ id: op.id, why: 'wallet off' }); continue; }
+        // no verdict: refused for now, and the phone keeps the purchase and claims it again
+        if (v.later) { rejected.push({ id: op.id, why: 'try later' }); continue; }
         if (!v.ok) why = 'not paid';
         else {
           // the same order can never pay twice, whatever token or player it arrives with
@@ -244,6 +266,8 @@ async function sync(request, env, now) {
         const verifier = env.__verify || ((p, t) => playVerify(env, p, t));
         const v = await verifier(op.product, op.token);
         if (v.off) { rejected.push({ id: op.id, why: 'wallet off' }); continue; }
+        // no verdict: refused for now, and the phone keeps the purchase and claims it again
+        if (v.later) { rejected.push({ id: op.id, why: 'try later' }); continue; }
         if (!v.ok) why = 'not paid';
         else {
           await db.prepare('DELETE FROM founders WHERE player = ? AND order_id <> ?').bind(b.player, v.orderId).run();
