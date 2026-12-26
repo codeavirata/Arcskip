@@ -129,7 +129,8 @@ jobs:
           P_PGS_BOARD_DAILY: ${{ secrets.ARCSKIP_PGS_BOARD_DAILY || vars.ARCSKIP_PGS_BOARD_DAILY }}
           P_INTEGRITY_CLOUD_PROJECT: ${{ secrets.ARCSKIP_INTEGRITY_CLOUD_PROJECT || vars.ARCSKIP_INTEGRITY_CLOUD_PROJECT }}
           P_ADMOB_APP_ID: ${{ secrets.ARCSKIP_ADMOB_APP_ID || vars.ARCSKIP_ADMOB_APP_ID }}
-          P_LEADERBOARD_URL: ${{ secrets.ARCSKIP_LEADERBOARD_URL || vars.ARCSKIP_LEADERBOARD_URL }}
+          # The public address of cloudflare/leaderboard; not a secret, so it is written here and not in the GitHub settings.
+          P_LEADERBOARD_URL: https://arcskip.codeavirata.in
           P_LEADERBOARD_PINS: ${{ secrets.ARCSKIP_LEADERBOARD_PINS || vars.ARCSKIP_LEADERBOARD_PINS }}
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -155,6 +156,11 @@ jobs:
           prop arcskip.admobAppId "$P_ADMOB_APP_ID"
           prop arcskip.leaderboardUrl "$P_LEADERBOARD_URL"
           prop arcskip.leaderboardPins "$P_LEADERBOARD_PINS"
+          if [ -n "$P_LEADERBOARD_PINS" ]; then
+            echo "::notice title=Leaderboard pins are set::ARCSKIP_LEADERBOARD_PINS has a value. It must hold the pins of arcskip.codeavirata.in, or the app cannot reach the wallet."
+          else
+            echo "::notice title=Leaderboard pins are not set::The app trusts the phone's normal certificate check for the wallet."
+          fi
           prop arcskip.versionCode "$((100 + GITHUB_RUN_NUMBER))"
           if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
             printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
