@@ -20,6 +20,7 @@ import app.arcskip.adaptive.posture.WindowSetup
 import app.arcskip.engine.render.GameSurfaceView
 import app.arcskip.engine.render.RunListener
 import app.arcskip.engine.render.UiStateListener
+import app.arcskip.monetization.BannerSlot
 import app.arcskip.ui.AdPreview
 import app.arcskip.ui.BoardPage
 import app.arcskip.ui.BoardScope
@@ -232,7 +233,7 @@ class MainActivity : Activity() {
         override val adPreviewAvailable: Boolean get() = services.testMode
         override fun previewAd(kind: AdPreview) = services.previewAd(kind)
         override val bannerSpace: Boolean get() = services.bannerShown
-        override val bannerSpaceDp: Float get() = services.bannerSpaceDp
+        override val bannerSpaceDp: Float get() = BannerSlot.SPACE_DP.toFloat()
 
         override fun reviveAvailable(score: Int, previousBest: Int): Boolean {
             val held = game.reviveHeld

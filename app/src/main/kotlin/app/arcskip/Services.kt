@@ -224,9 +224,6 @@ class Services(private val app: Application) {
     @Volatile var bannerShown = false
         private set
 
-    /** How much room the menu screens leave at the bottom while a banner is up: the banner's own height (an adaptive banner is taller on a tablet) and a little air. */
-    val bannerSpaceDp: Float get() = (adMob?.bannerHeightDp() ?: 50) + 14f
-
     /** Game thread: should the orb's death wait for a "continue" offer? The policy decides; no ad ready means no offer. */
     fun shouldOfferRevive(score: Int, endCode: String, revives: Int): Boolean {
         val end = RunEnd.parse(endCode) ?: return false

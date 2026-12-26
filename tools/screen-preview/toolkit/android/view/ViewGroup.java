@@ -45,7 +45,8 @@ public abstract class ViewGroup extends View implements ViewParent {
         if (dim >= 0) return MeasureSpec.makeMeasureSpec(dim, MeasureSpec.EXACTLY);
         if (mode == MeasureSpec.EXACTLY) return dim == LayoutParams.MATCH_PARENT ? MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY) : MeasureSpec.makeMeasureSpec(size, MeasureSpec.AT_MOST);
         if (mode == MeasureSpec.AT_MOST) return MeasureSpec.makeMeasureSpec(size, MeasureSpec.AT_MOST);
-        return MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
+        // like Android since 6.0: "as tall as you like" still carries the size of the window it scrolls in, as a hint
+        return MeasureSpec.makeMeasureSpec(size, MeasureSpec.UNSPECIFIED);
     }
     protected static int ml(View v) { return v.getLayoutParams() instanceof MarginLayoutParams ? ((MarginLayoutParams) v.getLayoutParams()).leftMargin : 0; }
     protected static int mr(View v) { return v.getLayoutParams() instanceof MarginLayoutParams ? ((MarginLayoutParams) v.getLayoutParams()).rightMargin : 0; }

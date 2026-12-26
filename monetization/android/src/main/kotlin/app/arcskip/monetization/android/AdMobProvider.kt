@@ -10,6 +10,7 @@ import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import app.arcskip.monetization.AdProvider
+import app.arcskip.monetization.BannerSlot
 import app.arcskip.monetization.InterstitialEvents
 import app.arcskip.monetization.RewardedEvents
 import app.arcskip.monetization.RewardedPlacement
@@ -28,6 +29,7 @@ import com.google.android.libraries.ads.mobile.sdk.interstitial.InterstitialAdEv
 import com.google.android.libraries.ads.mobile.sdk.rewarded.OnUserEarnedRewardListener
 import com.google.android.libraries.ads.mobile.sdk.rewarded.RewardedAd
 import com.google.android.libraries.ads.mobile.sdk.rewarded.RewardedAdEventCallback
+import kotlin.math.ceil
 
 /** The three AdMob ad unit ids. Empty means "no such ad": that format simply never shows. */
 class AdMobUnits(val rewarded: String, val interstitial: String, val banner: String)
@@ -195,14 +197,6 @@ class AdMobProvider(
 
     // ---- banner ----------------------------------------------------------------------------------------------
 
-    private fun bannerSize(a: Activity): AdSize = AdSize.getLargeAnchoredAdaptiveBannerAdSize(a, a.resources.configuration.screenWidthDp)
-
-    /** The height in dp that the banner takes at the bottom of the menu screens. */
-    fun bannerHeightDp(): Int {
-        val a = activity ?: return 50
-        return try { bannerSize(a).height.coerceAtLeast(50) } catch (e: Exception) { 50 }
-    }
-
     override fun setBannerVisible(visible: Boolean) {
         bannerWanted = visible
         if (!visible) return removeBanner()
@@ -211,16 +205,19 @@ class AdMobProvider(
         val host = bannerHost() ?: return
         val view = banner ?: AdView(a).also { banner = it; loadBanner(it) }
         if (view.parent == null) {
-            val heightPx = (bannerHeightDp() * a.resources.displayMetrics.density + 0.5f).toInt()
-            host.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, heightPx, Gravity.BOTTOM))
+            // rounded up: the SDK shows nothing in a view that is smaller than the ad
+            fun px(dp: Int) = ceil(dp * a.resources.displayMetrics.density).toInt()
+            val lp = FrameLayout.LayoutParams(px(BannerSlot.WIDTH_DP), px(BannerSlot.HEIGHT_DP), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+            lp.bottomMargin = px(BannerSlot.EDGE_DP)
+            host.addView(view, lp)
         }
     }
 
     /** The SDK refreshes a loaded banner itself, and only while it is on screen; a first load that failed is tried again here. */
     private fun loadBanner(view: AdView) {
-        val a = activity ?: return
+        // The fixed 320 x 50 size ([BannerSlot]). The large adaptive size grew to a fifth of the screen and put black bars beside the picture.
         view.loadAd(
-            BannerAdRequest.Builder(units.banner, bannerSize(a)).build(),
+            BannerAdRequest.Builder(units.banner, AdSize.BANNER).build(),
             object : AdLoadCallback<BannerAd> {
                 override fun onAdLoaded(ad: BannerAd) { handler.post { bannerAttempt = 0 } }
 

@@ -122,10 +122,15 @@ class HomeVideoArt(ctx: Context) : FrameLayout(ctx) {
         video.alpha = 0f
     }
 
-    /** A view that keeps the clip's square: 84 percent of the width, never taller than the room and never above 380dp. */
+    /**
+     * A view that keeps the clip's square: 84 percent of the width, never taller than the room and never above 380dp. It asks for no height of
+     * its own: Home scrolls, and a scrolling page first asks every view how tall it would like to be. An answer of "302dp" there made the page
+     * taller than the window whenever a banner was up, and pushed Play under the tabs instead of making the emblem smaller.
+     */
     private class Square(ctx: Context) : TextureView(ctx) {
         private val d = ctx.resources.displayMetrics.density
         override fun onMeasure(wSpec: Int, hSpec: Int) {
+            if (View.MeasureSpec.getMode(hSpec) == View.MeasureSpec.UNSPECIFIED) return setMeasuredDimension(1, 1)
             val s = side(View.MeasureSpec.getSize(wSpec), View.MeasureSpec.getSize(hSpec), d)
             setMeasuredDimension(s, s)
         }
