@@ -442,6 +442,14 @@ object MonetizationTests {
             h.check(!coord.onRunDied(app.arcskip.policy.RunKind.FREE, app.arcskip.policy.RunEnd.COLL, 50, 60).show, "no ad, no offer")
         }
 
+        h.test("analytics run only where consent is not needed or was given") {
+            h.check(AnalyticsConsent.allowed(notRequired = true, obtained = false, purposeConsents = null), "no consent needed here")
+            h.check(AnalyticsConsent.allowed(false, true, "11111111111"), "consented to everything")
+            h.check(AnalyticsConsent.allowed(false, true, "1000000101"), "the three purposes are enough")
+            for (s in listOf(null, "", "1", "00000000000", "0111111111", "1111111011", "1111111110")) h.check(!AnalyticsConsent.allowed(false, true, s), "refused or incomplete: $s")
+            h.check(!AnalyticsConsent.allowed(false, false, "11111111111"), "a new answer is due")
+        }
+
         h.test("persistence codecs round-trip and fall back to safe defaults on garbage") {
             val g = app.arcskip.policy.AdGateState(7, 2, 123_456L, 1_800_000_000L, 1)
             h.eq(AdGateCodec.decode(AdGateCodec.encode(g)), g, "gate with an interstitial time")

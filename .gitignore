@@ -19,8 +19,9 @@ captures/
 *.p12
 *.pem
 service-account*.json
-google-services.json
 keystore.properties
+
+# app/google-services.json is committed on purpose: it holds the public ids every installed copy carries, not a secret.
 
 # Keep the wrapper
 !gradle/wrapper/gradle-wrapper.jar

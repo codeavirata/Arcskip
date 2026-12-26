@@ -1,15 +1,21 @@
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
+}
+
+// Firebase reads its project from app/google-services.json (Firebase console, Project settings, Your apps). Without that file the game still
+// builds, with crash reports and analytics off. The Crashlytics plugin also uploads the R8 mapping, so crash reports show real names.
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+    apply(plugin = "com.google.firebase.crashlytics")
 }
 
 android {
     namespace = "app.arcskip"
-    compileSdk = 36
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
     defaultConfig {
         applicationId = "app.arcskip"
         minSdk = 26
-        targetSdk = 36
+        targetSdk = 37
         // Secrets and ids come from ~/.gradle/gradle.properties or -P flags; an empty value switches that feature off. See README.
         fun prop(k: String) = (providers.gradleProperty(k).orNull ?: "").replace("\"", "")
         // CI sets arcskip.versionCode (Google Play needs a higher number on every upload) and, for tags, arcskip.versionName.
@@ -69,8 +75,10 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
-    buildFeatures { buildConfig = true }
+    buildFeatures {
+        buildConfig = true
+        resValues = true
+    }
 }
 
 dependencies {
@@ -82,4 +90,7 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     // The Play Games v2 and ads SDKs are implementation details of their adapter modules; the app only calls PlayGamesSdk.initialize.
     implementation(libs.play.games)
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.analytics)
+    implementation(libs.firebase.crashlytics)
 }

@@ -1,11 +1,11 @@
 plugins {
-    // Every plugin any module uses is declared here once. Without the two Android lines, each Android module loads its own copy of the
-    // Android Gradle plugin in its own class loader and the Kotlin plugin cannot see it ("Could not generate a decorated class for
-    // type KotlinAndroidTarget ... BaseVariant", found on the first GitHub Actions run).
+    // Every plugin any module uses is declared here once. The Android Gradle plugin compiles Kotlin by itself since version 9, with the
+    // Kotlin version of the kotlin-jvm line, so there is no separate Kotlin Android plugin.
     alias(libs.plugins.android.application) apply false
     alias(libs.plugins.android.library) apply false
     alias(libs.plugins.kotlin.jvm) apply false
-    alias(libs.plugins.kotlin.android) apply false
+    alias(libs.plugins.google.services) apply false
+    alias(libs.plugins.firebase.crashlytics) apply false
 }
 
 // The fairness lock, enforced structurally (design doc 5.1): geometry never reaches the sim and the sim never sees geometry.

@@ -25,7 +25,7 @@ What has run on GitHub, and what has not:
 | | The app itself on a device: nothing here has launched it |
 
 The first runs found six real problems, all fixed: the Android Gradle plugin was not declared once in the root build, AndroidX was
-switched off, androidx.core 1.19 and androidx.window 1.5 were too new for AGP 8.7.3 (now 1.15.0 and 1.3.0), and three wrong names in the
+switched off, androidx.core 1.19 and androidx.window 1.5 were too new for AGP 8.7.3 (fixed then by older versions; the build has since moved to AGP 9.5, API level 37 and current AndroidX), and three wrong names in the
 SDK adapters (Play Billing's nested constants, a Play Integrity error code, a banner view call). The ads, Play Games, Play Integrity
 and Billing versions in `gradle/libs.versions.toml` all resolved.
 
@@ -69,6 +69,12 @@ An empty value switches that feature off in the build; it does not stop the buil
 | `ARCSKIP_PGS_BOARD_ALL_TIME`, `ARCSKIP_PGS_BOARD_DAILY` | `arcskip.pgsBoard*` | Leaderboard ids. Google sign-in works without them; only Google's own leaderboard screen needs them |
 | `ARCSKIP_INTEGRITY_CLOUD_PROJECT` | `arcskip.integrityCloudProject` | Google Cloud project number for Play Integrity |
 | `ARCSKIP_ADMOB_APP_ID` | `arcskip.admobAppId` | AdMob app id; leave it out like the unit ids. It must belong to the same AdMob app as the units |
+
+## Firebase
+
+Crash reports (Crashlytics) and usage statistics (Analytics) use `app/google-services.json`, from the Firebase console, Project settings, Your
+apps (project `arcskip`). It is committed: it holds public ids, not a secret. Without the file the build still works, with both off. Debug builds never send anything. The release build
+uploads its R8 mapping to Crashlytics by itself, which needs network access but no secret.
 
 ## One-time Google Play setup
 

@@ -135,7 +135,7 @@ import java.util.concurrent.Executors
  * Threads: runs arrive on the game thread and are handed to one IO thread; ad and billing coordinators run on the main thread.
  * Not exercised on a device by tests: this class compiles against hand-written SDK stubs only.
  */
-class Services(private val app: Application) {
+class Services(private val app: Application, private val telemetry: Telemetry) {
     private val prefs: SharedPreferences = app.getSharedPreferences("arcskip", Context.MODE_PRIVATE)
     private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "arcskip-io").also { it.isDaemon = true } }
     private val main = Handler(Looper.getMainLooper())
@@ -191,7 +191,10 @@ class Services(private val app: Application) {
         val c = consent ?: return
         if (!consentAsked) {
             consentAsked = true
-            c.gather(a) { startAdsIfAllowed() }
+            c.gather(a) {
+                startAdsIfAllowed()
+                telemetry.allowAnalytics(c.analyticsAllowed)
+            }
         }
         startAdsIfAllowed() // the choice from the last launch is enough to start; a new one is picked up when the message closes
     }
@@ -208,7 +211,11 @@ class Services(private val app: Application) {
 
     fun openAdPrivacy(a: Activity, done: (Boolean) -> Unit) {
         val c = consent ?: return done(false)
-        c.showPrivacyOptions(a) { ok -> startAdsIfAllowed(); done(ok) }
+        c.showPrivacyOptions(a) { ok ->
+            startAdsIfAllowed()
+            telemetry.allowAnalytics(c.analyticsAllowed)
+            done(ok)
+        }
     }
 
     /** What the player owns. In test mode the simulated purchases count too; a release build only believes Play. */
@@ -461,7 +468,7 @@ class Services(private val app: Application) {
     }
 
     /** The guided first run was played to its end: 5 Rubies, once (the ledger makes a second call add nothing). */
-    fun onCoachFinished() { update { Economy.grantRubies(it, "coach", Economy.RUBIES_TUTORIAL) }; walletNote(WalletOp.earn("coach")) }
+    fun onCoachFinished() { telemetry.tutorialFinished(); update { Economy.grantRubies(it, "coach", Economy.RUBIES_TUTORIAL) }; walletNote(WalletOp.earn("coach")) }
 
     fun gameOverExit(retry: Boolean) {
         ads.onGameOverExit(runKindNow, if (retry) GameOverExit.RETRY else GameOverExit.MENU)
@@ -1045,6 +1052,7 @@ class Services(private val app: Application) {
 
     fun onRunFinished(run: FinishedRun) {
         prefs.edit().remove("held_run").apply()
+        telemetry.runFinished(run.mode, run.score, run.ticks)
         val daily = run.mode == "DAILY"
         main.post { ads.onRunFinalized(if (daily) RunKind.DAILY else RunKind.FREE, run.ticks) }
         applyRunToProfile(run, daily)

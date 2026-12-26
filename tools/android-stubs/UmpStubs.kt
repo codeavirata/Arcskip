@@ -9,6 +9,8 @@ interface ConsentInformation {
     fun interface OnConsentInfoUpdateFailureListener { fun onConsentInfoUpdateFailure(error: FormError) }
     enum class PrivacyOptionsRequirementStatus { UNKNOWN, NOT_REQUIRED, REQUIRED }
     val privacyOptionsRequirementStatus: PrivacyOptionsRequirementStatus
+    annotation class ConsentStatus { companion object { const val UNKNOWN = 0; const val NOT_REQUIRED = 1; const val REQUIRED = 2; const val OBTAINED = 3 } }
+    val consentStatus: Int
     fun canRequestAds(): Boolean
     fun requestConsentInfoUpdate(activity: Activity, params: ConsentRequestParameters, ok: OnConsentInfoUpdateSuccessListener, failed: OnConsentInfoUpdateFailureListener)
 }
