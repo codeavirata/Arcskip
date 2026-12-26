@@ -195,7 +195,9 @@ to be tuned with real data; they live in the config classes (`TrustConfig`, `Ser
 
 ## Website
 
-`docs/index.html` is the game's website, with its files in `docs/site/`. It is plain HTML, CSS and JavaScript with no build step, and GitHub
-Pages serves `docs/` from `main`, next to the privacy policy (`docs/privacy.html`). To look at it locally: `python3 -m http.server -d docs`.
+`docs/index.html` is the game's website, with its files in `docs/site/`. It is plain HTML, CSS and JavaScript with no build step. To look at
+it locally: `python3 -m http.server -d docs`. It is hosted on Cloudflare Pages (project `arcskip`, direct upload) for
+https://arcskip.codeavirata.in/. Merging does not update it: upload `index.html`, `404.html`, `app-ads.txt` and `site/` again. GitHub Pages also
+serves `docs/` from `main`, for the privacy policy. `app-ads.txt` is the AdMob seller file and must match the one at https://codeavirata.in/app-ads.txt.
 The demo in `docs/site/game.js` is a small copy of the sim with its `s13` numbers for sectors 1 to 5; it is not generated from `Tuning.kt`, so
 update it by hand if those numbers change. When the game is public on Google Play, replace the "Coming to Google Play" lines with a link.
