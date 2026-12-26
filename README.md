@@ -192,3 +192,10 @@ get the AdMob account suspended; `-Parcskip.sampleAds=true` makes it load Google
 
 Provisional numbers (policy limits, strike weights, grace days, behavioural thresholds, receipt lifetime) are first guesses
 to be tuned with real data; they live in the config classes (`TrustConfig`, `ServiceConfig`, `PolicyConfig`, `BehaviourConfig`), not scattered through the code.
+
+## Website
+
+`docs/index.html` is the game's website, with its files in `docs/site/`. It is plain HTML, CSS and JavaScript with no build step, and GitHub
+Pages serves `docs/` from `main`, next to the privacy policy (`docs/privacy.html`). To look at it locally: `python3 -m http.server -d docs`.
+The demo in `docs/site/game.js` is a small copy of the sim with its `s13` numbers for sectors 1 to 5; it is not generated from `Tuning.kt`, so
+update it by hand if those numbers change. When the game is public on Google Play, replace the "Coming to Google Play" lines with a link.
