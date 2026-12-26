@@ -11,6 +11,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import app.arcskip.monetization.AdProvider
+import app.arcskip.monetization.BannerSlot
 import app.arcskip.monetization.InterstitialEvents
 import app.arcskip.monetization.RewardedEvents
 import app.arcskip.monetization.RewardedPlacement
@@ -80,7 +81,8 @@ class PreviewAdProvider(private val rootView: () -> FrameLayout?) : AdProvider {
             it.background = GradientDrawable().apply { cornerRadius = Ui.dp(ctx, 4f).toFloat(); setColor(Ui.GOLD) }
         })
         bar.addView(Ui.text(ctx, "TEST BANNER  ·  your ad would be here", 12f, Ui.TEXT, gravity = Gravity.CENTER).also { it.setPadding(Ui.dp(ctx, 10f), 0, 0, 0) })
-        root.addView(bar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(ctx, 50f), Gravity.BOTTOM))
+        root.addView(bar, FrameLayout.LayoutParams(Ui.dp(ctx, BannerSlot.WIDTH_DP.toFloat()), Ui.dp(ctx, BannerSlot.HEIGHT_DP.toFloat()), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+            .also { it.bottomMargin = Ui.dp(ctx, BannerSlot.EDGE_DP.toFloat()) })
         banner = bar
     }
 

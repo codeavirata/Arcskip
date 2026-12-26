@@ -55,6 +55,7 @@ class FakeHost(val variant: String) : UiLayer.Host {
     override val adPreviewAvailable = false
     override fun previewAd(kind: AdPreview) {}
     override val bannerSpace = variant == "banner"
+    override val bannerSpaceDp = app.arcskip.monetization.BannerSlot.SPACE_DP.toFloat()
     override fun reviveAvailable(score: Int, previousBest: Int) = true
     override fun watchAdToContinue(done: (Boolean) -> Unit) {}
     override fun continuesLeft() = 3

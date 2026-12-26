@@ -6,14 +6,20 @@ rate limiting. It runs on Cloudflare Workers with a D1 database; the free plan i
 The game talks to it through `boards/core/.../PublicBoard.kt`. Until you set the address, the in-app Ranks screen shows "no leaderboard
 server connected" (and, in the test build, clearly marked sample rows so you can review the design).
 
-## Deploy (about 10 minutes, once)
+## Where it runs
 
-1. Install the CLI and sign in: `npm install -g wrangler` then `wrangler login`.
-2. Create the database: `wrangler d1 create arcskip-leaderboard`. Copy the `database_id` it prints into `wrangler.toml`.
-3. Create the tables: `wrangler d1 execute arcskip-leaderboard --remote --file=schema.sql`.
-4. Publish: `wrangler deploy`. It prints the address, like `https://arcskip-leaderboard.<you>.workers.dev`.
-5. Tell the build: in GitHub, Settings, Secrets and variables, Actions, add `ARCSKIP_LEADERBOARD_URL` with that address (no trailing slash),
-   then run **Build APK** again. Check it first with `curl https://.../api/health`.
+At `https://arcskip.codeavirata.in/api/...`, in the Cloudflare account that holds codeavirata.in. The website uses the same address; a route
+sends only `/api/` here. Cloudflare builds this folder from GitHub (`npx wrangler deploy`, root directory `cloudflare/leaderboard`) on every
+push to `main`, so a merge is a release. The two Google secrets (below) live only in Cloudflare; a release never touches them.
+
+The first address, `arcskip-leaderboard.gandhar-amitsingh.workers.dev`, is built into older copies of the game and passes calls on to this one:
+see `../old-address`.
+
+The game's builds take the address from `P_LEADERBOARD_URL` in `.github/workflows/build-apk.yml` and `build-google-play.yml`.
+Check the server with `curl https://arcskip.codeavirata.in/api/health`.
+
+To set it up from nothing in another account: `wrangler d1 create arcskip-leaderboard`, put the id in `wrangler.jsonc`,
+`wrangler d1 execute arcskip-leaderboard --remote --file=schema.sql`, `wrangler deploy`.
 
 ## The API
 
@@ -41,7 +47,7 @@ delete the rows that fail. Until you add that job, treat this board as casual, a
 
 ## Tests
 
-`node --test test/worker.test.mjs test/wallet.test.mjs` (Node 22.5 or newer). They run the Worker against an in-memory SQLite that stands in for D1.
+`node --test test/*.test.mjs` (Node 22.5 or newer). They run the Worker against an in-memory SQLite that stands in for D1.
 
 ## The Ruby wallet (server-held balance)
 
@@ -66,7 +72,7 @@ A pilot who bought the Founder's Pack is drawn in gold on every player's board. 
 `{"k":"founder","product":"founders_pack","token":<Play purchase token>}`; the Worker asks Google (the same Android Publisher call as for a
 Ruby pack) and, only if Google says the purchase is paid, stores the order in `founders`. The app never says "I am a Founder": a modified
 app cannot make itself gold, because the Worker needs a token that Google confirms. One order belongs to one pilot (a reinstall that
-claims it again moves it). A scheduled run (`[triggers] crons` in `wrangler.toml`, 03:17 UTC) asks Google again about each Founder not
+claims it again moves it). A scheduled run (`triggers` in `wrangler.jsonc`, 03:17 UTC) asks Google again about each Founder not
 checked for 20 hours and removes the glow only when Google says the purchase was **cancelled or refunded**; an outage of Google's API
 changes nothing. Without the Play service account (step 2 below) the claim is answered `wallet off`: nobody is gold on other phones, and a
 Founder still sees their own line gold on their own device.
@@ -76,7 +82,7 @@ Founder still sees their own line gold on their own device.
 1. In Google Cloud, create a service account, enable the **Google Play Android Developer API**, and in Play Console, Users and permissions,
    invite the service account's e-mail with permission to **view financial data** and **manage orders**.
 2. Set the Worker's secrets (never commit them): `wrangler secret put PLAY_SA_EMAIL`, `wrangler secret put PLAY_SA_KEY` (the `private_key`
-   field of the JSON key, with its `\n` line breaks), and set `PLAY_PACKAGE` to `app.arcskip` (a plain variable in `wrangler.toml` is fine).
+   field of the JSON key, with its `\n` line breaks), and set `PLAY_PACKAGE` to `app.arcskip` (a plain variable in `wrangler.jsonc` is fine).
    **First deploy this version of the Worker and release an app that has the hand-over.** Until
    then packs were credited on the phone only; the hand-over passes them to the server once. Set `WALLET_OPEN_UNTIL` to about two months ahead.
    Older apps are told the wallet is off, so they keep their own Rubies.

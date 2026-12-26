@@ -109,7 +109,7 @@ and `Services`.
 | --- | --- | --- |
 | Continue (watch a video, keep the run) | Game Over, once per run | the game holds the death open while `ReviveOfferPolicy` and "a rewarded ad is loaded" both say yes; leaving the card settles it |
 | Full-screen ad | when leaving Game Over, after 3 runs and 90 s of play | `InterstitialPolicy`; never after Pro, never in a duel |
-| Banner | Home and the other menu screens | `BannerPolicy`; never in play |
+| Banner | Home and the other menu screens | `BannerPolicy`; never in play. A fixed 320 x 50 banner in `BannerSlot`; the menu screens always leave that room |
 | ArcSkip Pro / Founder's pack / Rubies | Shop | Play Billing; products `remove_forced_ads` (Pro: no ads, +25% shards, Run Report, Flight Log), `founders_pack` (Crown orb, Flame trail, Dusk palette, crest, join date, gold line on the board), `rubies_*` (consumable) |
 | Global leaderboard | Ranks (Today / Week / All time) | `GET /api/leaderboard`, `POST /api/score` of `cloudflare/leaderboard` (a Cloudflare Worker + D1); Founders are drawn gold, verified by the Worker against Google Play; scores of a run played offline wait in a SQLite book on the phone (`ScoreDb`) and are sent later |
 

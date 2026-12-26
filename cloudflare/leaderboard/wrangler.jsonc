@@ -1,0 +1,25 @@
+// ArcSkip leaderboard Worker. See README.md. This file must stay .jsonc: Wrangler prefers any wrangler.jsonc in a parent folder over a
+// wrangler.toml here, and would publish the website (the file at the top of the repository) in place of this server.
+{
+  "name": "arcskip-leaderboard",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-07",
+  // The public address is https://arcskip.codeavirata.in/api/... : this route takes /api/ on the website's address, the website keeps the rest.
+  "workers_dev": false,
+  "routes": [{ "pattern": "arcskip.codeavirata.in/api/*", "zone_name": "codeavirata.in" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "arcskip-leaderboard", "database_id": "8cc04a16-37b8-4f47-ba11-8cfe77093537" }],
+  "vars": {
+    // Simulation versions whose scores are accepted (comma separated). Must include the version in the app, see Tuning.SIM_VERSION.
+    "SIM_VERSIONS": "s11,s12,s13",
+    "PLAY_PACKAGE": "app.arcskip",
+    // Each phone hands over the Rubies it holds, once, until this date. After it, a phone that never came by takes the server's balance as it is.
+    "WALLET_OPEN_UNTIL": "2027-12-31",
+    // Words that may not appear in a pilot name (comma separated, lowercase). Add your own list.
+    "BLOCKED_WORDS": "",
+    // The zone whose Worker passes on calls from older builds of the game (cloudflare/old-address).
+    "FORWARDED_BY": "gandhar-amitsingh.workers.dev"
+  },
+  "observability": { "enabled": true },
+  // Once a day: ask Google again about the Founder orders and take the glow off refunded ones.
+  "triggers": { "crons": ["17 3 * * *"] }
+}

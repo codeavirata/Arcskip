@@ -8,5 +8,7 @@
   "assets": {
     "directory": "./docs",
     "not_found_handling": "404-page"
-  }
+  },
+  // Cloudflare also builds a preview of the website for every pull request; without this block, even empty, that build fails.
+  "previews": {}
 }
