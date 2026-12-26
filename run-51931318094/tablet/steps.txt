@@ -1,0 +1,20 @@
+tap 'Settings' at 1712 96
+NOT FOUND 'Reward'
+NOT FOUND 'Continue'
+NOT FOUND 'Close (no reward)'
+NOT FOUND 'Full'
+NOT FOUND 'Close'
+NOT FOUND 'Continue'
+NOT FOUND '+500 test shards'
+tap 'Ranks' at 1488 1388
+tap 'Shop' at 1696 1388
+tap 'Daily seed' at 1035 1238
+tap 'Missions' at 864 1388
+tap 'Locker' at 1072 1388
+NOT FOUND 'Unlock'
+tap 'Play' at 1280 1088
+NOT FOUND 'Play again'
+NOT FOUND 'Not now'
+tap 'Daily seed' at 1035 1238
+NOT FOUND 'Play today's seed'
+NOT FOUND 'Back to Daily'
