@@ -49,7 +49,7 @@ jobs:
       - name: Run every JVM suite, both wall scanners and the Android type-check
         run: bash tools/verify-offline.sh --android-typecheck 2>&1 | tee verify.log
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: verify-log
@@ -190,7 +190,7 @@ jobs:
           grep -q '=@0x' <<<"$value" || { echo "::error::The Play Games APP_ID is not a string resource"; exit 1; }
           "$aapt2" dump resources "$apk" | grep -A1 'string/game_services_project_id'
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: arcskip-debug-apk
           path: app/build/outputs/apk/debug/*.apk
@@ -201,7 +201,7 @@ jobs:
         if: ${{ inputs.signed_release }}
         run: ./gradlew --no-daemon :app:assembleRelease
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ inputs.signed_release }}
         with:
           name: arcskip-release-apk
@@ -267,7 +267,7 @@ jobs:
             if [ -f shots/crash.txt ]; then echo '```'; cat shots/crash.txt; echo '```'; fi
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: emulator-${{ matrix.name }}
