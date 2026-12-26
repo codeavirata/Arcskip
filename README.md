@@ -192,3 +192,12 @@ get the AdMob account suspended; `-Parcskip.sampleAds=true` makes it load Google
 
 Provisional numbers (policy limits, strike weights, grace days, behavioural thresholds, receipt lifetime) are first guesses
 to be tuned with real data; they live in the config classes (`TrustConfig`, `ServiceConfig`, `PolicyConfig`, `BehaviourConfig`), not scattered through the code.
+
+## Website
+
+`docs/index.html` is the game's website, with its files in `docs/site/`. It is plain HTML, CSS and JavaScript with no build step. To look at
+it locally: `python3 -m http.server -d docs`. Cloudflare builds it from `main` with `npx wrangler deploy`, using `wrangler.jsonc`, for
+https://arcskip.codeavirata.in/. GitHub Pages also
+serves `docs/` from `main`, for the privacy policy. `app-ads.txt` is the AdMob seller file and must match the one at https://codeavirata.in/app-ads.txt.
+The demo in `docs/site/game.js` is a small copy of the sim with its `s13` numbers for sectors 1 to 5, limited to 40 points a run and 5 runs a day (`DEMO_SCORE`, `DEMO_RUNS`); it is not generated from `Tuning.kt`, so
+update it by hand if those numbers change. When the game is public on Google Play, replace the "coming to Google Play" lines (`index.html` and `game.js`) with a link.

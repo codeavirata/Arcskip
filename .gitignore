@@ -28,3 +28,6 @@ keystore.properties
 # Scratch
 .DS_Store
 out/
+
+# Cloudflare local cache
+.wrangler/

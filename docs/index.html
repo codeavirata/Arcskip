@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ArcSkip: Space Orbit Arcade</title>
+<meta name="description" content="ArcSkip is a one-tap space arcade game for Android. Leap from orbit to orbit, skip planets for Fever and dodge 18 hazards across 50 sectors. Try a run in your browser.">
+<meta name="theme-color" content="#030a14">
+<link rel="canonical" href="https://arcskip.codeavirata.in/">
+<meta property="og:url" content="https://arcskip.codeavirata.in/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="ArcSkip: Space Orbit Arcade">
+<meta property="og:description" content="One tap to leap between planets. Try a run in your browser.">
+<meta property="og:image" content="https://arcskip.codeavirata.in/site/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="site/icon.png">
+<link rel="stylesheet" href="site/style.css">
+</head>
+<body id="top">
+<a class="skip" href="#play">Skip to the demo</a>
+
+<header class="hero">
+  <img class="art" src="site/planet.webp" srcset="site/planet-900.webp 900w, site/planet.webp 1600w" sizes="(max-width:860px) 118vw, 72vw" width="1600" height="1600" alt="A glowing orb swings around a grey planet, trailing blue and gold light." fetchpriority="high">
+  <nav class="wrap" aria-label="Main">
+    <a class="name" href="#top">arcskip</a>
+    <a class="more" href="#worlds">Worlds</a>
+    <a class="more" href="#between">Locker and missions</a>
+    <a class="more" href="#questions">Questions</a>
+  </nav>
+  <div class="wrap say">
+    <h1>One tap to leap between planets</h1>
+    <p>Your orb circles a planet and its ring is closing. Tap at the right moment and gravity carries you to the next one.</p>
+    <div class="do">
+      <a class="button" href="#play">Play the demo</a>
+      <!-- When the game is public on Google Play, replace this line with a link to https://play.google.com/store/apps/details?id=app.arcskip (the FAQ and the closing band say "coming" too). -->
+      <strong>Coming to Google Play for Android</strong>
+    </div>
+  </div>
+</header>
+
+<main>
+<section class="demo" id="play" aria-labelledby="play-title">
+  <div class="stage">
+    <div class="wrap brief">
+      <h2 id="play-title">Try a run</h2>
+      <ul>
+        <li><b>Tap to leap.</b> Early throws show a gold arc: let go while the orb is on it.</li>
+        <li><b>Land on the next planet for 1 point.</b> Skip past it for 3.</li>
+        <li><b>Five skips in a row start Fever,</b> and every skip counts double.</li>
+      </ul>
+    </div>
+    <div class="field">
+      <canvas id="game" tabindex="0" role="button" aria-label="ArcSkip demo. Press Space or tap to leap."></canvas>
+      <div class="score"><output id="score">0</output><span id="status">Sector 1</span></div>
+      <div class="hint" id="hint" role="status">Tap to leap</div>
+    </div>
+  </div>
+  <div class="orbs">
+    <div class="wrap">
+      <p><b>Pick an orb</b><span>It changes the look, never the flight.</span></p>
+      <div class="pick" id="pick"></div>
+    </div>
+  </div>
+</section>
+
+<section id="worlds" aria-labelledby="worlds-title">
+  <div class="wrap intro">
+    <h2 id="worlds-title">50 sectors, from the cold rim to The Core</h2>
+    <p>Your score decides how deep you fly. Each world brings its own hazards and keeps the old ones, so by the end of The Core you have met all 18.</p>
+  </div>
+
+  <div class="world reach"><div class="wrap">
+    <div><h3>Outer Reach</h3><p>Sectors 1 to 10. A calm start, then the planets begin to drift and pulse.</p></div>
+    <ul class="hazards">
+      <li><svg viewBox="0 0 120 120" aria-hidden="true"><g class="r"><path class="disc" d="M30 38l14-8 14 7 2 15-12 10-16-3z"/><path class="disc" d="M72 62l12-5 11 8-1 14-13 6-11-9z"/><path class="disc" d="M40 82l9-4 7 7-4 9-10 0z"/><path class="disc" d="M80 28l7-3 6 6-4 8-8-1z"/></g></svg><b>Asteroid field</b><span>Rocks drifting across your path.</span></li>
+      <li><svg viewBox="0 0 120 120" aria-hidden="true"><circle class="p" cx="60" cy="60" r="15" stroke-width="3"/><g class="r"><path stroke-width="9" stroke-linecap="butt" stroke-dasharray="9 6" d="M86 27A42 42 0 1 1 34 27"/></g><g class="a"><path d="M89 18l-7 14M31 18l7 14"/></g></svg><b>Debris ring</b><span>A turning wall with one way in.</span></li>
+      <li><svg viewBox="0 0 120 120" aria-hidden="true"><circle class="p" cx="60" cy="60" r="15" stroke-width="3"/><g class="a"><circle cx="60" cy="60" r="28"/><circle class="dim dash" cx="60" cy="60" r="42"/><path d="M60 24V14M60 106V96M24 60H14M106 60H96M34.5 34.5l-7-7M92.5 92.5l-7-7M34.5 85.5l-7 7M92.5 27.5l-7 7"/></g></svg><b>Solar flare</b><span>Warns first, then bursts from the planet.</span></li>
+      <li><svg viewBox="0 0 120 120" aria-hidden="true"><g class="r"><circle class="disc" cx="60" cy="60" r="19"/><circle class="f" cx="60" cy="60" r="4"/><path d="M60 41V30M60 90V79M41 60H30M90 60H79M46.5 46.5l-8-8M81.5 81.5l-8-8M46.5 73.5l-8 8M81.5 38.5l-8 8"/><path class="dim dash" d="M20 78c20 26 60 26 80 0"/></g></svg><b>Drift mine</b><span>Never sits still.</span></li>
+    </ul>
+  </div></div>
+
+  <div class="world belt"><div class="wrap">
+    <div><h3>Asteroid Belt</h3><p>Sectors 11 to 20. Longer jumps, tighter rings and thick bands of rock.</p></div>
+    <ul class="hazards">
+      <li><svg viewBox="0 0 120 120" aria-hidden="true"><g class="r"><path stroke-width="5" d="M36 80l48-40"/><circle class="disc" cx="31" cy="84" r="11"/><circle class="disc" cx="89" cy="36" r="11"/><path class="dim dash" d="M60 22a38 38 0 0 1 38 38M60 98a38 38 0 0 1-38-38"/></g></svg><b>Orbital tether</b><span>A spinning beam between two nodes.</span></li>
+      <li><svg viewBox="0 0 120 120" aria-hidden="true"><g class="i"><circle cx="60" cy="60" r="9"/><circle cx="60" cy="60" r="21"/><circle class="dim" cx="60" cy="60" r="33"/><circle class="dim dash" cx="60" cy="60" r="45"/></g></svg><b>Gravity well</b><span>Bends every path that passes it.</span></li>
+      <li><svg viewBox="0 0 120 120" aria-hidden="true"><path d="M38 82L78 18 104 42z" fill="#ef4444" opacity=".28"/><g class="r"><path d="M44 74L78 18M46 78L104 42"/><circle class="disc" cx="37" cy="84" r="13"/><circle class="f" cx="37" cy="84" r="4"/></g></svg><b>Sweeping beacon</b><span>Stay out of the light.</span></li>
+      <li><svg viewBox="0 0 120 120" aria-hidden="true"><g class="r"><circle class="disc" cx="31" cy="60" r="16"/><circle class="disc" cx="89" cy="60" r="16"/><path class="dim dash" d="M50 60h20"/></g><g class="a"><path d="M36 53l-8 7 8 7M84 53l8 7-8 7"/></g></svg><b>Split gate</b><span>Two pylons that slide apart and shut again.</span></li>
+    </ul>
+  </div></div>
+
+  <div class="world corsair"><div class="wrap">
+    <div><h3>Corsair Space</h3><p>Sectors 21 to 30. Someone lives here, and they are armed.</p></div>
+    <ul class="hazards">
+      <li><svg viewBox="0 0 120 120" aria-hidden="true"><g class="r"><path class="dim" d="M60 60l-28-16M60 60l28-16M60 60v32"/><circle class="disc" cx="60" cy="60" r="10"/><circle class="disc" cx="30" cy="42" r="12"/><circle class="disc" cx="90" cy="42" r="12"/><circle class="disc" cx="60" cy="94" r="12"/><circle class="f" cx="60" cy="60" r="2"/></g></svg><b>Three-armed rotor</b><span>Time the gap between the arms.</span></li>
+      <li><svg viewBox="0 0 120 120" aria-hidden="true"><path d="M48 72L70 12 108 50z" fill="#ef4444" opacity=".25"/><g class="r"><path class="disc" d="M56 66L20 72l11 6 0 9 9 0 5 13z"/><path class="dim" d="M56 66L74 14M56 66L106 46"/></g><g class="a"><circle class="f" cx="30" cy="80" r="2"/><circle class="f" cx="39" cy="89" r="2"/></g></svg><b>Space pirates</b><span>They take aim before they fire.</span></li>
+      <li><svg viewBox="0 0 120 120" aria-hidden="true"><g class="a"><path fill="#f59e0b" fill-opacity=".1" d="M60 19l9 9 14-3 3 13 13 6-3 12 6 10-10 9-1 14-14 1-8 11-12-6-13 5-6-12-14-3 1-13-10-9 7-11-4-13 13-5 4-13 13 2z"/><circle class="disc" cx="60" cy="60" r="12"/><path d="M60 42v-5M78 60h5M60 78v5M42 60h-5"/></g></svg><b>EMP disruptor</b><span>Inside it, planets stop pulling.</span></li>
+      <li><svg viewBox="0 0 120 120" aria-hidden="true"><g class="i"><path stroke-width="13" d="M34 82l52-44"/><path stroke="#0e1426" stroke-width="6" d="M34 82l52-44"/><path d="M30 60v-12h12M50 43V31h12"/></g></svg><b>Ricochet shield</b><span>Throws your orb back.</span></li>
+    </ul>
+  </div></div>
+
+  <div class="world abyss"><div class="wrap">
+    <div><h3>The Abyss</h3><p>Sectors 31 to 40. Ice, storms and planets that slip out of sight.</p></div>
+    <ul class="hazards">
+      <li><svg viewBox="0 0 120 120" aria-hidden="true"><path d="M30 36l76 8v-4L30 50zM90 74L14 80v4l76 4z" fill="#bae6fd" opacity=".35"/><g class="c"><path class="dim" d="M44 43l58-1M76 81l-58 1"/><circle class="disc" cx="32" cy="43" r="9"/><circle class="disc" cx="88" cy="81" r="9"/><circle class="f" cx="32" cy="43" r="2"/><circle class="f" cx="88" cy="81" r="2"/></g></svg><b>Twin comets</b><span>Catch one and it carries you.</span></li>
+      <li><svg viewBox="0 0 120 120" aria-hidden="true"><g class="i"><path class="dim dash" d="M16 34h88M16 86h88"/><path class="dim" d="M26 48h22M62 46h30M30 74h34M76 72h16"/><path d="M26 60h50M66 49l12 11-12 11M86 52l8 8-8 8"/></g></svg><b>Ion storm</b><span>Gusts that push you sideways.</span></li>
+      <li><svg viewBox="0 0 120 120" aria-hidden="true"><g class="i"><path stroke-width="12" d="M24 64l72-28"/><path stroke="#0e1426" stroke-width="5" d="M24 64l72-28"/><path class="dim dash" d="M26 84l70-27M29 92l70-27"/></g></svg><b>Phase barrier</b><span>Solid, then not. Then solid.</span></li>
+      <li><svg viewBox="0 0 120 120" aria-hidden="true"><g class="a"><circle class="disc" cx="60" cy="60" r="11"/><circle class="f" cx="60" cy="60" r="2"/><circle class="dim" cx="60" cy="60" r="24"/><circle class="dim dash" cx="60" cy="60" r="46"/><path d="M80 29l12-1-1 12M91 80l1 12-12-1M40 91l-12 1 1-12M29 40l-1-12 12 1"/></g></svg><b>Magnetic repulsor</b><span>Pushes everything away.</span></li>
+    </ul>
+  </div></div>
+
+  <div class="world core"><div class="wrap">
+    <div><h3>The Core</h3><p>Sectors 41 to 50. Up to three hazards in one gap, and the last sector never ends.</p></div>
+    <ul class="hazards">
+      <li><svg viewBox="0 0 120 120" aria-hidden="true"><g class="i"><circle class="dim dash" cx="60" cy="60" r="48"/></g><g class="g" transform="rotate(-16 60 60)"><ellipse cx="60" cy="60" rx="38" ry="12"/><ellipse class="dim" cx="60" cy="60" rx="28" ry="8"/><circle cx="60" cy="60" r="15" style="fill:#000"/><path stroke="#fff6de" d="M22 60c2 16 74 16 76 0"/></g></svg><b>Black hole</b><span>Nothing gets out, shield or not.</span></li>
+      <li><svg viewBox="0 0 120 120" aria-hidden="true"><g class="i"><circle cx="42" cy="36" r="19"/><circle class="dim" cx="84" cy="60" r="21"/><circle class="dim" cx="44" cy="87" r="12"/></g><g class="g"><circle cx="42" cy="36" r="7" style="fill:#000"/><circle cx="84" cy="60" r="7" style="fill:#000"/><circle cx="44" cy="87" r="7" style="fill:#000"/></g></svg><b>Singularity cascade</b><span>Three holes that pull in turn, like a wave.</span></li>
+    </ul>
+  </div></div>
+</section>
+
+<section class="between" id="between" aria-labelledby="between-title">
+  <div class="wrap">
+    <h2 id="between-title">Between runs</h2>
+    <div class="shots" tabindex="0" role="group" aria-label="Screens from the game">
+      <figure><img src="site/locker.webp" width="720" height="1050" loading="lazy" alt="Locker screen: a starship orb circling a planet, with more orbs below."><figcaption><b>Locker</b>Change your orb, trail, glow and palette, or fly a matching set.</figcaption></figure>
+      <figure><img src="site/missions.webp" width="720" height="1050" loading="lazy" alt="Missions screen: three daily missions with their Star Shard rewards."><figcaption><b>Missions</b>Three new ones every day. They pay Star Shards for the Locker.</figcaption></figure>
+      <figure><img src="site/sectors.webp" width="720" height="1050" loading="lazy" alt="Sectors screen: medal counts and the sectors of Corsair Space."><figcaption><b>Sectors</b>Earn bronze, silver and gold medals on the way down.</figcaption></figure>
+    </div>
+  </div>
+</section>
+
+<section class="ways" aria-label="Ways to play">
+  <div class="wrap">
+    <p><b>Daily Seed</b>One set of planets, the same for every player that day.</p>
+    <p><b>Leaderboards</b>Pick a pilot name and compare your high score: today, this week and all time.</p>
+    <p><b>Two players, one screen</b>On tablets and unfolded foldables, duel side by side.</p>
+    <p><b>Offline</b>Runs work without a connection. Go online when you want the leaderboards.</p>
+  </div>
+</section>
+
+<section class="wrap faq" id="questions" aria-labelledby="faq-title">
+  <h2 id="faq-title">Questions</h2>
+  <div>
+    <details open><summary>When can I get it?</summary><p>ArcSkip is being tested on Google Play now, and the public release comes after that.</p></details>
+    <details><summary>Which phones does it run on?</summary><p>Android phones, tablets and foldables with Android 8 or newer. You can switch between left-handed and right-handed play.</p></details>
+    <details><summary>Does it have ads or purchases?</summary><p>Yes. The game contains ads and optional in-app purchases. ArcSkip Pro removes the banners and full-screen ads.</p></details>
+    <details><summary>Can you pay to win?</summary><p>No purchase changes the physics. Rubies can buy a continue, up to 3 in a run, but a run with a continue goes on a separate board and never counts on the main one. The Daily Seed has no continues.</p></details>
+    <details><summary>Is the demo the full game?</summary><p>No. It uses the same gravity, scoring and Fever rules, but a run ends at 40 points, the end of sector 3, and has one kind of hazard. You get 5 runs a day.</p></details>
+  </div>
+</section>
+</main>
+
+<section class="end" aria-labelledby="end-title">
+  <div class="wrap">
+    <div><h2 id="end-title">How far can you skip?</h2><p>Coming to Google Play for Android</p></div>
+    <a class="button" href="#play">Play the demo</a>
+  </div>
+</section>
+<footer>
+  <div class="wrap">
+    <span>ArcSkip by Code Avirata</span>
+    <a href="https://codeavirata.in/arcskip/privacy.html">Privacy policy</a>
+    <a href="https://codeavirata.in/arcskip/privacy.html#contact">Contact</a>
+  </div>
+</footer>
+<script src="site/game.js"></script>
+</body>
+</html>
