@@ -72,7 +72,7 @@ A pilot who bought the Founder's Pack is drawn in gold on every player's board. 
 `{"k":"founder","product":"founders_pack","token":<Play purchase token>}`; the Worker asks Google (the same Android Publisher call as for a
 Ruby pack) and, only if Google says the purchase is paid, stores the order in `founders`. The app never says "I am a Founder": a modified
 app cannot make itself gold, because the Worker needs a token that Google confirms. One order belongs to one pilot (a reinstall that
-claims it again moves it). A scheduled run (`[triggers] crons` in `wrangler.jsonc`, 03:17 UTC) asks Google again about each Founder not
+claims it again moves it). A scheduled run (`triggers` in `wrangler.jsonc`, 03:17 UTC) asks Google again about each Founder not
 checked for 20 hours and removes the glow only when Google says the purchase was **cancelled or refunded**; an outage of Google's API
 changes nothing. Without the Play service account (step 2 below) the claim is answered `wallet off`: nobody is gold on other phones, and a
 Founder still sees their own line gold on their own device.
